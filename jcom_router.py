@@ -11,8 +11,9 @@ import urllib.error
 import urllib.request
 import warnings
 from igd import IGD
+from audit import combine
 
-VERSION = "0.3.0-beta.1"
+VERSION = "0.3.0-beta.2"
 LAN = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 READ = (
     ("about", "/gateway/about"), ("wan", "/network/wan"),
@@ -86,7 +87,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -103,6 +104,21 @@ class Router:
                 res[name] = self._request(path, auth=True)
                 if name == "about" and res[name].get("modelName") != "HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
+            if audit is not None:
+                datasets={}
+                unavailable=[]
+                for name,path in (("devices","/gateway/devices"),("upnp","/service/upnp/portmapping")):
+                    try:
+                        raw=self._request(path,auth=True,allow_list=True)
+                        if not isinstance(raw,list):
+                            raise RuntimeError("Unexpected list format")
+                        datasets[name]=raw
+                    except RuntimeError:
+                        datasets[name]=[]
+                        unavailable.append(name)
+                result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],**audit)
+                result["unavailable_tables"]=unavailable
+                return result
             value = summarize(res, include_settings=include_settings)
             if extras:
                 for name,path in EXTRA:
@@ -173,6 +189,9 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
 LIVE = (
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
+    tool("audit_router_inventory", "接続端末・IP予約・静的転送・UPnP転送を照合。公開到達性は調べない。LAN IP・端末名は明示時のみ。",
+         {"include_local_details":{"type":"boolean","default":False},
+          "max_devices":{"type":"integer","minimum":1,"maximum":100,"default":40}}),
     tool("get_router_capabilities", "Wi-Fi、メッシュ、DOCSIS、ファイアウォール、DDNS、UPnP等の応答と設定状況を要約。"),
 )
 
@@ -240,9 +259,14 @@ def mcp(live=None, writers=None):
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
-                        if args:
-                            raise ValueError("実機の読み取りには引数を指定できません。")
-                        value = live(name)
+                        if name == "audit_router_inventory":
+                            if set(args)-{"include_local_details","max_devices"}:
+                                raise ValueError("対応するオプションのみ指定してください。")
+                            value = live(name,args)
+                        else:
+                            if args:
+                                raise ValueError("この読み取りには引数を指定できません。")
+                            value = live(name)
                     else:
                         raise ValueError("利用できないツールです。")
                     result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
@@ -291,10 +315,11 @@ def main():
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
             router = Router(args.router, https=not args.http)
-            def live(name):
+            def live(name, audit=None):
                 return router.diagnostics(args.keychain_account,
                     keychain_password(args.keychain_account, args.keychain_service),
-                    include_settings=name=="get_router_settings",extras=name=="get_router_capabilities")
+                    include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
+                    audit=(audit or {}) if name=="audit_router_inventory" else None)
             def write(**kw):
                 live("get_router_status")
                 return apply_temporary(router,**kw)

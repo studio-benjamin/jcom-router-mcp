@@ -6,6 +6,7 @@
 |---|---|
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
+| `audit_router_inventory` | 接続端末・IP予約・常設転送・UPnP転送を1件ずつ照合 |
 | `get_router_capabilities` | 接続機器・Wi-Fi・メッシュ・回線・セキュリティ等の設定状況を要約 |
 | `plan_port_forwarding` | 指定した外部・内部ポートとTCP/UDPで設定案を作成（接続不要） |
 
@@ -47,6 +48,12 @@ python3 jcom_router.py setup-keychain --account router-admin --service local-rou
 ```
 
 接続方式はローカルstdioです。ルーターがHTTPSに非対応なら、信頼する自宅LANでのみ `--http` を追加してください（HTTPは通信を暗号化しません）。`mcp` の後ろの接続オプションを省けば、接続せず設定案だけを出せます。公開IP、MAC、認証情報は出力しません。
+
+## 接続端末とポートをまとめて確認
+
+実機接続を設定したMCPで「IP予約された端末と、その端末へのポート転送を一覧にして」と依頼すると、`audit_router_inventory` が接続状況・IP予約・常設／UPnP転送を照合します。ルールは外部／内部ポート、プロトコル、有効状態を確認できます。**これはルーター設定の確認であり、インターネットからの到達性テストではありません。**
+
+既定は匿名の端末ラベルです。端末を識別したいときだけ `include_local_details: true` にするとLAN内IPv4と端末名を返します（接続中のMCPクライアントに共有されます）。MAC・全体の公開IP・認証情報は返しません。取得できない一覧があれば `unavailable_tables` に明示します。
 
 ## 試験機能：この端末への期限付きポート転送
 

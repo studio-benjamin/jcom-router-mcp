@@ -4,6 +4,9 @@
 
 | MCPツール | 機能 |
 |---|---|
+| `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
+| `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
+| `preview_router_change` | IP予約・常設転送の差分、既存ルールとの重複、対象端末を実機と照合（変更なし） |
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
 | `audit_router_inventory` | 接続端末・IP予約・常設転送・UPnP転送を1件ずつ照合 |
@@ -49,6 +52,18 @@ python3 jcom_router.py setup-keychain --account router-admin --service local-rou
 
 接続方式はローカルstdioです。ルーターがHTTPSに非対応なら、信頼する自宅LANでのみ `--http` を追加してください（HTTPは通信を暗号化しません）。`mcp` の後ろの接続オプションを省けば、接続せず設定案だけを出せます。公開IP、MAC、認証情報は出力しません。
 
+## CLIで管理項目を探して調べる
+
+```sh
+python3 jcom_router.py catalog --category wifi
+python3 jcom_router.py get firewall_get --router 192.168.1.1
+python3 jcom_router.py preview add_static_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --internal-port 55000 --protocol UDP
+```
+
+HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、システム・LAN/WAN・回線・Wi-Fi・転送ルール・セキュリティ・メディア/QoSの7カテゴリから呼べます。表示は真偽値・定型の状態・配列件数が中心です。自由入力された文字列・数値をそのまま返さず、認証や個人情報に関わる項目を除外します。個別ルールのポートや端末の照合は専用の一覧を使います。
+
+`preview` は既存ルールが完全に一致する場合は `already_configured` を返します。IP予約未設定、対象端末が不明、MACの不一致、ポートの重複は警告します。**プレビュー自体では保存しません。**
+
 ## 接続端末とポートをまとめて確認
 
 実機接続を設定したMCPで「IP予約された端末と、その端末へのポート転送を一覧にして」と依頼すると、`audit_router_inventory` が接続状況・IP予約・常設／UPnP転送を照合します。ルールは外部／内部ポート、プロトコル、有効状態を確認できます。**これはルーター設定の確認であり、インターネットからの到達性テストではありません。**
@@ -72,3 +87,10 @@ python3 jcom_router.py status --router 192.168.1.1
 管理者名とパスワードはターミナルで入力します。パスワードは非表示です。対応対象はHGJ310V4のみです。ファームウェアの違いによっては実機を読み取れない場合があります。
 
 ライセンス: MIT
+
+## 実装範囲
+
+- 読み取りと差分確認はCLI・MCPから実行できます。
+- 書き込み済み機能は、対応機での期限付きUPnP転送の追加・ツール自身が作成したルールの削除に限定しています。
+- HGJ310V4の公式アプリが扱う常設転送・DHCP予約・SSID/パスワード・端末制限などは、公開された書き込みAPIの仕様と変更後の読み戻しを確認できた範囲から追加します。初期化・ファームウェア・契約やJ:COMアカウントの操作はこのバージョンにありません。
+- [J:COM公式機種ガイド](https://cs.myjcom.jp/1626_000/articles/jcom-net/高機能wi-fiモデム仕様humax-hgj310v4/6790bebcad2e841b2e3359df)が案内する設定経路は公式アプリです。このツールのローカル診断は非公式で、ファームウェア差異があります。

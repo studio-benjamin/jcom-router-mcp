@@ -12,8 +12,10 @@ import urllib.request
 import warnings
 from igd import IGD
 from audit import combine
+from inventory import CATALOG,CATEGORIES,list_reads,read_panel
+from change_plan import KINDS, preview
 
-VERSION = "0.3.0-beta.2"
+VERSION = "0.4.0-beta.1"
 LAN = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 READ = (
     ("about", "/gateway/about"), ("wan", "/network/wan"),
@@ -87,7 +89,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -99,12 +101,17 @@ class Router:
         if not isinstance(self.token, str) or not self.token:
             raise RuntimeError("ログインできません。管理画面の認証情報を確認してください。")
         try:
+            if operation is not None:
+                model=self._request("/gateway/about",auth=True).get("modelName")
+                if model!="HGJ310V4":
+                    raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
+                return read_panel(self._request,operation)
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
                 if name == "about" and res[name].get("modelName") != "HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
-            if audit is not None:
+            if audit is not None or change is not None:
                 datasets={}
                 unavailable=[]
                 for name,path in (("devices","/gateway/devices"),("upnp","/service/upnp/portmapping")):
@@ -116,6 +123,11 @@ class Router:
                     except RuntimeError:
                         datasets[name]=[]
                         unavailable.append(name)
+                if change is not None:
+                    if unavailable:
+                        raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
+                    return preview({"devices":datasets["devices"],"upnp":datasets["upnp"],
+                                    "reservation":res["reservation"],"forwarded":res["port_forward"]},change)
                 result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],**audit)
                 result["unavailable_tables"]=unavailable
                 return result
@@ -186,7 +198,14 @@ PORT = {"type": "integer", "minimum": 1, "maximum": 65535}
 PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案を作成。ルーターは変更しない。",
             {"port": PORT, "internal_port": PORT, "protocol": {"enum": ["TCP", "UDP"]}},
             ["port", "protocol"])
+CATALOG_TOOL=tool("list_router_operations","対応する読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
+                   {"category":{"enum":list(CATEGORIES)}})
 LIVE = (
+    tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
+         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
+          "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
+    tool("read_router_configuration","指定の管理機能を実機から読み取り、秘匿値を伏せた状態サマリーを返す。",
+         {"operation":{"enum":list(CATALOG)}},["operation"]),
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
     tool("audit_router_inventory", "接続端末・IP予約・静的転送・UPnP転送を照合。公開到達性は調べない。LAN IP・端末名は明示時のみ。",
@@ -224,7 +243,7 @@ def apply_temporary(router, **args):
 
 def mcp(live=None, writers=None):
     writers = writers or {}
-    available=[PLAN]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE) if x["name"] in writers]
+    available=[PLAN,CATALOG_TOOL]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE) if x["name"] in writers]
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -256,6 +275,10 @@ def mcp(live=None, writers=None):
                         if set(args) - {"port", "protocol", "internal_port"} or not {"port", "protocol"} <= set(args):
                             raise ValueError("portとprotocolを指定してください。")
                         value = plan(**args)
+                    elif name == CATALOG_TOOL["name"]:
+                        if set(args)-{"category"}:
+                            raise ValueError("categoryのみ指定できます。")
+                        value=list_reads(**args)
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
@@ -263,6 +286,12 @@ def mcp(live=None, writers=None):
                             if set(args)-{"include_local_details","max_devices"}:
                                 raise ValueError("対応するオプションのみ指定してください。")
                             value = live(name,args)
+                        elif name=="preview_router_change":
+                            value=live(name,args)
+                        elif name=="read_router_configuration":
+                            if set(args)!={"operation"} or not isinstance(args["operation"],str):
+                                raise ValueError("operationを1件指定してください。")
+                            value=live(name,args)
                         else:
                             if args:
                                 raise ValueError("この読み取りには引数を指定できません。")
@@ -292,6 +321,20 @@ def main():
     d = sub.add_parser("status", help="LAN内のルーターを診断する。設定変更なし")
     d.add_argument("--router", required=True)
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
+    l=sub.add_parser("catalog",help="対応する操作の一覧。接続しない")
+    l.add_argument("--category",choices=CATEGORIES)
+    g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
+    g.add_argument("operation",choices=CATALOG)
+    g.add_argument("--router",required=True)
+    g.add_argument("--http",action="store_true")
+    ch=sub.add_parser("preview",help="IP予約または常設転送の差分を実機で確認")
+    ch.add_argument("kind",choices=KINDS)
+    ch.add_argument("--target",required=True)
+    ch.add_argument("--router",required=True)
+    ch.add_argument("--http",action="store_true")
+    ch.add_argument("--external-port",type=int)
+    ch.add_argument("--internal-port",type=int)
+    ch.add_argument("--protocol",choices=("TCP","UDP"))
     m = sub.add_parser("mcp", help="ローカルのstdio MCPを開始")
     m.add_argument("--router", help="実機読み取りを使う場合のみ、ルーターのLAN IPv4")
     m.add_argument("--http", action="store_true")
@@ -319,7 +362,9 @@ def main():
                 return router.diagnostics(args.keychain_account,
                     keychain_password(args.keychain_account, args.keychain_service),
                     include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
-                    audit=(audit or {}) if name=="audit_router_inventory" else None)
+                    audit=(audit or {}) if name=="audit_router_inventory" else None,
+                    operation=audit.get("operation") if name=="read_router_configuration" else None,
+                    change=audit if name=="preview_router_change" else None)
             def write(**kw):
                 live("get_router_status")
                 return apply_temporary(router,**kw)
@@ -339,6 +384,8 @@ def main():
             return mcp(live,writers)
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
+        elif args.command=="catalog":
+            value=list_reads(args.category)
         else:
             router = Router(args.router, https=not args.http)
             if not sys.stdin.isatty():
@@ -349,7 +396,12 @@ def main():
                 password = getpass.getpass("管理パスワード: ")
             if not username or not password:
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
-            value = router.diagnostics(username, password)
+            change=None
+            if args.command=="preview":
+                change={"kind":args.kind,"lan_ipv4":args.target}
+                if args.kind=="add_static_forward":
+                    change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
+            value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change)
         print(json.dumps(value, indent=2, ensure_ascii=False))
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

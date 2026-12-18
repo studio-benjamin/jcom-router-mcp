@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
         rows = [json.loads(x)["result"] for x in p.stdout.splitlines()]
         self.assertEqual(len(rows), 4)
         self.assertEqual(rows[0]["protocolVersion"], "2025-06-18")
-        self.assertEqual(len(rows[1]["tools"]), 1)
+        self.assertEqual({t["name"] for t in rows[1]["tools"]}, {"plan_port_forwarding", "list_router_operations"})
         self.assertFalse(json.loads(rows[2]["content"][0]["text"])["changes_applied"])
         self.assertTrue(rows[3]["isError"])
 

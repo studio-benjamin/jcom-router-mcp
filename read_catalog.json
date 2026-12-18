@@ -1,0 +1,242 @@
+{
+  "about": {
+    "category": "system",
+    "path": "/gateway/about"
+  },
+  "connectivity": {
+    "category": "system",
+    "path": "/gateway/connectivity"
+  },
+  "reboot_schedule_get": {
+    "category": "system",
+    "path": "/gateway/reboot"
+  },
+  "datetime_get": {
+    "category": "system",
+    "path": "/gateway/datetime"
+  },
+  "firmware_get": {
+    "category": "system",
+    "path": "/gateway/firmware"
+  },
+  "led_get": {
+    "category": "system",
+    "path": "/gateway/led"
+  },
+  "log_get": {
+    "category": "system",
+    "path": "/service/log"
+  },
+  "devices_list": {
+    "category": "network",
+    "path": "/gateway/devices"
+  },
+  "mesh_devices_list": {
+    "category": "network",
+    "path": "/gateway/meshDevices"
+  },
+  "lan_get": {
+    "category": "network",
+    "path": "/network/lan"
+  },
+  "lan_port_get": {
+    "category": "network",
+    "path": "/network/lan/port"
+  },
+  "wan_get": {
+    "category": "network",
+    "path": "/network/wan"
+  },
+  "physical_interfaces_get": {
+    "category": "network",
+    "path": "/network/interfaces"
+  },
+  "dualwan_get": {
+    "category": "network",
+    "path": "/network/dualwan"
+  },
+  "qmode_get": {
+    "category": "network",
+    "path": "/network/qmode"
+  },
+  "mobile_configuration_get": {
+    "category": "network",
+    "path": "/network/mobile/configuration"
+  },
+  "frequency_get": {
+    "category": "line",
+    "path": "/network/docsis/initialFrequency"
+  },
+  "docsis_get": {
+    "category": "line",
+    "path": "/network/docsis"
+  },
+  "docsis_channel_get": {
+    "category": "line",
+    "path": "/network/docsis/channel"
+  },
+  "docsis_initial_procedure_get": {
+    "category": "line",
+    "path": "/network/docsis/procedure"
+  },
+  "network_docsis_mta_get": {
+    "category": "line",
+    "path": "/network/docsis/mta"
+  },
+  "network_docsis_mta_line_get": {
+    "category": "line",
+    "path": "/network/docsis/mta/line"
+  },
+  "network_docsis_mta_proceduce_get": {
+    "category": "line",
+    "path": "/network/docsis/mta/procedure"
+  },
+  "interface_get": {
+    "category": "wifi",
+    "path": "/wifi"
+  },
+  "wps_get": {
+    "category": "wifi",
+    "path": "/wifi/wps"
+  },
+  "ssid_bandsteering_get": {
+    "category": "wifi",
+    "path": "/wifi/bandsteering"
+  },
+  "open_sync_get": {
+    "category": "wifi",
+    "path": "/service/opensync"
+  },
+  "portforwarding_list": {
+    "category": "rules",
+    "path": "/service/portForwarding"
+  },
+  "port_ipfiltering_list": {
+    "category": "rules",
+    "path": "/service/portIpFiltering2"
+  },
+  "networkOption_get": {
+    "category": "rules",
+    "path": "/service/networkOption"
+  },
+  "macfiltering_list": {
+    "category": "rules",
+    "path": "/service/macFiltering"
+  },
+  "porttriggering_list": {
+    "category": "rules",
+    "path": "/service/portTriggering"
+  },
+  "reservedip_list": {
+    "category": "rules",
+    "path": "/service/reservedIP"
+  },
+  "wol_list": {
+    "category": "rules",
+    "path": "/service/wol"
+  },
+  "ddns_get": {
+    "category": "rules",
+    "path": "/service/ddns"
+  },
+  "upnp_get": {
+    "category": "rules",
+    "path": "/service/upnp"
+  },
+  "upnp_portmapping_get": {
+    "category": "rules",
+    "path": "/service/upnp/portmapping"
+  },
+  "dmz_get": {
+    "category": "rules",
+    "path": "/service/dmz"
+  },
+  "mac_passthrough_get": {
+    "category": "rules",
+    "path": "/service/macPassthrough"
+  },
+  "alg_get": {
+    "category": "rules",
+    "path": "/service/alg"
+  },
+  "rip_get": {
+    "category": "rules",
+    "path": "/service/rip"
+  },
+  "remote_access_allow_list_get": {
+    "category": "security",
+    "path": "/service/allowedRemoteAccess"
+  },
+  "firewall_get": {
+    "category": "security",
+    "path": "/security/firewall"
+  },
+  "firewall_ipv4_get": {
+    "category": "security",
+    "path": "/security/firewall/ipv4"
+  },
+  "firewall_ipv6_get": {
+    "category": "security",
+    "path": "/security/firewall/ipv6"
+  },
+  "vpn_mode_get": {
+    "category": "security",
+    "path": "/security/vpn"
+  },
+  "vpn_server_get": {
+    "category": "security",
+    "path": "/security/vpn/server"
+  },
+  "vpn_client_get": {
+    "category": "security",
+    "path": "/security/vpn/client"
+  },
+  "parentalcontrol_get": {
+    "category": "security",
+    "path": "/security/parentalControl"
+  },
+  "parentalcontrol_rule_get": {
+    "category": "security",
+    "path": "/security/parentalControl/rule"
+  },
+  "parentalcontrol_filter_get": {
+    "category": "security",
+    "path": "/security/parentalControl/filter"
+  },
+  "managed_sites_get": {
+    "category": "security",
+    "path": "/security/managedSite"
+  },
+  "managed_services_get": {
+    "category": "security",
+    "path": "/security/managedServices"
+  },
+  "managed_devices_get": {
+    "category": "security",
+    "path": "/security/managedDevices"
+  },
+  "usb_get": {
+    "category": "media_qos",
+    "path": "/mediashare/usb"
+  },
+  "printer_get": {
+    "category": "media_qos",
+    "path": "/mediashare/printer"
+  },
+  "customfolder_get": {
+    "category": "media_qos",
+    "path": "/mediashare/customFolder"
+  },
+  "configuration_list": {
+    "category": "media_qos",
+    "path": "/qos/configuration"
+  },
+  "service_list": {
+    "category": "media_qos",
+    "path": "/qos/service"
+  },
+  "iptv_get": {
+    "category": "media_qos",
+    "path": "/qos/iptv"
+  }
+}

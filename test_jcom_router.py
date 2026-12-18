@@ -1,0 +1,57 @@
+import json
+import subprocess
+import sys
+import unittest
+from unittest.mock import Mock
+from jcom_router import Router, local_ip, plan, summarize
+
+class Tests(unittest.TestCase):
+    def test_plan(self):
+        self.assertEqual(plan()["external_port"], 50000)
+        self.assertFalse(plan(1024)["changes_applied"])
+        for v in (1, 65536, True, "50000"):
+            with self.assertRaises(ValueError):
+                plan(v)
+
+    def test_local_only(self):
+        self.assertEqual(local_ip("192.168.1.1"), "192.168.1.1")
+        for x in ("127.0.0.1", "example.com", "198.51.100.5", "192.168.1.1:81"):
+            with self.assertRaises(ValueError):
+                local_ip(x)
+
+    def test_diagnostic_does_not_leak_address(self):
+        wan = {"interfaces": [{"ipv4": {"address": "100.64.0.2"}, "connectivity": "connected"}]}
+        value = summarize({"wan": wan, "reservation": {}, "port_forward": {"rules": [{}]}})
+        self.assertEqual(value["wan_ipv4"], "shared")
+        self.assertEqual(value["port_forward_rules"], 1)
+        self.assertNotIn("100.64.0.2", json.dumps(value))
+
+    def test_read_only_router(self):
+        r = Router("192.168.1.1")
+        r._request = Mock(side_effect=[{"web_key": "test"}, {"accessToken":"test"},
+                                       {"modelName": "HGJ310V4"}, {}, {"rules":[]}, {"rules":[]}, {}])
+        self.assertEqual(r.diagnostics("user", "example")["port_forward_rules"], 0)
+        self.assertIsNone(r.token)
+        writes = [c.args[0] for c in r._request.call_args_list if len(c.args) > 1]
+        self.assertEqual(writes, ["/gateway/users/login", "/gateway/users/logout"])
+
+    def test_mcp_handshake_and_no_change(self):
+        req = [
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}},
+            {"jsonrpc":"2.0","method":"notifications/initialized"},
+            {"jsonrpc":"2.0","id":2,"method":"tools/list"},
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plan_remio_port_forward","arguments":{"port":50000}}},
+            {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"plan_remio_port_forward","arguments":{"port":1}}},
+        ]
+        p = subprocess.run([sys.executable, "jcom_router.py", "mcp"],
+                           input="".join(json.dumps(x)+"\n" for x in req), text=True,
+                           capture_output=True, timeout=5, check=True)
+        rows = [json.loads(x)["result"] for x in p.stdout.splitlines()]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0]["protocolVersion"], "2025-06-18")
+        self.assertEqual(len(rows[1]["tools"]), 1)
+        self.assertFalse(json.loads(rows[2]["content"][0]["text"])["changes_applied"])
+        self.assertTrue(rows[3]["isError"])
+
+if __name__ == "__main__":
+    unittest.main()

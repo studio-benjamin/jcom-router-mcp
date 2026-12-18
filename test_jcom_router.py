@@ -7,9 +7,9 @@ from jcom_router import Router, local_ip, plan, summarize
 
 class Tests(unittest.TestCase):
     def test_plan(self):
-        self.assertEqual(plan()["external_port"], 50000)
+        self.assertEqual(plan(50000)["external_port"], 50000)
         self.assertFalse(plan(1024)["changes_applied"])
-        for v in (1, 65536, True, "50000"):
+        for v in (0, 65536, True, "50000"):
             with self.assertRaises(ValueError):
                 plan(v)
 
@@ -26,6 +26,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(value["port_forward_rules"], 1)
         self.assertNotIn("100.64.0.2", json.dumps(value))
 
+    def test_setting_audit_fields(self):
+        value = summarize({"wan": {}, "reservation":{"active": False,"maxRules":16,"rules":[]},
+                           "port_forward":{"active":True,"maxRules":32,"rules":[{"private":"example"}]}},
+                          include_settings=True)
+        self.assertEqual(value["port_forwarding"], {"active":True,"max_rules":32,"rules_count":1})
+        self.assertFalse(value["ip_reservation"]["active"])
+        self.assertNotIn("example", json.dumps(value))
+
     def test_read_only_router(self):
         r = Router("192.168.1.1")
         r._request = Mock(side_effect=[{"web_key": "test"}, {"accessToken":"test"},
@@ -40,8 +48,8 @@ class Tests(unittest.TestCase):
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}},
             {"jsonrpc":"2.0","method":"notifications/initialized"},
             {"jsonrpc":"2.0","id":2,"method":"tools/list"},
-            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plan_remio_port_forward","arguments":{"port":50000}}},
-            {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"plan_remio_port_forward","arguments":{"port":1}}},
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plan_port_forwarding","arguments":{"port":50000,"protocol":"UDP"}}},
+            {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"plan_port_forwarding","arguments":{"port":0,"protocol":"UDP"}}},
         ]
         p = subprocess.run([sys.executable, "jcom_router.py", "mcp"],
                            input="".join(json.dumps(x)+"\n" for x in req), text=True,

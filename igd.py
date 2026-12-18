@@ -1,0 +1,153 @@
+"""Small UPnP IGD client pinned to an explicitly configured LAN gateway."""
+import ipaddress
+import re
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+SERVICES = tuple(f"urn:schemas-upnp-org:service:{name}:{v}"
+                 for name in ("WANIPConnection","WANPPPConnection") for v in (2,1))
+ENV = "http://schemas.xmlsoap.org/soap/envelope/"
+
+class Fault(RuntimeError):
+    def __init__(self, code):
+        self.upnp_code = code
+        super().__init__(f"ルーターがUPnP操作を拒否しました（{code}）。")
+
+def node(element, field):
+    return next((x.text or "" for x in element.iter() if x.tag.rsplit("}",1)[-1] == field), "")
+
+def parse(raw):
+    if b"\x00" in raw or re.search(br"<!\s*(doctype|entity)", raw, re.I) or len(raw) > 131072:
+        raise RuntimeError("対応外のUPnP応答です。")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError:
+        raise RuntimeError("UPnP応答を読み取れません。") from None
+
+class IGD:
+    def __init__(self, gateway, opener):
+        self.gateway, self.opener = gateway, opener
+        self.local, self.service, self.control = self.discover()
+
+    def same_gateway(self, url):
+        u = urllib.parse.urlsplit(url)
+        if (u.scheme != "http" or u.hostname != self.gateway or u.username is not None
+            or u.password is not None or u.fragment):
+            raise RuntimeError("設定したLANルーター以外への接続は行いません。")
+        return url
+
+    def discover(self):
+        search = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
+                  'MAN: "ssdp:discover"\r\nMX: 1\r\n'
+                  "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n").encode()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+                route.connect((self.gateway, 1900))
+                local = str(ipaddress.IPv4Address(route.getsockname()[0]))
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind((local,0))
+                if local == self.gateway:
+                    raise RuntimeError("クライアントのLAN IPを特定できません。")
+                s.settimeout(2)
+                s.sendto(search,(self.gateway,1900))
+                end = time.monotonic() + 2
+                while time.monotonic() < end:
+                    data, source=s.recvfrom(8192)
+                    if source[0] != self.gateway:
+                        continue
+                    pkt=data.decode("ascii", "replace")
+                    match = re.search(r"^location:\s*(\S+)\s*$", pkt, re.M|re.I)
+                    if match and pkt.startswith("HTTP/1.1 200"):
+                        desc = self.same_gateway(match.group(1))
+                        break
+                else:
+                    raise RuntimeError("対象ルーターのUPnPが応答しません。")
+            with self.opener.open(desc, timeout=4) as f:
+                root = parse(f.read(131073))
+        except (OSError, ValueError):
+            raise RuntimeError("対象ルーターのUPnPに接続できません。") from None
+        for svc in root.iter():
+            if svc.tag.rsplit("}",1)[-1] != "service":
+                continue
+            kind = node(svc, "serviceType")
+            if kind in SERVICES:
+                href = node(svc, "controlURL")
+                if href:
+                    return local, kind, self.same_gateway(urllib.parse.urljoin(desc, href))
+        raise RuntimeError("UPnP IGDのポート転送機能が見つかりません。")
+
+    def send(self, action, fields):
+        e = ET.Element(f"{{{ENV}}}Envelope", {f"{{{ENV}}}encodingStyle":"http://schemas.xmlsoap.org/soap/encoding/"})
+        b = ET.SubElement(e, f"{{{ENV}}}Body")
+        op = ET.SubElement(b, f"{{{self.service}}}{action}")
+        for k,v in fields.items():
+            ET.SubElement(op,k).text = str(v)
+        req = urllib.request.Request(self.control, data=ET.tostring(e,encoding="utf-8"),
+                headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction":f'"{self.service}#{action}"'})
+        try:
+            with self.opener.open(req,timeout=4) as res:
+                raw=res.read(131073)
+        except urllib.error.HTTPError as exc:
+            raw=exc.read(131073)
+            try:
+                code=int(node(parse(raw),"errorCode"))
+            except (ValueError,RuntimeError):
+                raise RuntimeError(f"UPnP HTTP {exc.code}。") from None
+            raise Fault(code) from None
+        except OSError:
+            raise RuntimeError("UPnPの応答を確認できません。再実行せず現在のルールを確認してください。") from None
+        return parse(raw)
+
+    @staticmethod
+    def fields(port, protocol):
+        return {"NewRemoteHost":"", "NewExternalPort":port, "NewProtocol":protocol}
+
+    def get(self, port, protocol):
+        try:
+            return self.send("GetSpecificPortMappingEntry",self.fields(port,protocol))
+        except Fault as exc:
+            if exc.upnp_code == 714:
+                return None
+            raise
+
+    def add_mapping(self, port, protocol, internal_port, seconds):
+        if type(seconds) is not int or not 60 <= seconds <= 3600:
+            raise ValueError("期限は60〜3600秒に限定しています。")
+        if self.get(port,protocol) is not None:
+            raise RuntimeError("そのポートには既存ルールがあるため上書きしません。")
+        args = self.fields(port,protocol)
+        args.update({"NewInternalPort":internal_port,"NewInternalClient":self.local,"NewEnabled":1,
+                     "NewPortMappingDescription":f"jcom-router-mcp-{protocol}-{port}","NewLeaseDuration":seconds})
+        self.send("AddPortMapping",args)
+        current=self.get(port,protocol)
+        if (current is None or node(current,"NewInternalClient")!=self.local or
+            node(current,"NewInternalPort")!=str(internal_port) or
+            node(current,"NewPortMappingDescription") != args["NewPortMappingDescription"]):
+            raise RuntimeError("追加後のルールを確認できません。再実行せず設定をご確認ください。")
+        try:
+            lease=int(node(current,"NewLeaseDuration"))
+        except ValueError:
+            lease=-1
+        if not 0 < lease <= seconds:
+            self.send("DeletePortMapping",self.fields(port,protocol))
+            if self.get(port,protocol) is not None:
+                raise RuntimeError("期限を確認できず、ロールバックも確認できません。ルーターを確認してください。")
+            raise RuntimeError("この機器では期限付きポート転送を確認できないため、追加は取り消しました。")
+        return {"changes_applied":True,"external_port":port,"internal_port":internal_port,
+                "protocol":protocol,"remaining_seconds":lease,"verified":True}
+
+    def remove_own_mapping(self,port,protocol):
+        current=self.get(port,protocol)
+        if current is None:
+            return {"changes_applied":False,"mapping_exists":False}
+        if (node(current,"NewInternalClient")!=self.local or
+            node(current,"NewPortMappingDescription")!=f"jcom-router-mcp-{protocol}-{port}"):
+            raise RuntimeError("この端末の当ツールが追加したルールではないため、削除しません。")
+        self.send("DeletePortMapping",self.fields(port,protocol))
+        if self.get(port,protocol) is not None:
+            raise RuntimeError("削除を確認できません。再実行せず設定を確認してください。")
+        return {"changes_applied":True,"mapping_exists":False,"verified":True}

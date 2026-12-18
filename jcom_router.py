@@ -10,8 +10,9 @@ import subprocess
 import urllib.error
 import urllib.request
 import warnings
+from igd import IGD
 
-VERSION = "0.2.0"
+VERSION = "0.3.0-beta.1"
 LAN = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 READ = (
     ("about", "/gateway/about"), ("wan", "/network/wan"),
@@ -62,12 +63,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Router:
     def __init__(self, address, https=False):
-        self.base = ("https" if https else "http") + "://" + local_ip(address) + "/api/v1"
+        self.gateway = local_ip(address)
+        self.base = ("https" if https else "http") + "://" + self.gateway + "/api/v1"
         # Never route LAN credentials via a proxy or redirect.
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         self.token = None
 
-    def _request(self, path, body=None, auth=False):
+    def _request(self, path, body=None, auth=False, allow_list=False):
         payload = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=payload,
                                      headers={"Content-Type": "application/json"})
@@ -80,11 +82,11 @@ class Router:
             raise RuntimeError(f"ルーターが HTTP {exc.code} を返しました。") from None
         except (OSError, ValueError):
             raise RuntimeError("ルーターの応答を取得できません。接続先・LAN・HTTPS設定を確認してください。") from None
-        if not isinstance(value, dict):
+        if not isinstance(value, dict) and not (allow_list and isinstance(value,list)):
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False):
+    def diagnostics(self, username, password, include_settings=False, extras=False):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -101,13 +103,31 @@ class Router:
                 res[name] = self._request(path, auth=True)
                 if name == "about" and res[name].get("modelName") != "HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
-            return summarize(res, include_settings=include_settings)
+            value = summarize(res, include_settings=include_settings)
+            if extras:
+                for name,path in EXTRA:
+                    try:
+                        v=self._request(path,auth=True,allow_list=True)
+                        if isinstance(v,list):
+                            value[name]={"available":True,"items":len(v)}
+                            continue
+                        value[name] = {"available":True,
+                                       "active":v.get("active") if type(v.get("active")) is bool else None,
+                                       "list_counts":{k:len(e) for k,e in v.items() if isinstance(e,list)}}
+                    except RuntimeError:
+                        value[name] = {"available":False}
+            return value
         finally:
             try:
                 self._request("/gateway/users/logout", {}, auth=True)
             except RuntimeError:
                 pass
             self.token = None
+
+EXTRA = (("connected_devices","/gateway/devices"),("wifi","/wifi"),("mesh","/gateway/meshDevices"),("docsis","/network/docsis/channel"),
+         ("firewall","/security/firewall"),("ddns","/service/ddns"),("upnp","/service/upnp"),
+         ("parental_controls","/security/parentalControl"),("led","/gateway/led"),
+         ("reboot_schedule","/gateway/reboot"))
 
 def ipv4_class(value):
     try:
@@ -153,10 +173,39 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
 LIVE = (
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
+    tool("get_router_capabilities", "Wi-Fi、メッシュ、DOCSIS、ファイアウォール、DDNS、UPnP等の応答と設定状況を要約。"),
 )
 
-def mcp(live=None):
-    available = [PLAN] + (list(LIVE) if live is not None else [])
+WRITE = {"name":"apply_temporary_port_forward",
+         "description":"所有者の明示承認がある場合のみ。設定済みLANルーターに、このMCPを実行中の端末向けの期限付きUPnPルールを1件追加します。既存ルールを上書きしません。",
+         "inputSchema":{"type":"object","additionalProperties":False,
+           "properties":{"port":{"type":"integer","minimum":1024,"maximum":65535},
+                         "internal_port":{"type":"integer","minimum":1024,"maximum":65535},
+                         "protocol":{"enum":["TCP","UDP"]},
+                         "seconds":{"type":"integer","minimum":60,"maximum":3600},
+                         "confirm":{"const":True}},
+           "required":["port","internal_port","protocol","seconds","confirm"]},
+         "annotations":{"readOnlyHint":False,"destructiveHint":False,"idempotentHint":False,"openWorldHint":False}}
+
+REMOVE = {"name":"remove_own_port_forward",
+         "description":"この端末に当ツールが作った指定ポートのUPnPルールのみ削除して再読取。",
+         "inputSchema":{"type":"object","additionalProperties":False,
+           "properties":{"port":{"type":"integer","minimum":1024,"maximum":65535},
+                         "protocol":{"enum":["TCP","UDP"]},"confirm":{"const":True}},
+           "required":["port","protocol","confirm"]},
+         "annotations":{"readOnlyHint":False,"destructiveHint":True}}
+
+def apply_temporary(router, **args):
+    if set(args) != {"port","protocol","internal_port","seconds","confirm"} or args["confirm"] is not True:
+        raise ValueError("変更内容と所有者の承認を確認してください。")
+    p=plan(args["port"],args["protocol"],args["internal_port"])
+    if min(p["external_port"],p["internal_port"])<1024 or type(args["seconds"]) is not int or not 60<=args["seconds"]<=3600:
+        raise ValueError("ポートは1024〜65535、期限は60〜3600秒に限定しています。")
+    return IGD(router.gateway,router.opener).add_mapping(p["external_port"],p["protocol"],p["internal_port"],args["seconds"])
+
+def mcp(live=None, writers=None):
+    writers = writers or {}
+    available=[PLAN]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE) if x["name"] in writers]
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -188,10 +237,12 @@ def mcp(live=None):
                         if set(args) - {"port", "protocol", "internal_port"} or not {"port", "protocol"} <= set(args):
                             raise ValueError("portとprotocolを指定してください。")
                         value = plan(**args)
+                    elif name in writers:
+                        value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
                         if args:
                             raise ValueError("実機の読み取りには引数を指定できません。")
-                        value = live(name == "get_router_settings")
+                        value = live(name)
                     else:
                         raise ValueError("利用できないツールです。")
                     result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
@@ -222,19 +273,45 @@ def main():
     m.add_argument("--http", action="store_true")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
+    m.add_argument("--enable-temporary-forwarding", action="store_true",
+                   help="所有者向け：この端末への期限付きUPnPルール追加を許可")
+    k = sub.add_parser("setup-keychain", help="macOSでログイン用パスワードを非表示入力して登録")
+    k.add_argument("--account",required=True)
+    k.add_argument("--service",default="local-router")
     args = cli.parse_args()
     try:
+        if args.command == "setup-keychain":
+            if sys.platform!="darwin" or not sys.stdin.isatty():
+                raise ValueError("Macのターミナルで実行してください。")
+            return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
+                                    "-s",args.service,"-U","-w"])
         if args.command == "mcp":
-            if not any((args.router, args.keychain_account, args.keychain_service, args.http)):
+            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding)):
                 return mcp()
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
             router = Router(args.router, https=not args.http)
-            def live(include_settings):
+            def live(name):
                 return router.diagnostics(args.keychain_account,
                     keychain_password(args.keychain_account, args.keychain_service),
-                    include_settings=include_settings)
-            return mcp(live)
+                    include_settings=name=="get_router_settings",extras=name=="get_router_capabilities")
+            def write(**kw):
+                live("get_router_status")
+                return apply_temporary(router,**kw)
+            def remove(port=None,protocol=None,confirm=False,**extra):
+                if extra or confirm is not True:
+                    raise ValueError("指定ルールの削除を明示承認してください。")
+                p=plan(port,protocol)
+                if p["external_port"]<1024:
+                    raise ValueError("ポートは1024〜65535に限定しています。")
+                live("get_router_status")
+                return IGD(router.gateway,router.opener).remove_own_mapping(port,protocol)
+            writers={}
+            if args.enable_temporary_forwarding:
+                writers[WRITE["name"]]=write
+            if writers:
+                writers[REMOVE["name"]]=remove
+            return mcp(live,writers)
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
         else:

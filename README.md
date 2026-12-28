@@ -6,6 +6,7 @@
 |---|---|
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
+| `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
 | `preview_router_change` | IP予約・常設転送の差分、既存ルールとの重複、対象端末を実機と照合（変更なし） |
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
@@ -63,6 +64,21 @@ python3 jcom_router.py preview add_static_forward --router 192.168.1.1 --target 
 HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、システム・LAN/WAN・回線・Wi-Fi・転送ルール・セキュリティ・メディア/QoSの7カテゴリから呼べます。表示は真偽値・定型の状態・配列件数が中心です。自由入力された文字列・数値をそのまま返さず、認証や個人情報に関わる項目を除外します。個別ルールのポートや端末の照合は専用の一覧を使います。
 
 `preview` は既存ルールが完全に一致する場合は `already_configured` を返します。IP予約未設定、対象端末が不明、MACの不一致、ポートの重複は警告します。**プレビュー自体では保存しません。**
+
+## 常設設定のリクエスト下書き（検証中・送信不可）
+
+`prepare` / `prepare_router_change` は `preview` に加え、ファームウェア2.1.5の管理画面で使われる書込形式、実LANサブネット、端末識別情報、同一IP・別IP予約の衝突、既存転送、登録上限を照合します。認識できない一覧形式やファームウェアは停止します。管理画面のリクエスト形式は確認済みですが、書込の実機成功は未検証です。**本機能は読み取りだけを実行し、設定変更を送信できません。**
+
+```sh
+python3 jcom_router.py prepare add_static_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --internal-port 55000 --protocol UDP
+python3 jcom_router.py prepare reserve_ip --router 192.168.1.1 --target 192.168.1.20
+```
+
+- `request_draft_only`: 衝突等がない場合のリクエスト形式を表示。MAC、端末識別子、端末名は返しません。
+- `already_configured`: すでに同じ設定があり、リクエスト下書きは作成しません。
+- `review`: 照合できない設定・重複・上限などを検出し、リクエスト下書きは作成しません。
+
+対応予定の追加操作は常設転送・IP予約の各作成から進めます。既存ルールの編集・削除、有効設定、Wi-Fi、管理アカウントなどの実機書込は未対応です。ファームウェアの変更で仕様が異なる可能性があります。
 
 ## 接続端末とポートをまとめて確認
 

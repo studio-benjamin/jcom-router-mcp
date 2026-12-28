@@ -14,8 +14,9 @@ from igd import IGD
 from audit import combine
 from inventory import CATALOG,CATEGORIES,list_reads,read_panel
 from change_plan import KINDS, preview
+from change_contract import prepare
 
-VERSION = "0.4.0-beta.1"
+VERSION = "0.4.0-beta.2"
 LAN = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 READ = (
     ("about", "/gateway/about"), ("wan", "/network/wan"),
@@ -89,7 +90,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -126,8 +127,14 @@ class Router:
                 if change is not None:
                     if unavailable:
                         raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
-                    return preview({"devices":datasets["devices"],"upnp":datasets["upnp"],
-                                    "reservation":res["reservation"],"forwarded":res["port_forward"]},change)
+                    snapshot={"devices":datasets["devices"],"upnp":datasets["upnp"],
+                              "reservation":res["reservation"],"forwarded":res["port_forward"]}
+                    if prepare_change:
+                        snapshot["lan"]=self._request("/network/lan",auth=True)
+                        software=res["about"].get("software")
+                        firmware=software.get("version") if isinstance(software,dict) else None
+                        return prepare(snapshot,change,firmware)
+                    return preview(snapshot,change)
                 result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],**audit)
                 result["unavailable_tables"]=unavailable
                 return result
@@ -201,6 +208,9 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
 CATALOG_TOOL=tool("list_router_operations","対応する読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
 LIVE = (
+    tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
+         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
+          "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
     tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
           "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
@@ -286,7 +296,7 @@ def mcp(live=None, writers=None):
                             if set(args)-{"include_local_details","max_devices"}:
                                 raise ValueError("対応するオプションのみ指定してください。")
                             value = live(name,args)
-                        elif name=="preview_router_change":
+                        elif name in ("preview_router_change","prepare_router_change"):
                             value=live(name,args)
                         elif name=="read_router_configuration":
                             if set(args)!={"operation"} or not isinstance(args["operation"],str):
@@ -327,14 +337,16 @@ def main():
     g.add_argument("operation",choices=CATALOG)
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")
-    ch=sub.add_parser("preview",help="IP予約または常設転送の差分を実機で確認")
-    ch.add_argument("kind",choices=KINDS)
-    ch.add_argument("--target",required=True)
-    ch.add_argument("--router",required=True)
-    ch.add_argument("--http",action="store_true")
-    ch.add_argument("--external-port",type=int)
-    ch.add_argument("--internal-port",type=int)
-    ch.add_argument("--protocol",choices=("TCP","UDP"))
+    for name,hint in (("preview","IP予約または常設転送の差分を実機で確認"),
+                      ("prepare","実機の書込形式・差分を照合。送信しない")):
+        ch=sub.add_parser(name,help=hint)
+        ch.add_argument("kind",choices=KINDS)
+        ch.add_argument("--target",required=True)
+        ch.add_argument("--router",required=True)
+        ch.add_argument("--http",action="store_true")
+        ch.add_argument("--external-port",type=int)
+        ch.add_argument("--internal-port",type=int)
+        ch.add_argument("--protocol",choices=("TCP","UDP"))
     m = sub.add_parser("mcp", help="ローカルのstdio MCPを開始")
     m.add_argument("--router", help="実機読み取りを使う場合のみ、ルーターのLAN IPv4")
     m.add_argument("--http", action="store_true")
@@ -364,7 +376,8 @@ def main():
                     include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
                     audit=(audit or {}) if name=="audit_router_inventory" else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
-                    change=audit if name=="preview_router_change" else None)
+                    change=audit if name in ("preview_router_change","prepare_router_change") else None,
+                    prepare_change=name=="prepare_router_change")
             def write(**kw):
                 live("get_router_status")
                 return apply_temporary(router,**kw)
@@ -397,11 +410,12 @@ def main():
             if not username or not password:
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
             change=None
-            if args.command=="preview":
+            if args.command in ("preview","prepare"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
-            value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change)
+            value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change,
+                                       prepare_change=args.command=="prepare")
         print(json.dumps(value, indent=2, ensure_ascii=False))
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

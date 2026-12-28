@@ -4,8 +4,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from change_contract import prepare
-from jcom_router import Router, mcp
+from change_contract import prepare, apply_creation
+from jcom_router import Router, mcp, STATIC_WRITE
 
 IP = "192.168.1.20"
 MAC = "02:00:00:00:00:01"
@@ -112,6 +112,110 @@ class Tests(unittest.TestCase):
         writes = [c.args[0] for c in r._request.call_args_list if len(c.args) > 1]
         self.assertEqual(writes, ["/gateway/users/login", "/gateway/users/logout"])
         self.assertIsNone(r.token)
+
+    def test_apply_forward_success_once(self):
+        post = Mock(side_effect=[{}, dict(DATA["forwarded"],rules=[FWD])])
+        result = apply_creation(DATA, FORWARD, "2.1.5", post, confirm=True, rule_label="example")
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertTrue(result["changes_applied"])
+        self.assertFalse(result["write_verified_on_device"])
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args_list[0].args, ("/service/portForwarding", FWD))
+        self.assertEqual(post.call_args_list[1].args, ("/service/portForwarding",))
+
+    def test_apply_reservation_resolves_target_locally(self):
+        data = deepcopy(DATA)
+        data["reservation"]["rules"] = []
+        post = Mock(side_effect=[{}, DATA["reservation"]])
+        result = apply_creation(data, RESERVE, "2.1.5", post, confirm=True)
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertEqual(post.call_args_list[0].args, ("/service/reservedIP", {"rule":{
+            "ipAddress":IP,"macAddress":MAC,"deviceId":DEV["id"],"deviceName":DEV["name"]}}))
+        self.assertNotIn(MAC,json.dumps(result))
+        self.assertNotIn(DEV["name"],json.dumps(result))
+
+    def test_apply_uncertain_no_retry(self):
+        for post_outcome, readback in [
+            (RuntimeError("transport"), DATA["forwarded"]),
+            ({}, RuntimeError("readback")),
+            ({}, dict(DATA["forwarded"],rules=[dict(FWD,ipAddress="192.168.1.99")])),
+            ({}, dict(DATA["forwarded"],rules=[FWD,FWD])),
+            ({}, dict(DATA["forwarded"],active=False,rules=[FWD])),
+        ]:
+            post = Mock(side_effect=[post_outcome,readback])
+            result = apply_creation(DATA, FORWARD, "2.1.5", post, confirm=True,rule_label="example")
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertIsNone(result["changes_applied"])
+            self.assertEqual(post.call_count,2)
+        post = Mock(side_effect=[RuntimeError("lost response"),dict(DATA["forwarded"],rules=[FWD])])
+        result = apply_creation(DATA,FORWARD,"2.1.5",post,confirm=True,rule_label="example")
+        self.assertTrue(result["changes_applied"])
+        self.assertFalse(result["post_response_received"])
+        self.assertEqual(post.call_count,2)
+
+    def test_apply_reject_invalid_and_duplicate(self):
+        post = Mock()
+        for change, firmware, confirm, label in [
+            (FORWARD, "2.1.5", False,"example"),
+            (FORWARD, "2.1.5", 1,"example"),
+            (FORWARD, "2.1.5", True,"a/b"),
+            (dict(FORWARD,internal_port=True), "2.1.5",True,"example"),
+            (dict(FORWARD,path="/wifi"), "2.1.5",True,"example"),
+            (FORWARD, "2.1.6",True,"example"),
+            (RESERVE, "2.1.5",True,"example"),
+        ]:
+            with self.assertRaises((ValueError,RuntimeError)):
+                apply_creation(DATA,change,firmware,post,confirm=confirm,rule_label=label)
+        for rows,status in [([FWD],"already_configured"),([dict(FWD,ipAddress="192.168.1.99")],"review")]:
+            data = deepcopy(DATA)
+            data["forwarded"]["rules"] = rows
+            result = apply_creation(data,FORWARD,"2.1.5",post,confirm=True,rule_label="example")
+            self.assertEqual(result["status"],status)
+            self.assertFalse(result["write_attempted"])
+        post.assert_not_called()
+
+    def test_ambiguous_reservations_block_writes(self):
+        for row in (dict(RES, deviceId=10), {}, dict(RES, macAddress="invalid")):
+            data = deepcopy(DATA)
+            data["reservation"]["rules"] = [row]
+            request = Mock()
+            result = apply_creation(data, FORWARD, "2.1.5", request, confirm=True, rule_label="example")
+            self.assertEqual(result["status"], "review")
+            request.assert_not_called()
+
+    def test_apply_no_unrelated_changes(self):
+        old = dict(FWD,externalPort={"start":50002,"end":50002})
+        data = deepcopy(DATA)
+        data["forwarded"]["rules"] = [old]
+        post = Mock(side_effect=[{},dict(DATA["forwarded"],rules=[FWD])])
+        result=apply_creation(data,FORWARD,"2.1.5",post,confirm=True,rule_label="example")
+        self.assertEqual(result["status"],"write_outcome_uncertain")
+
+    def test_router_dispatch_and_readback(self):
+        r = Router("192.168.1.1")
+        r._request = Mock(side_effect=[
+            {"web_key":"test"},{"accessToken":"test"},
+            {"modelName":"HGJ310V4","software":{"version":"2.1.5"}},{},
+            DATA["forwarded"],DATA["reservation"],DATA["devices"],DATA["upnp"],DATA["lan"],
+            {},dict(DATA["forwarded"],rules=[FWD]),{}
+        ])
+        result = r.diagnostics("user","dummy",change=FORWARD,apply_change=True,confirm=True,rule_label="example")
+        self.assertEqual(result["status"],"applied_readback_verified")
+        writes = [c.args[0] for c in r._request.call_args_list if len(c.args)>1]
+        self.assertEqual(writes,["/gateway/users/login","/service/portForwarding","/gateway/users/logout"])
+        self.assertIsNone(r.token)
+
+    def test_mcp_write_not_visible_by_default(self):
+        def launch(writers):
+            stdin=io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/list"})+"\n")
+            stdout=io.StringIO()
+            with patch("sys.stdin",stdin),patch("sys.stdout",stdout):
+                mcp(live=Mock(),writers=writers)
+            return json.loads(stdout.getvalue())["result"]["tools"]
+        self.assertNotIn(STATIC_WRITE["name"],[t["name"] for t in launch({})])
+        tool=next(t for t in launch({STATIC_WRITE["name"]:Mock()}) if t["name"]==STATIC_WRITE["name"])
+        self.assertFalse(tool["annotations"]["readOnlyHint"])
+        self.assertTrue(tool["annotations"]["destructiveHint"])
 
 
 if __name__ == "__main__":

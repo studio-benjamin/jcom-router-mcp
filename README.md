@@ -7,6 +7,7 @@
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
+| `apply_router_creation` | 実験用の起動オプション指定時のみ。明示承認でIP予約または常設転送を1件追加（実機書込未検証） |
 | `preview_router_change` | IP予約・常設転送の差分、既存ルールとの重複、対象端末を実機と照合（変更なし） |
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
@@ -14,7 +15,7 @@
 | `get_router_capabilities` | 接続機器・Wi-Fi・メッシュ・回線・セキュリティ等の設定状況を要約 |
 | `plan_port_forwarding` | 指定した外部・内部ポートとTCP/UDPで設定案を作成（接続不要） |
 
-**既定は読み取り専用です。** 恒久的なポート転送、IP予約、Wi-Fi、管理アカウントなどの変更は[J:COM公式アプリ](https://cs.myjcom.jp/1627_234/articles/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi%E3%82%A2%E3%83%97%E3%83%AA%E3%81%94%E5%88%A9%E7%94%A8%E3%82%AC%E3%82%A4%E3%83%89/6790bf1a63f0175c4c0eda06)で行います。
+**既定は読み取り専用です。** 通常の設定変更には[J:COM公式アプリ](https://cs.myjcom.jp/1627_234/articles/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi%E3%82%A2%E3%83%97%E3%83%AA%E3%81%94%E5%88%A9%E7%94%A8%E3%82%AC%E3%82%A4%E3%83%89/6790bf1a63f0175c4c0eda06)を利用してください。
 
 ## インストール
 
@@ -78,7 +79,38 @@ python3 jcom_router.py prepare reserve_ip --router 192.168.1.1 --target 192.168.
 - `already_configured`: すでに同じ設定があり、リクエスト下書きは作成しません。
 - `review`: 照合できない設定・重複・上限などを検出し、リクエスト下書きは作成しません。
 
-対応予定の追加操作は常設転送・IP予約の各作成から進めます。既存ルールの編集・削除、有効設定、Wi-Fi、管理アカウントなどの実機書込は未対応です。ファームウェアの変更で仕様が異なる可能性があります。
+## 実験的な新規追加（HGJ310V4 2.1.5限定）
+
+**実機書込未検証。** 管理画面のPOST形式と読み取り応答を確認し、送信と読み戻しはモックで検証しました。実機での保存、再起動の有無、外部からの到達性は未確認です。初回のIP予約で再起動する可能性があります。常設転送は対象サービスをインターネットに公開し得ます。所有者が対象と影響を確認して承認した検証環境でのみ使用してください。
+
+### CLI
+
+次の例は両方とも **dry-run** です。認証して現状を読みますが、設定は保存しません。アドレスとポートは例です。
+
+```sh
+python3 jcom_router.py apply reserve_ip --router 192.168.1.1 --target 192.168.1.20
+python3 jcom_router.py apply add_static_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --internal-port 55000 --protocol UDP --rule-label example
+```
+
+承認した1件のコマンドに **`--enable-experimental-creation` と `--confirm` の両方** を付けると実際に送信できます。片方だけなら下書きです。IP予約は接続中の端末の現在のIPv4を使います。常設転送には同じ端末のIP予約と、英数字・ハイフン・下線1〜32文字のルール名が必要です。予約と転送を連続で自動実行しません。
+
+### MCP
+
+通常の実機MCPでは追加ツールは非公開です。起動引数に `--enable-experimental-creation` を加えた場合だけ `apply_router_creation` が使えます。下書きには常に `prepare_router_change` を使います。追加ツールは呼び出しごとにJSONの真偽値 `confirm: true` が必須で、省略・文字列・数値は拒否します。期限付きUPnPの許可は別です。
+
+| kind | confirm 以外の必須引数 |
+|---|---|
+| `reserve_ip` | `kind`, `lan_ipv4` |
+| `add_static_forward` | `kind`, `lan_ipv4`, `external_port`, `internal_port`, `protocol`（TCPかUDP）, `rule_label` |
+
+### 送信結果の見方
+
+毎回、最新の設定を取得して再照合します。照合と追加は別の通信なので、同時に他の画面から変更しないでください。設定のPOSTは1回までです。応答が失われても対象の一覧をGETで1回読み戻し、自動再送・取り消しは行いません。
+
+- `already_configured` / `review` なら設定は送信していません。既存ルールを上書きしません。
+- `applied_readback_verified` は対象一覧に一致する1件が増え、既存行と一覧の付随設定が維持されたことを示します。他の画面の設定や外部からの接続は確認しません。`post_response_received: false` の場合はPOSTの正常な応答を確認できていません。
+- `write_outcome_uncertain` は読み戻し失敗、重複、想定外の差分などで結果が不明です。`changes_applied` は `null` です。**再送せず、管理画面で確認してください。** CLIで実送信を指定した場合、結果不明と `review` は終了コード1です。
+- `write_verified_on_device: false` は、この実装の実機書込試験が未完であることを示します。個々の呼び出しの結果は `status` で確認してください。
 
 ## 接続端末とポートをまとめて確認
 
@@ -106,7 +138,18 @@ python3 jcom_router.py status --router 192.168.1.1
 
 ## 実装範囲
 
-- 読み取りと差分確認はCLI・MCPから実行できます。
-- 書き込み済み機能は、対応機での期限付きUPnP転送の追加・ツール自身が作成したルールの削除に限定しています。
-- HGJ310V4の公式アプリが扱う常設転送・DHCP予約・SSID/パスワード・端末制限などは、公開された書き込みAPIの仕様と変更後の読み戻しを確認できた範囲から追加します。初期化・ファームウェア・契約やJ:COMアカウントの操作はこのバージョンにありません。
+確認済みの読み取りはCLIの `catalog` / `get`、MCPの `list_router_operations` / `read_router_configuration` で利用できます。全60操作の名前は [read_catalog.json](read_catalog.json) にあります。件数は読み取りAPIの数です。管理画面の全機能との対応は調査中です。
+
+| カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
+|---|---|---|
+| system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動・予定変更、更新、初期化、管理アカウント変更など未実装 |
+| network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
+| line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 回線設定変更は未実装 |
+| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | SSID・パスワード変更、WPS操作など未実装 |
+| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の新規追加のみ実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。常設転送・予約の編集、削除、全体の有効化、その他の変更は未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | 許可リスト、制限、VPNなどの変更は未実装 |
+| media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
+
+次の調査では常設転送・IP予約の編集と削除について、管理画面のリクエスト形式、対象行の識別方法、変更後の照合方法を確認します。未確認のAPIは呼び出しません。
+
 - [J:COM公式機種ガイド](https://cs.myjcom.jp/1626_000/articles/jcom-net/高機能wi-fiモデム仕様humax-hgj310v4/6790bebcad2e841b2e3359df)が案内する設定経路は公式アプリです。このツールのローカル診断は非公式で、ファームウェア差異があります。

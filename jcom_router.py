@@ -3,6 +3,7 @@ import argparse
 import base64
 import getpass
 import hashlib
+import http.client
 import ipaddress
 import json
 import sys
@@ -14,7 +15,7 @@ from igd import IGD
 from audit import combine
 from inventory import CATALOG,CATEGORIES,list_reads,read_panel
 from change_plan import KINDS, preview
-from change_contract import prepare
+from change_contract import prepare, apply_creation
 
 VERSION = "0.4.0-beta.2"
 LAN = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -84,13 +85,13 @@ class Router:
                 value = json.loads(response.read(262145))
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"ルーターが HTTP {exc.code} を返しました。") from None
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException, RecursionError):
             raise RuntimeError("ルーターの応答を取得できません。接続先・LAN・HTTPS設定を確認してください。") from None
         if not isinstance(value, dict) and not (allow_list and isinstance(value,list)):
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -129,10 +130,12 @@ class Router:
                         raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
                     snapshot={"devices":datasets["devices"],"upnp":datasets["upnp"],
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
-                    if prepare_change:
+                    if prepare_change or apply_change:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
                         software=res["about"].get("software")
                         firmware=software.get("version") if isinstance(software,dict) else None
+                        if apply_change:
+                            return apply_creation(snapshot,change,firmware,self._request,confirm=confirm,rule_label=rule_label)
                         return prepare(snapshot,change,firmware)
                     return preview(snapshot,change)
                 result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],**audit)
@@ -251,9 +254,23 @@ def apply_temporary(router, **args):
         raise ValueError("ポートは1024〜65535、期限は60〜3600秒に限定しています。")
     return IGD(router.gateway,router.opener).add_mapping(p["external_port"],p["protocol"],p["internal_port"],args["seconds"])
 
+STATIC_WRITE = {"name":"apply_router_creation",
+    "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
+    "inputSchema":{"type":"object","additionalProperties":False,
+       "properties":{"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},
+                     "external_port":PORT,"internal_port":PORT,"protocol":{"enum":["TCP","UDP"]},
+                     "rule_label":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,32}$"},
+                     "confirm":{"type":"boolean","const":True}},
+       "required":["kind","lan_ipv4","confirm"],
+       "oneOf":[
+           {"properties":{"kind":{"const":"reserve_ip"}}, "maxProperties":3},
+           {"properties":{"kind":{"const":"add_static_forward"}},
+            "required":["external_port","internal_port","protocol","rule_label"]}]},
+    "annotations":{"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}}
+
 def mcp(live=None, writers=None):
     writers = writers or {}
-    available=[PLAN,CATALOG_TOOL]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE) if x["name"] in writers]
+    available=[PLAN,CATALOG_TOOL]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE) if x["name"] in writers]
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -338,8 +355,9 @@ def main():
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")
     for name,hint in (("preview","IP予約または常設転送の差分を実機で確認"),
-                      ("prepare","実機の書込形式・差分を照合。送信しない")):
-        ch=sub.add_parser(name,help=hint)
+                      ("prepare","実機の書込形式・差分を照合。送信しない"),
+                      ("apply","実験的な新規1件追加。既定は下書きのみ")):
+        ch=sub.add_parser(name, help=hint, allow_abbrev=False)
         ch.add_argument("kind",choices=KINDS)
         ch.add_argument("--target",required=True)
         ch.add_argument("--router",required=True)
@@ -347,11 +365,17 @@ def main():
         ch.add_argument("--external-port",type=int)
         ch.add_argument("--internal-port",type=int)
         ch.add_argument("--protocol",choices=("TCP","UDP"))
-    m = sub.add_parser("mcp", help="ローカルのstdio MCPを開始")
+        if name == "apply":
+            ch.add_argument("--enable-experimental-creation", action="store_true", help="--confirm 併用時のみ設定を送信（実機書込未検証）")
+            ch.add_argument("--confirm", action="store_true", help="指定した1件の追加を承認")
+            ch.add_argument("--rule-label", help="常設転送の送信時に必須。英数字・ハイフン・下線1〜32文字")
+    m = sub.add_parser("mcp", allow_abbrev=False, help="ローカルのstdio MCPを開始")
     m.add_argument("--router", help="実機読み取りを使う場合のみ、ルーターのLAN IPv4")
     m.add_argument("--http", action="store_true")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
+    m.add_argument("--enable-experimental-creation", action="store_true",
+                   help="検証環境のみ：実機未検証の常設設定追加ツールを公開")
     m.add_argument("--enable-temporary-forwarding", action="store_true",
                    help="所有者向け：この端末への期限付きUPnPルール追加を許可")
     k = sub.add_parser("setup-keychain", help="macOSでログイン用パスワードを非表示入力して登録")
@@ -365,7 +389,7 @@ def main():
             return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
                                     "-s",args.service,"-U","-w"])
         if args.command == "mcp":
-            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding)):
+            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding,args.enable_experimental_creation)):
                 return mcp()
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
@@ -392,17 +416,31 @@ def main():
             writers={}
             if args.enable_temporary_forwarding:
                 writers[WRITE["name"]]=write
-            if writers:
                 writers[REMOVE["name"]]=remove
+            if args.enable_experimental_creation:
+                def create(confirm=False, **change):
+                    if confirm is not True:
+                        raise ValueError("設定追加の明示承認が必要です。")
+                    if "rule_label" in change and change.get("kind") != "add_static_forward":
+                        raise ValueError("IP予約にはルール名を指定できません。")
+                    rule_label = change.pop("rule_label", None)
+                    return router.diagnostics(args.keychain_account,
+                        keychain_password(args.keychain_account,args.keychain_service),
+                        change=change,apply_change=True,confirm=confirm,rule_label=rule_label)
+                writers[STATIC_WRITE["name"]]=create
             return mcp(live,writers)
+        apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:
+            if args.command == "apply" and args.kind == "reserve_ip" and any(
+                    value is not None for value in (args.external_port, args.internal_port, args.protocol, args.rule_label)):
+                raise ValueError("IP予約には転送用の引数を指定できません。")
             router = Router(args.router, https=not args.http)
             if not sys.stdin.isatty():
-                raise ValueError("statusはパスワードを非表示で入力できる端末から実行してください。")
+                raise ValueError("実機操作はパスワードを非表示で入力できる端末から実行してください。")
             username = input("管理ユーザー名: ").strip()
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
@@ -410,13 +448,16 @@ def main():
             if not username or not password:
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
             change=None
-            if args.command in ("preview","prepare"):
+            if args.command in ("preview","prepare","apply"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
             value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change,
-                                       prepare_change=args.command=="prepare")
+                                       prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
+                                       rule_label=getattr(args,"rule_label",None))
         print(json.dumps(value, indent=2, ensure_ascii=False))
+        if apply and value["status"] in ("review", "write_outcome_uncertain"):
+            return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)
         return 1

@@ -1,13 +1,13 @@
-"""HGJ310V4 2.1.5 request contracts, never dispatches a mutation.
+"""HGJ310V4 2.1.5 request contracts and gated experimental creation.
 
 The request structure was matched to the firmware's local administration
 frontend and GET response shapes. This is *not* evidence that a write is
-accepted by the router. Keep actual submission disabled until separately verified.
+accepted by the router. Submission is opt-in, experimental, and not validated on live hardware.
 """
 import ipaddress
 import re
 
-from audit import ports
+from audit import ip_address, ports
 from change_plan import preview
 
 FIRMWARE = "2.1.5"
@@ -58,6 +58,17 @@ def _mac(value):
     return value.lower() if isinstance(value, str) and MAC.fullmatch(value) else None
 
 
+def _same(a, b):
+    """Compare JSON values without treating true, 1 and 1.0 as identical."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
+
+
 def prepare(res, change, firmware):
     """Return a redacted, validated request preview; never read/write network."""
     if firmware != FIRMWARE:
@@ -78,10 +89,14 @@ def prepare(res, change, firmware):
     if mac is None or any(row.get("connected") is True and _mac(row.get("macAddress")) == mac
                          and row.get("ipAddress") != ip for row in devs):
         reasons.append("対象端末の識別情報が確定できません。")
+    if any(not _mac(row.get("macAddress")) or not ip_address(row) for row in reservations):
+        reasons.append("既存予約に未対応形式があり、重複を除外できません。")
     same_ip = [row for row in reservations if row.get("ipAddress") == ip]
     same_mac = [row for row in reservations if mac and _mac(row.get("macAddress")) == mac]
     if len(same_ip) > 1 or any(_mac(row.get("macAddress")) != mac for row in same_ip):
         reasons.append("同一IPに識別できない予約または重複予約があります。")
+    if any("deviceId" in row and not _same(row["deviceId"], device.get("id")) for row in same_ip):
+        reasons.append("予約と接続端末の識別子が一致しません。")
     if any(row.get("ipAddress") != ip for row in same_mac):
         reasons.append("対象端末には別のIP予約が存在します。")
     if kind == "reserve_ip":
@@ -122,4 +137,72 @@ def prepare(res, change, firmware):
             "localPort": {"start": change["internal_port"], "end": change["internal_port"]},
             "externalPort": {"start": change["external_port"], "end": change["external_port"]},
             "ipAddress": ip, "protocol": change["protocol"]}
+    return result
+
+
+def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_label=None):
+    """One POST only after a fresh validated snapshot, then read back that table.
+
+    Never retry, edit, delete, or auto-rollback. A failed response can still mean
+    that the router persisted the request, so report an uncertain outcome.
+    """
+    if confirm is not True:
+        raise ValueError("実験的な設定追加を明示承認してください。")
+    kind = change.get("kind") if isinstance(change, dict) else None
+    if kind == "add_static_forward":
+        if not isinstance(rule_label, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", rule_label):
+            raise ValueError("ルール名は英数字・ハイフン・下線の1〜32文字で指定してください。")
+    elif rule_label is not None:
+        raise ValueError("IP予約にはルール名を指定できません。")
+    result = prepare(snapshot, change, firmware)
+    if result["status"] != "request_draft_only":
+        return dict(result, write_attempted=False, verification="not_attempted")
+    ip = result["lan_ipv4"]
+    device = next(d for d in snapshot["devices"] if d.get("connected") is True and d.get("ipAddress") == ip)
+    if kind == "reserve_ip":
+        body = {"rule": {"macAddress": device["macAddress"], "ipAddress": ip,
+                         "deviceId": device["id"], "deviceName": device["name"]}}
+        table = "reservation"
+        def matches(row):
+            r = body["rule"]
+            return (_mac(row.get("macAddress")) == _mac(r["macAddress"])
+                    and row.get("ipAddress") == r["ipAddress"]
+                    and _same(row.get("deviceId"), r["deviceId"])
+                    and ("deviceName" not in row or row["deviceName"] == r["deviceName"]))
+    else:
+        body = dict(result["request_body_preview"], serviceType=rule_label)
+        table = "forwarded"
+        def matches(row):
+            return all(_same(row.get(k), v) for k, v in body.items())
+    path = CONTRACTS[kind]["path"]
+    result.update(write_attempted=True, network_write_enabled=True, can_apply=False,
+                  request_body_preview=None, changes_applied=None)
+    try:
+        request(path, body, auth=True)
+        response_ok = True
+    except RuntimeError:
+        response_ok = False
+    try:
+        after = request(path, auth=True)
+        # Observe the requested rule exactly once and check that earlier rules
+        # and the table's global active state remain intact.
+        rows = _table({table: after}, table)
+        before = snapshot[table]["rules"]
+        remaining = list(rows)
+        for row in before:
+            index = next(i for i, candidate in enumerate(remaining) if _same(candidate, row))
+            remaining.pop(index)
+        verified = (_same({k: v for k, v in after.items() if k != "rules"},
+                          {k: v for k, v in snapshot[table].items() if k != "rules"}) and
+                    len(remaining) == 1 and matches(remaining[0]) and
+                    sum(matches(row) for row in rows) == 1)
+    except (RuntimeError, ValueError, KeyError, TypeError, StopIteration, RecursionError):
+        verified = False
+    if verified:
+        result.update(status="applied_readback_verified", verification="exact_new_rule",
+                      changes_applied=True, post_response_received=response_ok)
+    else:
+        result.update(status="write_outcome_uncertain", verification="not_verified",
+                      post_response_received=response_ok)
+        result["warnings"].append("適用結果を確定できません。再送せず実機設定を確認してください。")
     return result

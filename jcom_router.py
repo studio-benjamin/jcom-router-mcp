@@ -279,6 +279,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "ntp_host": {"type": "string", "minLength": 1, "maxLength": 32},
                         "server_number": {"type": "integer", "minimum": 1, "maximum": 3},
                         "interface_id": {"type": "integer", "enum": [0, 1, 2]},
+                        **{k: {"enum": list(v)} for k, v in wireless.BASIC_OPTIONS.items()},
                         **{k: {"type": "integer", "minimum": lo, "maximum": hi}
                            for k, (_, lo, hi) in wireless.INTERVALS.items()},
                         "ssid_index": {"type": "integer", "minimum": 1},
@@ -553,6 +554,8 @@ def main():
     sp.add_argument("--ntp-host")
     sp.add_argument("--server-number", type=int)
     sp.add_argument("--interface-id", type=int, choices=(0, 1, 2))
+    for key, options in wireless.BASIC_OPTIONS.items():
+        sp.add_argument("--" + key.replace("_", "-"), choices=options)
     sp.add_argument("--beacon-ms", type=int)
     sp.add_argument("--dtim-interval", type=int)
     sp.add_argument("--ssid-index", type=int)
@@ -747,7 +750,7 @@ def main():
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
                             "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",
-                            "interface_id", "ssid_index", *wireless.INTERVALS, *port_trigger.FIELDS, *ip_filter.FIELDS):
+                            "interface_id", "ssid_index", *wireless.INTERVALS, *wireless.BASIC_OPTIONS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

@@ -154,7 +154,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限18操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、無線詳細6操作、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限18操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、無線詳細12操作、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -208,7 +208,7 @@ CLIの `screen` とMCPの `read_router_screen` で確認できます。下記の
 |---|---|---|
 | PRIMARYWIRELESS | ssid_get | メインの有効状態、認証方式、非公開・端末分離設定 |
 | GUESTWIRELESS | ssid_list_all | 先頭2インターフェースのゲスト番号、有効状態、認証方式 |
-| ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・帯域幅、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
+| ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・候補一覧・帯域幅・出力・無線規格・拡張方向・802.11n保護、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
 
 ```sh
 python3 jcom_router.py screen GUESTWIRELESS --router 192.168.1.1
@@ -229,11 +229,20 @@ MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`�
 | `set_radio_mumimo` | `active` でMU-MIMOの有効切替。ビームフォーミングがオンのときだけ変更可能 |
 | `set_radio_beacon` | `beacon_ms` は40〜1000ミリ秒 |
 | `set_radio_dtim` | `dtim_interval` は1〜15 |
+| `set_radio_channel` | `channel` は `auto` または `available_channels` にある番号を文字列で指定 |
+| `set_radio_bandwidth` | `bandwidth` は2.4GHzで `auto`、`20`、`40`、5GHzで `20`、`40`、`80`、`160` の文字列。固定チャネル時のみ |
+| `set_radio_output_power` | `output_power` は high、medium、low |
+| `set_radio_wireless_mode` | `wireless_mode` は下記の帯域別の規格 |
+| `set_radio_sideband` | `sideband` は upper または lower。2.4GHzの40MHzで拡張方向を選べる場合のみ |
+| `set_radio_protection` | `active` で802.11n保護を切り替え。2.4GHzで802.11nを含む規格のみ |
+
+チャネル・帯域幅・出力・無線規格・拡張方向・保護の変更は番号0の2.4GHz、番号1の5GHzが対象です。2.4GHzの規格は `802.11b+g`、`802.11b+g+n`、`802.11n`、5GHzは `802.11a`、`802.11a+n`、`802.11a+n+ac`、`802.11n`、`802.11n+ac`、`802.11ac` です。規格やチャネルを変更すると帯域幅、拡張方向、保護設定も変わる場合があります。送信前に `after_proposed` 全体を確認してください。
 
 ビームフォーミングとMU-MIMOは番号0と2.4GHzを除きます。以下は比較だけを行います。
 
 ```sh
 python3 jcom_router.py screen ADVANCED_SETTING --router 192.168.1.1
+python3 jcom_router.py preview-setting set_radio_channel --router 192.168.1.1 --interface-id 1 --channel 36
 python3 jcom_router.py preview-setting set_radio_dtim --router 192.168.1.1 --interface-id 1 --dtim-interval 3
 ```
 
@@ -572,7 +581,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | CPU・メモリ使用率と稼働時間の照会、再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | WAN側IPv4接続方式・DNS・MACクローン、LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・WAN側IPv6・端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
-| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会、ゲストと無線の有効切替、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
+| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会、ゲストと無線の有効切替、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |

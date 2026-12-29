@@ -53,6 +53,115 @@ def _primary(data):
     return state
 
 
+MODES_24 = ("802.11b+g", "802.11b+g+n", "802.11n")
+MODES_5 = ("802.11a", "802.11a+n", "802.11a+n+ac", "802.11n", "802.11n+ac", "802.11ac")
+CHANNELS_5 = (*range(36, 65, 4), *range(100, 145, 4))
+BASIC_OPTIONS = {
+    "channel": ("auto", *(str(n) for n in (*range(1, 14), *CHANNELS_5))),
+    "bandwidth": ("auto", "20", "40", "80", "160"),
+    "output_power": ("high", "medium", "low"),
+    "wireless_mode": tuple(dict.fromkeys(MODES_24 + MODES_5)),
+    "sideband": ("upper", "lower"),
+}
+BASIC_FIELDS = {f"set_radio_{key}": ("interface_id", key) for key in BASIC_OPTIONS}
+BASIC_FIELDS["set_radio_protection"] = ("interface_id", "active")
+
+
+def _channels(data):
+    rows = data.get("channelList")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 233:
+        return []
+    result = []
+    for row in rows:
+        channel = row.get("channel") if isinstance(row, dict) else None
+        if isinstance(channel, str) and channel.isascii() and channel.isdigit() and len(channel) <= 3:
+            channel = int(channel)
+        if type(channel) is not int or not 1 <= channel <= 233 or channel in result:
+            return []
+        result.append(channel)
+    return result
+
+
+def _basic_change(radio, before, index, band, field, value):
+    if (index, band) not in ((0, "2.4g"), (1, "5g")):
+        raise ValueError("無線の帯域と番号を確認できません。")
+    if field in BASIC_OPTIONS and (value not in BASIC_OPTIONS[field] or field not in before):
+        raise ValueError("無線設定の現在値または指定値を確認できません。")
+    basic = radio.get("basic")
+    if not isinstance(basic, dict):
+        raise ValueError("無線基本設定が不明です。")
+    if field == "output_power":
+        basic["outputPower"] = value
+        return
+    mode = before.get("wireless_mode")
+    modes = MODES_24 if index == 0 else MODES_5
+    if mode not in modes:
+        raise ValueError("帯域に対応する無線規格を確認できません。")
+    if field == "active":
+        if index != 0 or "n" not in mode or "protection" not in before:
+            raise ValueError("802.11n保護を切り替えられる状態ではありません。")
+        radio["advanced"]["802dot11Protection"] = value
+        return
+    channels = _channels(radio)
+    channel = before.get("channel")
+    width = before.get("bandwidth")
+    if field == "channel":
+        channel = value if value == "auto" else int(value)
+    if (not channels or not isinstance(basic.get("bandwidth"), dict)
+            or not isinstance(basic.get("channel"), dict) or width is None
+            or (channel != "auto" and (channel not in channels or
+                channel not in (range(1, 14) if index == 0 else CHANNELS_5)))):
+        raise ValueError("管理画面とルーターのチャネル候補を確認してください。")
+    if field == "wireless_mode":
+        if value not in modes:
+            raise ValueError("この帯域では選べない無線規格です。")
+        if mode == value:
+            return
+        mode = basic["wirelessMode"] = value
+        if index == 0:
+            width = "auto" if channel == "auto" and "n" in mode else 20
+            if "n" not in mode:
+                if "protection" not in before:
+                    raise ValueError("802.11n保護の状態が不明です。")
+                radio["advanced"]["802dot11Protection"] = False
+        elif mode == "802.11a":
+            width = 20
+    elif field == "channel":
+        if channel == before["channel"]:
+            return
+        basic["channel"]["set"] = value
+        if channel == "auto" and index == 0:
+            width = "auto"
+        elif channel != "auto":
+            basic["channel"]["used"] = channel
+            if "n" not in mode:
+                width = 20
+    elif field == "bandwidth":
+        if channel == "auto" or mode in ("802.11b+g", "802.11a"):
+            raise ValueError("自動チャネルまたは現在の規格では帯域幅を指定できません。")
+        width = value if value == "auto" else int(value)
+    allowed = ("auto", 20, 40) if index == 0 else (20, 40, 80, 160)
+    if width not in allowed or (width == 160 and mode in ("802.11a+n", "802.11n")):
+        raise ValueError("現在の規格・帯域で選べない帯域幅です。")
+    if width != before["bandwidth"]:
+        basic["bandwidth"]["set"] = str(width)
+        if width == "auto":
+            basic["bandwidth"]["used"] = "auto"
+    if index == 0 and width == 40 and channel != "auto":
+        if (len(channels) not in (11, 13) or set(channels) != set(range(1, len(channels) + 1))
+                or "sideband" not in before):
+            raise ValueError("40MHzの拡張チャネルを確認できません。")
+        forced = "upper" if channel <= 4 else "lower" if channel > len(channels) - 4 else None
+        if forced:
+            if field == "sideband":
+                raise ValueError("このチャネルでは拡張方向が固定です。")
+            basic["sideband"] = forced
+        elif field == "sideband":
+            basic["sideband"] = value
+    elif field == "sideband":
+        raise ValueError("拡張方向は2.4GHzの固定チャネル・40MHzで指定してください。")
+
+
 def _radio(data):
     state = _state(data)
     basic = data.get("basic")
@@ -64,7 +173,15 @@ def _radio(data):
                 value = int(value)
             if value == "auto" or (type(value) is int and value in allowed):
                 state[key] = value
+        for key, field in (("outputPower", "output_power"), ("wirelessMode", "wireless_mode"), ("sideband", "sideband")):
+            if basic.get(key) in BASIC_OPTIONS[field]:
+                state[field] = basic[key]
+    channels = _channels(data)
+    if channels:
+        state["available_channels"] = channels
     advanced = data.get("advanced")
+    if isinstance(advanced, dict) and type(advanced.get("802dot11Protection")) is bool:
+        state["protection"] = advanced["802dot11Protection"]
     for key in ("beamforming", "mumimo"):
         if isinstance(advanced, dict) and type(advanced.get(key)) is bool:
             state[key] = advanced[key]
@@ -131,6 +248,7 @@ def preview(request, path, change, capture):
 
 
 RADIO_FIELDS = {
+    **BASIC_FIELDS,
     "set_radio_active": ("interface_id", "active"),
     "set_radio_wmm": ("interface_id", "active"),
     "set_radio_beamforming": ("interface_id", "active"),
@@ -206,7 +324,9 @@ def preview_radio(request, catalog, change, capture):
         if not before["active"]:
             raise ValueError("無効な無線の詳細設定は変更できません。")
         field = RADIO_FIELDS[kind][1]
-        if field in INTERVALS:
+        if kind in BASIC_FIELDS:
+            _basic_change(radio, before, index, original["bands"][index], field, change[field])
+        elif field in INTERVALS:
             key, low, high = INTERVALS[field]
             if field not in before or type(change[field]) is not int or not low <= change[field] <= high:
                 raise ValueError("無線の間隔設定を確認してください。")

@@ -109,3 +109,92 @@ class Tests(MockRouterCase):
         self.after[RADIO] = None
         self.assertIn("write_outcome_uncertain", str(self.perform(CHANGE)[1]))
         self.assertEqual(len(self.writes), 1)
+
+
+class BasicTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/wifi"] = {"interfaces": ["2.4g", "5g"]}
+        self.data[MODE] = {"operation": "router"}
+        for index in (0, 1):
+            value = deepcopy(CONFIG)
+            value["basic"].update(outputPower="high", wirelessMode="802.11a+n+ac" if index else "802.11b+g+n")
+            value["basic"]["bandwidth"] = dict(set="40", used=40)
+            if index:
+                value["channelList"] = [{"channel": 36}, {"channel": 40}]
+            else:
+                value["basic"].update(sideband="upper", channel=dict(set="6", used=6))
+                value["advanced"]["802dot11Protection"] = True
+                value["channelList"] = [{"channel": i} for i in range(1, 14)]
+            self.data[f"/wifi/{index}/radio"] = value
+            self.data[f"/wifi/{index}/ssid"] = [dict(index=0, type="primary", password="private-label")]
+
+    def run_change(self, name, value, index=0):
+        field = "active" if name == "protection" else name
+        args = dict(kind="set_radio_" + name, interface_id=index, **{field: value})
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", args), approval())
+
+    def check_update(self, name, value, index=0, advanced=None, **basic):
+        path = f"/wifi/{index}/radio"
+        expected = deepcopy(self.data[path])
+        expected["basic"].update(basic)
+        expected["advanced"].update(advanced or {})
+        self.after[path] = expected
+        first, last = self.run_change(name, value, index)
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        body = deepcopy(expected)
+        del body["channelList"]
+        self.assertEqual(self.writes, [("PUT", path, body)])
+        return json.loads(first["content"][0]["text"])
+
+    def test_fixed_channel_forces_sideband(self):
+        preview = self.check_update("channel", "11", channel=dict(set="11", used=11), sideband="lower")
+        self.assertEqual(preview["after_proposed"]["sideband"], "lower")
+        self.assertEqual(preview["before"]["available_channels"], list(range(1, 14)))
+
+    def test_auto_channel(self):
+        self.check_update("channel", "auto", channel=dict(set="auto", used=6), bandwidth=dict(set="auto", used="auto"))
+
+    def test_bandwidth(self):
+        self.check_update("bandwidth", "80", 1, bandwidth=dict(set="80", used=40))
+
+    def test_mode_linked_changes(self):
+        self.check_update("wireless_mode", "802.11b+g", wirelessMode="802.11b+g",
+                          bandwidth=dict(set="20", used=40), advanced={"802dot11Protection": False})
+
+    def test_sideband(self):
+        self.check_update("sideband", "lower", sideband="lower")
+
+    def test_protection(self):
+        self.check_update("protection", False, advanced={"802dot11Protection": False})
+
+    def test_power_cli(self):
+        args = ["apply-setting", "set_radio_output_power", *ROUTER, "--interface-id", "1", "--output-power", "low"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[RADIO] = deepcopy(self.data[RADIO])
+        self.after[RADIO]["basic"]["outputPower"] = "low"
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_invalid_combinations(self):
+        for name, value, index in (("wireless_mode", "802.11a", 0), ("channel", "44", 1),
+                                   ("channel", "36", 0), ("channel", 6, 0), ("bandwidth", "80", 0),
+                                   ("protection", True, 1), ("sideband", "upper", 1), ("output_power", "max", 0)):
+            self.assertTrue(self.run_change(name, value, index)[0]["isError"])
+        self.data["/wifi/0/radio"]["basic"]["channel"]["set"] = "2"
+        self.assertTrue(self.run_change("sideband", "lower")[0]["isError"])
+        self.data[RADIO]["basic"]["channel"]["set"] = "auto"
+        self.assertTrue(self.run_change("bandwidth", "40", 1)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_channel_list(self):
+        self.stale[RADIO] = dict(self.data[RADIO], channelList=[{"channel": 36}])
+        self.assertTrue(self.run_change("channel", "40", 1)[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_unexpected_channel_readback(self):
+        self.after[RADIO] = deepcopy(self.data[RADIO])
+        self.after[RADIO]["basic"]["channel"]["set"] = "40"
+        self.assertIn("write_outcome_uncertain", str(self.run_change("channel", "40", 1)[1]))
+        self.assertEqual(len(self.writes), 1)

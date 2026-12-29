@@ -23,7 +23,7 @@ import parental
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, ddns.HOSTNAME, *primary_edit.SHARED, *parental.ACTIVE_MODES, *network_options.TIMER_ACTIONS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.NAMED_LOG, private_export.BACKUP, private_export.OPENVPN)
+NO_ARGUMENTS = (*FIXED, ddns.HOSTNAME, ddns.TOKEN, *primary_edit.SHARED, *parental.ACTIVE_MODES, *network_options.TIMER_ACTIONS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.NAMED_LOG, private_export.BACKUP, private_export.OPENVPN)
 ACTIONS = (*NO_ARGUMENTS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, *primary_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -61,6 +61,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind == ddns.TOKEN:
+        return ddns.preview_token(request, catalog[ddns.READ]["path"], capture)
     if kind == ddns.HOSTNAME:
         return ddns.preview_hostname(request, catalog[ddns.READ]["path"], capture)
     if kind in parental.ACTIVE_MODES:
@@ -114,7 +116,7 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
-    if result["kind"] == ddns.HOSTNAME:
+    if result["kind"] in (ddns.HOSTNAME, ddns.TOKEN):
         return ddns.execute(request, plan, result, captured["ddns_payload"])
     if result["kind"] in parental.ACTIVE_MODES:
         return parental.execute_active_mode(request, plan, result)

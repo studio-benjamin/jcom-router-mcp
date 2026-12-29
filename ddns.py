@@ -7,6 +7,7 @@ from state_snapshot import snapshot
 READ = "ddns_get"
 KIND = "set_ddns_active"
 HOSTNAME = "set_ddns_hostname"
+TOKEN = "replace_ddns_token"
 STATUS = ("disconnected", "normal", "failed", "error", "duplicate_host", "unknown_host",
           "incorrect_user", "other")
 FIELDS = {"currentProvider", "hostname", "password", "token", "username"}
@@ -90,16 +91,49 @@ def preview_hostname(request, path, capture):
     name = _hostname(profile["currentProvider"])
     changed = name.casefold() != profile["hostname"].casefold()
     proposed = dict(profile, hostname=name)
+    return _preview_profile(HOSTNAME, data, state, path, capture, proposed, {"hostname_changed": changed},
+                            ["登録済みの外部DDNSサービスにIPアドレスが通知され、旧ホスト名での接続が切れる場合があります。",
+                             "登録先と新しい名前をローカルで確認してください。既存の認証項目もルーターに送信します。"])
+
+
+def preview_token(request, path, capture):
+    data = request(path, auth=True)
+    state = _state(data)
+    profile = state["configuration"]
+    if (not state["active"] or profile["currentProvider"] != 2
+            or any(profile[k] not in ("", None) for k in ("username", "password"))):
+        raise ValueError("トークン専用の有効な既存DDNS設定だけが対象です。")
+    provider = state["supportingProvider"][2]
+    domains = provider.get("domainName")
+    host = profile["hostname"]
+    target = os.environ.get("JCOM_DDNS_TARGET", "")
+    if ("error" in provider or provider.get("errors") or provider.get("success", True) is not True
+            or not isinstance(domains, list) or not domains or not isinstance(domains[0], str)
+            or not 1 <= len(host) <= 32 or "." in host or not 1 <= len(target) <= 253
+            or not domains[0].isascii() or not host.isascii()
+            or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                   for label in target.split("."))
+            or target.lower() != (host + "." + domains[0]).lower()):
+        raise ValueError("JCOM_DDNS_TARGET と登録済みの完全なホスト名を照合できません。")
+    token = os.environ.get("JCOM_DDNS_NEW_TOKEN", "")
+    if any(not _present(v) or not re.fullmatch(r"[A-Za-z0-9_-]{1,36}", v)
+           for v in (token, profile["token"])):
+        raise ValueError("既存または新しいDDNSトークンの形式を確認できません。")
+    return _preview_profile(TOKEN, data, state, path, capture, dict(profile, token=token),
+                            {"token_changed": token != profile["token"]},
+                            ["登録先にIPアドレスが通知される場合があります。認証に失敗するとDNS更新が停止します。",
+                             "登録先と新しいトークンはローカルで確認してください。"])
+
+
+def _preview_profile(kind, data, state, path, capture, proposed, changes, warnings):
     if capture is not None:
-        # Never put either the hostname or the credentials in the approval plan.
         capture.update(endpoint=path, method="PUT", read_path=path, original=snapshot(state),
                        expected=snapshot(dict(state, configuration=proposed)),
                        ddns_payload={"active": True, "configuration": proposed})
-    return dict(kind=HOSTNAME, before=describe(data), after_proposed={"active": True, "hostname_changed": changed},
-                status="preview_only" if changed else "already_configured",
+    return dict(kind=kind, before=describe(data), after_proposed=dict(active=True, **changes),
+                status="preview_only" if any(changes.values()) else "already_configured",
                 changes_applied=False, can_apply=False, write_attempted=False, write_verified_on_device=False,
-                warnings=["登録済みの外部DDNSサービスにIPアドレスが通知され、旧ホスト名での接続が切れる場合があります。",
-                          "登録先と新しい名前をローカルで確認してください。既存の認証項目もルーターに送信します。"])
+                warnings=warnings)
 
 
 def execute(request, plan, result, body):

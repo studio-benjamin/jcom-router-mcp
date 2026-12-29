@@ -232,3 +232,88 @@ class HostnameTests(MockRouterCase):
         self.assertIsNone(result["changes_applied"])
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+
+@patch.dict(os.environ, JCOM_DDNS_TARGET="private-label.example", JCOM_DDNS_NEW_TOKEN="private-label-new")
+class TokenTests(MockRouterCase):
+    change = {"kind": ddns.TOKEN}
+    flags = [ENABLE, "--enable-device-action", ddns.TOKEN]
+
+    def setUp(self):
+        super().setUp()
+        self.about = self.data["/gateway/about"]
+        self.about["serialNo"] = "private-label"
+        self.config = dict(currentProvider=2, username="", password=None, hostname="private-label",
+                           token="private-label-old")
+        providers = [{"name": "A"}, {"name": "B"}, {"name": "C", "domainName": ["example"]}]
+        self.data[PATH] = dict(DATA, active=True, configuration=self.config, supportingProvider=providers)
+        self.new = dict(self.config, token="private-label-new")
+        self.after[PATH] = dict(self.data[PATH], configuration=self.new)
+
+    def perform(self, **extra):
+        first, last, replay = self.launch(MCP + self.flags, call("preview_router_setting", dict(self.change, **extra)), approval(), approval())
+        self.assertTrue(replay["isError"])
+        return first, last
+
+    def test_token_mcp(self):
+        first, last = self.perform()
+        self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_token_cli_gates(self):
+        cli = ["apply-setting", ddns.TOKEN, *ROUTER]
+        for flags in ([], self.flags, ["--confirm"], [*self.flags, "--confirm", "--http"],
+                      [ENABLE, "--enable-device-action", ddns.HOSTNAME, "--confirm"]):
+            self.launch(cli + flags)
+        self.assertFalse(self.writes)
+        code, result = self.launch(cli + self.flags + ["--confirm"])
+        self.assertEqual(code, 0)
+        self.assertTrue(result["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+
+    def test_token_rejects_ambiguous_inputs(self):
+        for override in (dict(active=False), dict(supportingProvider=[]),
+                         dict(configuration=dict(self.config, currentProvider=0)),
+                         dict(configuration=dict(self.config, token="******")),
+                         dict(configuration=dict(self.config, username="unexpected"))):
+            with patch.dict(self.data, {PATH: dict(self.data[PATH], **override)}):
+                self.assertTrue(self.perform()[0]["isError"])
+        for key, value in (("TARGET", ""), ("TARGET", "private-label.other"), ("NEW_TOKEN", "a"*37),
+                           ("NEW_TOKEN", "redacted"), ("NEW_TOKEN", "a b"), ("NEW_TOKEN", "")):
+            with patch.dict(os.environ, {"JCOM_DDNS_" + key: value}):
+                self.assertTrue(self.perform()[0]["isError"])
+        self.assertTrue(self.perform(token="unexpected")[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_token_no_change(self):
+        os.environ["JCOM_DDNS_NEW_TOKEN"] = self.config["token"]
+        self.assertIn("already_configured", str(self.perform()[0]))
+        self.assertFalse(self.writes)
+
+    def test_token_not_in_pending_or_output_and_drift_rejected(self):
+        session = ChangeSession(device_action=ddns.TOKEN)
+        request = Mock(return_value=self.data[PATH])
+        result = session.evaluate(request, self.change, "2.1.5", username="user", about=self.about)
+        self.assertNotIn("private-label", repr((result, session.pending[2], vars(session.pending[3]))))
+        original = self.transport
+        def transport(req, timeout):
+            response = original(req, timeout)
+            if self.calls.count(("GET", PATH)) == 2:
+                os.environ["JCOM_DDNS_NEW_TOKEN"] = "different"
+            return response
+        self.transport = transport
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_token_timeout_no_retry(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_token_readback_drift(self):
+        self.after[PATH]["configuration"] = dict(self.new, hostname="other")
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)

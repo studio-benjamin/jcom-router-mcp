@@ -50,7 +50,7 @@ READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(dict.fromkeys(firmware_settings.FIELDS, "firmware_get"))
 READS.update({kind: spec[0] for kind, spec in supplemental_reads.DELETIONS.items()})
 READS.update(dict.fromkeys(remote_rules.FIELDS, remote_rules.READ))
-READS[ddns.KIND] = READS[ddns.HOSTNAME] = ddns.READ
+READS[ddns.KIND] = READS[ddns.HOSTNAME] = READS[ddns.TOKEN] = ddns.READ
 READS[admin_language.CHANGE] = admin_language.READ
 READS[dmz.KIND] = "dmz_get"
 READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))

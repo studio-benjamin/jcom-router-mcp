@@ -36,6 +36,12 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "FIREWALL" and options:
+        if (not isinstance(options, dict) or set(options) != {"port", "protocol"}
+                or type(options["port"]) is not int or not 1 <= options["port"] <= 65535
+                or options["protocol"] not in ("TCP", "UDP")):
+            raise ValueError("照合するポート番号とTCPまたはUDPを指定してください。")
+        return
     if screen == "ADVANCED_SETTING" and isinstance(options, dict) and set(options) == {"restart_interfaces"}:
         indices = options["restart_interfaces"]
         if (not isinstance(indices, list) or not 1 <= len(indices) <= 3

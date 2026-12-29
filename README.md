@@ -1063,6 +1063,10 @@ MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wi
 
 ### ファイアウォール
 
+登録ルールをポートで絞る場合は、CLI で `python3 jcom_router.py screen FIREWALL --router 192.168.1.1 --port 443 --protocol TCP`、MCP で `read_router_screen` に `{"screen":"FIREWALL","port":443,"protocol":"TCP"}` を指定します。番号は1〜65535、プロトコルは TCP または UDP です。対象ポートへの接続や設定変更は行いません。
+
+`panels.ipv4` と `panels.ipv6` に保存された有効状態（`active`）、選択中の保護レベル（`level`）、そのレベルの一致行（`matches`）を返します。無効な場合も登録内容を照合します。`TCP/UDP` は両方に一致します。ポートが 0/0 の行や `BOTH` など、一致を確定できない候補は `unknown_count` に数えます。一覧自体を確認できない場合は `unavailable` に取得操作名を記載します。共通設定や個別遮断を含めた通信可否は判定できません。
+
 CLI の `screen FIREWALL` または MCP の `read_router_screen`（`screen=FIREWALL`）で、`panels.firewall_ipv4_get` と `panels.firewall_ipv6_get` を確認できます。
 
 `level_policy` は選択レベルに対する管理画面の説明です。`lan_to_wan` は外向き、`wan_to_lan` は内向きです。`active=false` でも表示されます。実際の通信可否は検証していません。

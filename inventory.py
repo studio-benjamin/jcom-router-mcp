@@ -479,6 +479,19 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         raise ValueError("読み取りに対応した画面を指定してください。")
     screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen == "FIREWALL" and options:
+        panels, unavailable = {}, []
+        for family in firewall.LEVELS:
+            operation = firewall.READS["set_firewall_" + family]
+            try:
+                if firmware != "2.1.5":
+                    raise ValueError
+                table = request(CATALOG[operation]["path"], auth=True)
+                panels[family] = firewall.port_matches(table, family, **options)
+            except (RuntimeError, ValueError):
+                unavailable.append(operation)
+        return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
+                "changes_applied": False, "note": "選択中のレベルの登録ルールだけを照合します。通信可否は判定しません。"}
     if screen == "ADVANCED_SETTING" and "restart_interfaces" in options:
         panels, unavailable = {}, []
         try:

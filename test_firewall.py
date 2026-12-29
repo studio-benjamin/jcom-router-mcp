@@ -28,6 +28,42 @@ class Tests(MockRouterCase):
     def perform(self, change):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
 
+    def test_selected_port_lookup_cli_mcp(self):
+        rule = dict(RULE, id=7, protocol="TCP/UDP", startPort=80, endPort=90)
+        self.data[V4]["rules"] = {"advanced": [rule, dict(rule, id=8, protocol="UDP"),
+                                               dict(rule, id=9, startPort=0, endPort=0)],
+                                  "high": [dict(rule, id=10)]}
+        self.data[V6] = dict(TABLE6, active=False, rules=[dict(rule, protocol="TCP"), RULE])
+        code, cli = self.launch(["screen", "FIREWALL", *ROUTER, "--port", "90", "--protocol", "TCP"])
+        self.assertEqual(code, 0)
+        args = dict(screen="FIREWALL", port=90, protocol="TCP")
+        reply, = self.launch(MCP, call("read_router_screen", args))
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        v4, v6 = cli["panels"]["ipv4"], cli["panels"]["ipv6"]
+        self.assertEqual(v4["matches"], [dict(protocol="TCP/UDP", ports=[80, 90], rule_id=7)])
+        self.assertEqual(v4["unknown_count"], 1)
+        self.assertFalse(v6["active"])
+        self.assertEqual(v6["matches"], [dict(protocol="TCP", ports=[80, 90])])
+        self.assertEqual(v6["unknown_count"], 1)
+        self.assertNotIn("private-label", str(cli))
+        self.assertNotIn(("GET", "/security/firewall"), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_lookup_missing_rules_is_not_empty(self):
+        self.data[V4]["rules"] = {}
+        self.data[V6]["rules"] = []
+        _, cli = self.launch(["screen", "FIREWALL", *ROUTER, "--port", "1", "--protocol", "UDP"])
+        self.assertEqual(cli["unavailable"], ["firewall_ipv4_get"])
+        self.assertEqual(cli["panels"]["ipv6"]["matches"], [])
+        self.assertNotIn("ipv4", cli["panels"])
+
+    def test_lookup_invalid_before_login(self):
+        for options in (dict(port=80), dict(protocol="TCP"), dict(protocol="TCP", port=True),
+                        dict(protocol="TCP", port=65536), dict(protocol="BOTH", port=1)):
+            reply, = self.launch(MCP, call("read_router_screen", dict(screen="FIREWALL", **options)))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
     def test_metadata_and_masking(self):
         operations = {r["name"]: r["status"] for r in coverage("security")["operations"]}
         for family in firewall.LEVELS:

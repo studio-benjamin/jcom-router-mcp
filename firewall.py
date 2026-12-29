@@ -116,6 +116,28 @@ def describe(data, family):
     return summary
 
 
+def port_matches(data, family, port, protocol):
+    """Filter only the selected level's public rows, without inferring packet policy."""
+    summary = describe(data, family)
+    rows = summary["selected_rules"]
+    if rows is None:
+        raise ValueError("選択中のルール一覧を確認できません。")
+    matches = []
+    unknown = 0
+    for row in rows:
+        transport, ports = row["protocol"], row["ports"]
+        if transport in ("ICMP", "ICMPV6") or (transport in ("TCP", "UDP") and transport != protocol):
+            continue
+        if ports and not ports[0] <= port <= ports[1]:
+            continue
+        if not ports or transport not in ("TCP", "UDP", "TCP/UDP"):
+            unknown += 1
+            continue
+        matches.append(row)
+    return dict(active=summary["active"], level=summary["level"], matches=matches,
+                unknown_count=unknown)
+
+
 def preview(request, catalog, change, capture):
     kind = change["kind"]
     family = kind.rsplit("_", 1)[1]

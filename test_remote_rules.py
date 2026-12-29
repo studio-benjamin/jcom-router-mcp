@@ -33,6 +33,7 @@ class Tests(MockRouterCase):
         self.assertFalse(result["write_verified_on_device"])
         self.assertEqual(self.writes, [(method, path, body)])
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
+        self.check_cli(change)
 
     def test_screen_and_coverage(self):
         _, result = self.launch(["screen", "REMOTE_ACCESS", *ROUTER])

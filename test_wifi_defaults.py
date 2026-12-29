@@ -37,6 +37,7 @@ class Tests(MockRouterCase):
         self.assertIsNone(result["changes_applied"])
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("POST", "/wifi/1/radio/restoreDefault", {})])
+        self.check_cli(SINGLE, device_action=True, status="wifi_defaults_change_observed")
 
     def test_defaults_identity_mismatch_or_failure_stops_readback(self):
         about = self.data["/gateway/about"]

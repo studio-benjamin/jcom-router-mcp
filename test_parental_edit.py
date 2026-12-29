@@ -57,9 +57,11 @@ class Tests(MockRouterCase):
 
     def test_service(self):
         self.verify_edit(SERVICE_CHANGE, SERVICE, name="new-label", protocol="udp", startPort=4560, endPort=4565)
+        self.check_cli(SERVICE_CHANGE)
 
     def test_device_preserves_services(self):
         self.verify_edit(DEVICE_CHANGE, DEVICE, name=DEV["name"], macAddress=MAC)
+        self.check_cli(DEVICE_CHANGE)
 
     def test_always_retains_time(self):
         schedule = dict(TIMES, always=True, day=["sun", "tue", "wed", "thu", "fri", "sat", "mon"])

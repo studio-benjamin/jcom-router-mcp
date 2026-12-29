@@ -63,6 +63,7 @@ class Tests(MockRouterCase):
         _, last = self.perform(ADD)
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("POST", PATH, BODY)])
+        self.check_cli(ADD)
 
     def test_cli_edit(self):
         args = ["apply-setting", "edit_ip_filter", *ROUTER, "--rule-id", "3", "--protocol", "UDP"]
@@ -188,6 +189,7 @@ class Tests(MockRouterCase):
         _, last = self.perform(DELETE)
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("DELETE", "/service/portIpFiltering/3", {})])
+        self.check_cli(DELETE)
         self.assertEqual(self.calls[-2], ("GET", PATH))
 
     def test_bad_input_and_overlap(self):

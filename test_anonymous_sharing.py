@@ -54,6 +54,7 @@ class Tests(MockRouterCase):
                     self.assertTrue(replay["isError"])
                     self.assertEqual(self.writes, [("PUT", path, self.after[path])])
                     self.assertEqual(self.calls.count(("GET", path)), 3)
+                    self.check_cli(dict(kind=kind), device_action=True)
 
     def test_cli(self):
         args = ["apply-setting", KIND, *ROUTER]

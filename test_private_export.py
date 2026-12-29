@@ -70,6 +70,20 @@ class Tests(MockRouterCase):
         return self.launch(MCP + [ENABLE, FLAG, kind], call("preview_router_setting", dict(kind=kind, **extra)),
                            approval(), approval())
 
+    def test_private_backup_cli(self):
+        args = ["apply-setting", export.BACKUP, *ROUTER, FLAG, export.BACKUP]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes or self.downloads)
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "private_file_saved")
+        self.assertFalse(result["contents_verified"])
+        self.assertEqual(self.writes, [("POST", "/gateway/backup", {})])
+        self.assertEqual(len(self.downloads), 1)
+        path = self.home / result["filename"]
+        self.assertEqual(path.read_bytes(), self.content)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_private_backup(self):
         first, reply, replay = self.run_export()
         self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)

@@ -98,6 +98,7 @@ class Tests(MockRouterCase):
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("DELETE", ACL + "/4", {})])
         self.assertEqual(self.calls.count(("GET", ACL)), 3)
+        self.check_cli(DELETE)
 
     def test_clear_primary_cli(self):
         args = ["apply-setting", CLEAR["kind"], *ROUTER, "--interface-id", "0",

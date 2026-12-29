@@ -57,6 +57,7 @@ class Tests(MockRouterCase):
                 self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
                 self.assertEqual(self.writes, [("POST", path, body)])
                 self.assertEqual(self.calls[-2], ("GET", path))
+                self.check_cli(dict(kind=kind, lan_ipv4=IP, **extra))
 
     def test_delete_rows(self):
         for kind, path in (("delete_wol", WOL), ("delete_mac_filter", FILTER), ("delete_mac_passthrough", PASS)):
@@ -67,6 +68,7 @@ class Tests(MockRouterCase):
                 _, reply = self.perform(kind, rule_id=3, **extra)
                 self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
                 self.assertEqual(self.writes, [("DELETE", path + "/3", {})])
+                self.check_cli(dict(kind=kind, rule_id=3, **extra))
 
     def test_change_filter(self):
         row = dict(BLOCK, active=False)
@@ -74,6 +76,7 @@ class Tests(MockRouterCase):
         _, reply = self.perform("set_mac_filter", rule_id=3, active=False, filter_mode="blacklist")
         self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", FILTER + "/3", {k: v for k, v in row.items() if k != "id"})])
+        self.check_cli(dict(kind="set_mac_filter", rule_id=3, active=False, filter_mode="blacklist"))
 
     def test_replace_passthrough(self):
         row = dict(BYPASS, deviceId=DEV["name"], macAddress=MAC)
@@ -81,6 +84,7 @@ class Tests(MockRouterCase):
         _, reply = self.perform("replace_mac_passthrough", rule_id=3, lan_ipv4=IP)
         self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", PASS + "/3", row)])
+        self.check_cli(dict(kind="replace_mac_passthrough", rule_id=3, lan_ipv4=IP))
 
     def test_filter_wrong_mode_and_stale(self):
         first, _ = self.perform("delete_mac_filter", rule_id=3, filter_mode="whitelist")
@@ -192,6 +196,7 @@ class Tests(MockRouterCase):
         self.assertNotIn(OLD, str(first))
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", PASS, self.after[PASS])])
+        self.check_cli(dict(kind="set_mac_passthrough_active", active=True))
 
     def test_passthrough_unknown_or_no_change(self):
         kind = "set_mac_passthrough_active"

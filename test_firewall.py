@@ -119,6 +119,7 @@ class Tests(MockRouterCase):
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", V4, dict(active=True, level="advanced", blocks=blocks))])
         self.assertEqual(self.calls.count(("GET", V4)), 3)
+        self.check_cli(CHANGE)
         self.assertNotIn(("GET", V6), self.calls)
 
     def test_cli_level_dry_run_and_apply(self):

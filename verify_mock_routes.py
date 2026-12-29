@@ -81,7 +81,7 @@ def main():
             "unmatched": None in keys,
         }
     print(json.dumps(report, indent=2))
-    if report["mcp"]["missing"] or any(row["unverified"] or row["unmatched"] for row in report.values()):
+    if any(row["missing"] or row["unverified"] or row["unmatched"] for row in report.values()):
         raise SystemExit(1)
 
 

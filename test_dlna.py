@@ -63,6 +63,7 @@ class Tests(MockRouterCase):
         self.assertFalse(result["scan_verified"])
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("POST", PATH + "/scan", {})])
+        self.check_cli(dict(kind=dlna.SCAN), device_action=True, status="dlna_scan_response_received")
 
     def test_refuse_unknown_forms_and_extra_input(self):
         self.assertTrue(self.perform(dlna.DISABLE)[0]["isError"])

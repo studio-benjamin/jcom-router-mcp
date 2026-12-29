@@ -83,6 +83,7 @@ class Tests(MockRouterCase):
             self.assertEqual(json.loads(first["content"][0]["text"])["trusted_device_count"], 1)
             self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
             self.assertEqual(self.writes, [("PUT", path, self.after[path])])
+            self.check_cli(dict(kind=kind, active=False))
 
     def test_cli_device_enable(self):
         self.data[DEVICE]["devices"] = [dict(ROW, type="block", services=[], macAddress=MAC)]

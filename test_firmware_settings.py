@@ -167,6 +167,7 @@ class Tests(MockRouterCase):
         self.assertTrue(result["changes_applied"])
         self.assertFalse(result["upgrade_requested"])
         self.assertEqual(self.writes, [("PUT", PATH, {"autoUpdate": True})])
+        self.check_cli(CHANGE)
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
         self.assertFalse(self.queries)
 

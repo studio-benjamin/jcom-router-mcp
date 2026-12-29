@@ -96,6 +96,7 @@ class Tests(MockRouterCase):
         self.assertEqual(self.calls.count(("GET", STATIC)), 3)
         self.assertEqual(self.calls.count(("GET", UPNP)), 3)
         self.assertEqual(self.calls[-4:-1], [("GET", PATH), ("GET", STATIC), ("GET", UPNP)])
+        self.check_cli(ADD)
 
     def test_cli_dry_run_and_edit(self):
         self.data[PATH]["rules"] = [dict(ROW, triggered=dict(ROW["triggered"], startRange=3000))]
@@ -227,6 +228,7 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(kind="delete_port_trigger", rule_id=7))
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("DELETE", PATH + "/7", {})])
+        self.check_cli(dict(kind="delete_port_trigger", rule_id=7))
 
     def test_trigger_conflict_either_side(self):
         self.data[PATH]["rules"] = [ROW]

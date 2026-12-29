@@ -93,6 +93,7 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 70)
         self.assertIn("wps_state_observed", str(last))
         self.assertEqual(self.writes, [("POST", PATH + "/cancel", {})])
+        self.check_cli(dict(kind=CANCEL), status="wps_state_observed")
 
     def test_cancel_reset_timer(self):
         self.data[PATH] = RUNNING

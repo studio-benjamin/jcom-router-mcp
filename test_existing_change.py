@@ -91,6 +91,37 @@ class MockRouterCase(unittest.TestCase):
             return [json.loads(line)["result"] for line in stdout.getvalue().splitlines()]
         return code, json.loads(stdout.getvalue() or "null")
 
+    def check_cli(self, change, *, device_action=False, status="applied_readback_verified"):
+        """Replay one successful MCP fixture through the CLI with fresh transport logs."""
+        expected = self.writes
+        self.assertEqual(len(expected), 1)
+        args = ["apply-setting", change["kind"], *ROUTER]
+        for field, value in change.items():
+            if field == "kind":
+                continue
+            args.append("--target" if field == "lan_ipv4" else "--" + field.replace("_", "-"))
+            if type(value) is bool:
+                args.append("on" if value else "off")
+            elif isinstance(value, list):
+                args.extend(value)
+            else:
+                args.append(str(value))
+        if device_action:
+            args.extend(["--enable-device-action", change["kind"]])
+        previous = self.calls
+        self.calls, self.writes = [], []
+        try:
+            code, draft = self.launch(args)
+            self.assertEqual(code, 0)
+            self.assertEqual(draft["status"], "preview_only")
+            self.assertFalse(self.writes)
+            code, result = self.launch(args + [ENABLE, "--confirm"])
+            self.assertEqual(code, 0)
+            self.assertEqual(result["status"], status)
+            self.assertEqual(self.writes, expected)
+        finally:
+            self.calls, self.writes = previous, expected
+
     def apply(self, change):
         first, second = self.launch(MCP + [ENABLE], preview(change), approval())
         self.assertEqual(json.loads(first["content"][0]["text"])["preview_id"], TICKET)
@@ -356,6 +387,7 @@ class Tests(MockRouterCase):
                     self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
                     self.assertEqual(self.writes, [expected])
                     self.assertEqual(self.calls[-2], ("GET", path))
+                    self.check_cli(change)
 
     def test_managed_cli_preview_and_apply(self):
         path = "/security/managedSite"
@@ -456,6 +488,7 @@ class Tests(MockRouterCase):
                 self.assertTrue(replay["isError"])
                 self.assertEqual(self.writes, [("POST", path, body)])
                 self.assertEqual(self.calls[-2], ("GET", path))
+                self.check_cli(dict(args, **times))
 
     def test_new_managed_cli_always(self):
         path = "/security/managedSite"

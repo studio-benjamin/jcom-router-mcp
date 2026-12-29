@@ -118,6 +118,54 @@ class Tests(MockRouterCase):
         self.data["/gateway/devices"] = []
         self.assertEqual(self.screen()["panels"]["dmz_target"]["binding"], "device_unconfirmed")
 
+    def test_reservation_status_cli_and_mcp(self):
+        self.data[PATH] = ENABLED
+        for status, active, rows in (
+                ("table_inactive", False, [RESERVATION]), ("not_found", True, []),
+                ("ambiguous", True, [RESERVATION, RESERVATION]),
+                ("identity_mismatch", True, [dict(RESERVATION, deviceId=99)]),
+                ("different_ip", True, [dict(RESERVATION, ipAddress="192.168.1.21")]),
+                ("rule_inactive", True, [dict(RESERVATION, active=False)])):
+            with self.subTest(status=status):
+                self.data[R] = dict(self.data[R], active=active, rules=rows)
+                target = self.screen()["panels"]["dmz_target"]
+                _, cli = self.launch(["screen", "DMZ", *ROUTER, "--current-destination"])
+                current = cli["panels"]["dmz_current"]
+                for report in (target, current):
+                    self.assertEqual(report["binding"], "reservation_unconfirmed")
+                    self.assertEqual(report["reservation_status"], status)
+                    for secret in (IP, DEV["macAddress"], "192.168.1.21"):
+                        self.assertNotIn(secret, str(report))
+        self.assertFalse(self.writes)
+
+    def test_incomplete_tables_never_confirm_or_enable(self):
+        lan = self.data["/network/lan"]
+        ipv4 = lan["ipv4"]
+        for path, bad in (
+                ("/network/lan", dict(lan, errorCode=1)),
+                ("/network/lan", dict(lan, ipv4=dict(ipv4, errors=[]))),
+                ("/network/lan", dict(lan, ipv4=dict(ipv4, dhcp={"active": True, "failure": True}))),
+                ("/gateway/devices", [dict(DEV, success=False)]),
+                ("/gateway/devices", [DEV, {"error": "private-label"}]),
+                (R, dict(self.data[R], rules=[RESERVATION, {"failure": True}])),
+                (R, dict(self.data[R], rules=[dict(RESERVATION, deviceId=True)])),
+                (R, dict(self.data[R], rules=[dict(RESERVATION, active=1)]))):
+            original = self.data[path]
+            self.data[path] = bad
+            self.assertEqual(self.screen()["panels"]["dmz_target"]["binding"], "unavailable")
+            first, last = self.launch(MCP + [ENABLE], preview(ON), approval())
+            self.assertTrue(first["isError"] and last["isError"])
+            self.data[path] = original
+        self.assertFalse(self.writes)
+
+    def test_error_in_readback_reservation_never_retries(self):
+        self.after[PATH] = ENABLED
+        self.after[R] = dict(self.data[R], rules=[dict(RESERVATION, errorCode=1)])
+        _, result, replay = self.launch(MCP + [ENABLE], preview(ON), approval(), approval())
+        self.assertEqual(json.loads(result["content"][0]["text"])["status"], "write_outcome_uncertain")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", PATH, ENABLED)])
+
     def test_failed_read_cannot_confirm_binding_or_enable(self):
         self.data[R] = dict(self.data[R], success=False)
         report = self.screen()

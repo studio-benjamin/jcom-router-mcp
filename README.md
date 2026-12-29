@@ -1359,6 +1359,19 @@ CLIの比較は `python3 jcom_router.py preview-setting replace_ddns_token --rou
 | `reservation_unconfirmed` | 有効な予約との一意な一致を確認できない |
 | `unavailable` | 照合に必要な応答を確認できない |
 
+`dmz_target` と `dmz_current` で `binding` が `reservation_unconfirmed` の場合は、同じ照会結果から `reservation_status` に理由を表示します。
+
+| reservation_status | 判定 |
+|---|---|
+| `table_inactive` | 予約機能が無効 |
+| `not_found` | IP・MAC・端末IDのいずれにも一致する予約がない |
+| `ambiguous` | IP・MAC・端末IDのいずれかが一致する予約が複数ある |
+| `identity_mismatch` | MACまたは端末IDが接続端末と異なる |
+| `different_ip` | MACと端末IDは一致するが予約IPが異なる |
+| `rule_inactive` | 対象の予約が無効 |
+
+LAN設定、端末一覧、予約一覧にエラーを含む場合は `binding` が `unavailable` になります。予約を自動で追加・修正することはありません。
+
 転送先が一致しても、予約や接続端末が一致するとは限りません。結果には端末名、IP、MACを表示しません。
 
 `set_dmz` は実験対応です。実機書込未検証です。DMZを有効にすると、指定した端末がインターネットから広範な着信を受ける可能性があります。無効化するとDMZ経由の外部接続が停止します。

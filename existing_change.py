@@ -199,7 +199,7 @@ class ChangeSession:
             raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
         return pending[2], pending[3], pending[1]
 
-    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None, about=None):
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None, about=None, fetch=None):
         self.pending = None
         captured = {}
         if snapshot is None:
@@ -232,7 +232,7 @@ class ChangeSession:
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
         if change["kind"] in device_actions.ACTIONS:
-            return device_actions.execute(request, CATALOG, plan, result, captured)
+            return device_actions.execute(request, CATALOG, plan, result, captured, fetch)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:

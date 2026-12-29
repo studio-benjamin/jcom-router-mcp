@@ -5,13 +5,14 @@ import wifi_defaults
 import guest_delete
 import firewall
 import usb_eject
+import private_export
 import dlna
 import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS)
+NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, *private_export.PATHS)
 ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -43,6 +44,8 @@ def preview(request, catalog, change, about, username, capture):
         return usb_eject.preview(request, catalog[usb_eject.READ]["path"], change, capture)
     if kind == firewall.DELETE:
         return firewall.preview_delete(request, catalog["firewall_ipv4_get"]["path"], change, capture)
+    if kind in private_export.PATHS:
+        return private_export.preview(request, catalog, kind, capture)
     if kind in dlna.ACTIONS:
         return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:
@@ -63,7 +66,9 @@ def preview(request, catalog, change, about, username, capture):
                 write_verified_on_device=False, action_verified=False)
 
 
-def execute(request, catalog, plan, result, captured):
+def execute(request, catalog, plan, result, captured, fetch=None):
+    if result["kind"] in private_export.PATHS:
+        return private_export.execute(request, plan, result, fetch)
     if result["kind"] == usb_eject.KIND:
         return usb_eject.execute(request, plan, result, captured["usb_payload"])
     if result["kind"] == firewall.DELETE:

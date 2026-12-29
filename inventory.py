@@ -222,6 +222,8 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha"),
                                       ("gateway", admin_language.READ)):
                     status = "experimental_read"
+                elif (group, name) in (("gateway", "backup"), ("service", "log_save")):
+                    status = "experimental_action"
                 elif group == "gateway" and name in ("check_new_update", "reboot", "factory_reset"):
                     status = "experimental_action"
                 elif group == "gateway" and name in ("firmware_update", "devices_update", "login_captcha_update", "language_change"):

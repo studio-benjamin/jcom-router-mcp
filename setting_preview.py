@@ -69,6 +69,7 @@ READS[private_export.OPENVPN] = "vpn_server_get"
 READS[private_export.LOG] = "log_get"
 READS[private_export.NAMED_LOG] = "log_get_type"
 READS[usb_eject.KIND] = usb_eject.READ
+READS.update(dict.fromkeys(primary_edit.SHARED, primary_edit.SHARED_READ))
 READS.update(dict.fromkeys(primary_edit.FIELDS, "interface_get"))
 READS.update(dict.fromkeys(guest_edit.FIELDS, "interface_get"))
 READS[guest_delete.KIND] = "interface_get"

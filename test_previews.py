@@ -26,7 +26,10 @@ class Tests(unittest.TestCase):
         rows = coverage()["operations"]
         self.assertEqual(len({(r["section"], r["name"]) for r in rows}), 278)
         self.assertEqual({r["name"] for r in rows if r["status"] == "read"}, set(CATALOG))
-        self.assertEqual(coverage()["counts"]["experimental_change"], 69)
+        self.assertEqual(coverage()["counts"]["experimental_change"], 70)
+        shared, = [r for r in rows if r["name"] == "ssid_bandsteering_update"]
+        self.assertEqual((shared["method"], shared["status"]), ("PUT", "experimental_change"))
+        self.assertIn("isolate_shared_wifi", coverage(screen="PRIMARYWIRELESS")["screens"]["PRIMARYWIRELESS"]["experimental_change"])
         self.assertTrue(all(r["section"] == "wifi" for r in coverage("wifi")["operations"]))
         with self.assertRaises(ValueError):
             coverage("../other")

@@ -106,7 +106,11 @@ def main():
         catalog = load("frontend_catalog.json")
         source = args.bundle.read_text(encoding="utf-8")
         fields = inspect_bundle(source, catalog, load("unverified.json"))
-        calls = inspect_ui_calls(source, fields)
+        # Keep checking the four shared-profile call sites after partial implementation.
+        shared = "ssid_bandsteering_update"
+        calls = inspect_ui_calls(source, {**fields, shared: ["postData"]})
+        if calls.pop(shared, None) != 4:
+            raise ValueError("バンドステアリングの画面呼び出しが一致しません。")
         if args.emit:
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return

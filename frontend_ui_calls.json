@@ -2,6 +2,5 @@
   "user_validate": 1,
   "change_password": 1,
   "privacy_policy_set": 0,
-  "restartIfList": 0,
-  "ssid_bandsteering_update": 4
+  "restartIfList": 0
 }

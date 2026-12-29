@@ -22,7 +22,6 @@
   "restartIfList": ["postData"],
   "scan_ssid": ["interfaceId", "postData"],
   "easymesh_update": ["postData"],
-  "ssid_bandsteering_update": ["postData"],
   "ssid_accesscontrol_update": ["interfaceId", "ssid", "postData"],
   "ssid_accesscontrol_patch": ["interfaceId", "ssid", "ruleId", "postData"],
   "network_type_change": ["interfaceId", "key", "postData"],

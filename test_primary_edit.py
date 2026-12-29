@@ -42,7 +42,7 @@ class Tests(MockRouterCase):
         first, last = self.perform()
         self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
         self.assertIn("applied_readback_verified", str(last))
-        self.assertEqual(self.writes, [("PUT", TARGET, dict(MAIN, hiddenSSID=True))])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(MAIN, hiddenSSID=True, security={"type": "NONE"}))])
 
     def test_cli_isolation(self):
         kind = "set_primary_isolation"
@@ -53,7 +53,7 @@ class Tests(MockRouterCase):
             self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", *flags])[0], 0)
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
-        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
 
     @patch.dict(os.environ, JCOM_PRIMARY_SSID="new-private")
     def test_name_summary_only(self):
@@ -62,7 +62,7 @@ class Tests(MockRouterCase):
         body = self.expect(name="new-private")
         self.after[PATH] = [dict(summary, name=body["name"])]
         self.assertIn("applied_readback_verified", str(self.perform(NAME)[1]))
-        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
 
     def test_refuse_conflicts(self):
         for name in ("", "THIRD", "a b", "x"*33):
@@ -114,7 +114,7 @@ class Tests(MockRouterCase):
         self.assertFalse(preview["before"]["APIsolate"])
         self.assertEqual(preview["after_proposed"], dict(active=False, internetOnly=True, APIsolate=True))
         self.assertIn("applied_readback_verified", str(last))
-        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
 
     def test_internet_only_release_cli(self):
         kind = "set_primary_internet_only"
@@ -130,7 +130,7 @@ class Tests(MockRouterCase):
         self.assertNotEqual(self.launch(args + [ENABLE, FLAG, "set_primary_isolation", "--confirm"])[0], 0)
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
-        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
 
     def test_internet_only_refuses_conflicts(self):
         for isolated, kind in ((True, "set_primary_isolation"), (False, "set_primary_internet_only")):
@@ -150,3 +150,88 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(HIDDEN, kind="set_primary_internet_only"))
         self.assertIn("write_outcome_uncertain", str(last))
         self.assertEqual(len(self.writes), 1)
+
+
+class SharedTests(MockRouterCase):
+    isolate = "isolate_shared_wifi"
+    restrict = "restrict_shared_wifi_to_internet"
+
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data.update({"/wifi": {"interfaces": ["2.4g", "5g"]}, "/network/qmode": dict(operation="router"),
+                          "/wifi/wps": dict(status="Cancel")})
+        self.profile = dict(active=True, name="private-label", hiddenSSID=False, APIsolate=False,
+                            internetOnly=False, security=dict(type="NONE", personal=None, enterprise=None))
+        self.data[STEERING] = self.profile
+        self.after[STEERING] = dict(self.profile, APIsolate=True)
+        for i in range(2):
+            base = f"/wifi/{i}"
+            self.data[base + "/radio"] = {"active": True}
+            detail = dict(self.profile, type="primary", index=0)
+            self.data[base + "/ssid"] = [detail]
+            self.data[base + "/ssid/0"] = detail
+
+    def perform(self, **fields):
+        first, last, replay = self.launch(MCP + [ENABLE, FLAG, self.isolate],
+                                         call("preview_router_setting", dict(kind=self.isolate, **fields)),
+                                         approval(), approval())
+        self.assertTrue(replay["isError"])
+        self.assertNotIn("private-label", str((first, last)))
+        return first, last
+
+    def test_mcp_isolate(self):
+        first, last = self.perform()
+        self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+        self.assertEqual(self.calls.count(("GET", STEERING)), 3)
+
+    def test_cli_restrict(self):
+        self.after[STEERING]["internetOnly"] = True
+        args = ["apply-setting", self.restrict, *ROUTER]
+        self.assertEqual(self.launch(args)[1]["after_proposed"], {"APIsolate": True, "internetOnly": True})
+        for flags in ([ENABLE, FLAG, self.restrict], [ENABLE, "--confirm", FLAG, self.isolate],
+                      [ENABLE, "--confirm", FLAG, self.restrict, "--http"], [FLAG, self.restrict, "--confirm"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + [ENABLE, FLAG, self.restrict, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertFalse(result["restart_requested"])
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+
+    def test_refuse_unsafe_profiles(self):
+        for override in (dict(active=False), dict(security={"type": "WPA2-PSK"}),
+                         dict(security={"type": "NONE", "personal": {"password": "private-label"}}),
+                         dict(unknown=True), dict(APIsolate=True), dict(internetOnly=True)):
+            with patch.dict(self.data, {STEERING: dict(self.profile, **override)}):
+                self.assertTrue(self.perform()[0]["isError"])
+        for path, bad in (("/wifi/wps", {"status": "In Progress"}), ("/wifi/1/radio", {"active": False}),
+                          ("/wifi/1/ssid/0", dict(self.data["/wifi/1/ssid/0"], security={"type": "WPA3-SAE"})),
+                          ("/wifi/0/ssid/0", dict(self.data["/wifi/0/ssid/0"], name="other"))):
+            with patch.dict(self.data, {path: bad}):
+                self.assertTrue(self.perform()[0]["isError"])
+        self.assertTrue(self.perform(active=False)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_inconsistent_band_list(self):
+        path = "/wifi/1/ssid"
+        self.data[path] = [dict(self.data[path][0], securityType="WPA2-PSK")]
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_profile(self):
+        self.stale[STEERING] = dict(self.profile, hiddenSSID=True)
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_radio_drift(self):
+        self.after["/wifi/1/radio"] = dict(active=True, changed=True)
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", STEERING)), 3)

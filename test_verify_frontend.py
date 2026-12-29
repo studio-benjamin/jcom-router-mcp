@@ -62,7 +62,7 @@ class UIEvidenceTests(unittest.TestCase):
 
     def test_coverage_distinguishes_unmapped_from_unused(self):
         rows = {row["name"]: row for row in coverage(unverified_only=True)["operations"]}
-        self.assertEqual(rows["ssid_bandsteering_update"]["mapped_ui_call_sites"], 4)
+        self.assertEqual(rows["user_validate"]["mapped_ui_call_sites"], 1)
         self.assertEqual(rows["restartIfList"]["mapped_ui_call_sites"], 0)
         self.assertIsNone(rows["led_update"]["mapped_ui_call_sites"])
         self.assertIsNotNone(rows["led_update"]["frontend_arguments"])

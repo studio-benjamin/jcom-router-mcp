@@ -1,4 +1,4 @@
-"""Single-band primary profile edits without credentials or automatic restart."""
+"""Primary and shared profile edits without credentials or automatic restart."""
 import os
 import re
 from copy import deepcopy
@@ -8,11 +8,72 @@ from guest_edit import _matches, REQUIRED, OPTIONAL
 from state_snapshot import snapshot
 from wireless import access_summary, guests, interfaces, profile_switch
 import wps
+import wifi_restart
 
 RENAME = "rename_primary_wifi"
 FLAGS = {"set_primary_hidden": "hiddenSSID", "set_primary_isolation": "APIsolate",
          "set_primary_internet_only": "internetOnly"}
 FIELDS = {RENAME: ("interface_id",), **dict.fromkeys(FLAGS, ("interface_id", "active"))}
+
+
+SHARED = {"isolate_shared_wifi": "APIsolate", "restrict_shared_wifi_to_internet": "internetOnly"}
+SHARED_READ = "ssid_bandsteering_get"
+
+
+def _open_profile(row):
+    security = row.get("security")
+    return (isinstance(security, dict) and security.get("type") == "NONE"
+            and set(security) <= {"type", "personal", "enterprise"}
+            and security.get("personal") is None and security.get("enterprise") is None)
+
+
+def _payload(profile):
+    # The primary editor initializes both credential sections, then removes
+    # them in prepareData for NONE. Keep the GET shape for readback only.
+    if not _open_profile(profile):
+        raise ValueError("認証情報を含む設定は送信できません。")
+    return dict(profile, security={"type": "NONE"})
+
+
+def _shared_state(request, catalog):
+    profile = request(catalog[SHARED_READ]["path"], auth=True)
+    _check(profile)
+    required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
+    if (set(profile) != required or profile["active"] is not True or not _open_profile(profile)
+            or not isinstance(profile["name"], str) or not profile["name"].strip()
+            or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
+            or (profile["internetOnly"] and not profile["APIsolate"])):
+        raise ValueError("有効で認証なしの共通設定を確認できません。認証を解除しないでください。")
+    summaries = []
+    radios, state = wifi_restart.radio_state(request, catalog, primary_rows=summaries)
+    if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
+        raise ValueError("有効な2.4GHzと5GHzの2帯域だけに対応しています。")
+    details = []
+    for radio, summary in zip(radios, summaries):
+        detail = request(f'/wifi/{radio["interface_id"]}/ssid/0', auth=True)
+        _check(detail)
+        if (detail.get("type") != "primary" or type(detail.get("index")) is not int or detail["index"] != 0
+                or not _matches(summary, detail) or not _open_profile(detail) or detail.get("active") is not True
+                or detail.get("name") != profile["name"]):
+            raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
+        details.append(snapshot(detail))
+    return dict(profile=profile, radios=state, details=details)
+
+
+def preview_shared(request, catalog, kind, capture):
+    state = _shared_state(request, catalog)
+    profile = state["profile"]
+    edits, warning = profile_switch(profile, SHARED[kind], True)
+    expected = dict(state, profile=dict(profile, **edits))
+    if capture is not None:
+        capture.update(endpoint=catalog[SHARED_READ]["path"], method="PUT",
+                       primary_payload=_payload(expected["profile"]),
+                       original=snapshot(state), expected=snapshot(expected))
+    return dict(kind=kind, status="preview_only", before={key: profile[key] for key in edits},
+                after_proposed=edits, changes_applied=False, write_attempted=False, can_apply=False,
+                write_verified_on_device=False, warnings=[warning,
+                "両帯域の共通設定です。管理画面への接続が切れる可能性があります。有線接続で確認してください。",
+                "認証なしの状態は変わりません。再起動は要求せず、実際の通信制限は確認しません。"])
 
 
 def _read(request, catalog, index):
@@ -85,7 +146,7 @@ def preview(request, catalog, change, capture):
         expected["detail"].update(edits)
         summary = next(row for row in expected["lists"][index] if row["index"] == 0)
         summary.update({field: value for field, value in edits.items() if field in summary})
-        capture.update(endpoint=f"/wifi/{index}/ssid/0", method="PUT", primary_payload=expected["detail"],
+        capture.update(endpoint=f"/wifi/{index}/ssid/0", method="PUT", primary_payload=_payload(expected["detail"]),
                        original=snapshot(state), expected=snapshot(expected))
     return dict(kind=kind, status="preview_only", before=before, after_proposed=after,
                 changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
@@ -105,7 +166,10 @@ def execute(request, catalog, plan, result, body):
     except (ValueError, RuntimeError):
         pass
     try:
-        actual = _read(request, catalog, result["before"]["interface_id"])
+        if result["kind"] in SHARED:
+            actual = _shared_state(request, catalog)
+        else:
+            actual = _read(request, catalog, result["before"]["interface_id"])
         result["settings_match"] = snapshot(actual) == plan.expected
     except (ValueError, RuntimeError, RecursionError):
         pass

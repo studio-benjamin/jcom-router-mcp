@@ -66,6 +66,48 @@ class Tests(MockRouterCase):
             self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
             self.assertEqual(self.writes, [("PUT", RADIO, body)])
 
+    def test_air_mode_preserved_on_detail_put(self):
+        for band, mode in (("5g", 4), ("2.4g", 2)):
+            self.writes.clear()
+            index = 1 if band == "5g" else 0
+            path = f"/wifi/{index}/radio"
+            self.data[f"/wifi/{index}/ssid"] = self.data[SSID]
+            self.data[path] = dict(CONFIG, olsWifi=dict(airMode=mode))
+            self.after[path] = dict(self.data[path], wmm=dict(active=False))
+            first, last = self.perform(dict(kind="set_radio_wmm", interface_id=index, active=False))
+            before = json.loads(first["content"][0]["text"])["before"]
+            self.assertEqual(before["air_mode"], mode)
+            self.assertIs(before["wlan_restricted"], False)
+            self.assertIn("applied_readback_verified", str(last))
+            self.assertEqual(len(self.writes), 1)
+            self.assertEqual(self.writes[0][2]["olsWifi"], {"airMode": mode})
+
+    def test_air_mode_restriction_and_unknown_block_writes(self):
+        for mode in (2, 3, True, 1, "4", None, "private-label"):
+            self.data[RADIO]["olsWifi"] = dict(airMode=mode)
+            self.assertTrue(self.perform(CHANGE)[0]["isError"])
+        self.data[RADIO]["olsWifi"] = dict(airMode=4, extra="private-label")
+        self.assertTrue(self.perform(dict(kind="set_radio_wmm", interface_id=1, active=False))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_air_mode_read_cli_mcp(self):
+        for i, mode in enumerate((3, 2, 4)):
+            self.data[f"/wifi/{i}/radio"] = dict(CONFIG, olsWifi=dict(airMode=mode))
+        code, cli = self.launch(["screen", "ADVANCED_SETTING", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "ADVANCED_SETTING"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        rows = cli["panels"]["radio_get"]
+        self.assertEqual([row["wlan_restricted"] for row in rows], [True, True, None])
+        self.assertFalse(self.writes)
+
+    def test_air_mode_readback_drift_is_uncertain(self):
+        self.data[RADIO]["olsWifi"] = dict(airMode=4)
+        self.after[RADIO] = dict(CONFIG, olsWifi=dict(airMode=2), wmm=dict(active=False))
+        _, last = self.perform(dict(kind="set_radio_wmm", interface_id=1, active=False))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+
     def test_enable_secure_only(self):
         self.data[RADIO]["active"] = False
         change = dict(CHANGE, active=True)

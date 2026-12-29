@@ -277,8 +277,18 @@ def _basic_change(radio, before, index, band, field, value):
         raise ValueError("拡張方向は2.4GHzの固定チャネル・40MHzで指定してください。")
 
 
-def _radio(data):
+def _radio(data, band):
     state = _state(data)
+    if "olsWifi" in data:
+        ols = data["olsWifi"]
+        mode = ols.get("airMode") if valid_record(ols) else None
+        # Mirror the home screen's isNotWlan condition only for named bands.
+        # Never synthesize the UI fallback (4) for a missing or unknown value.
+        known = type(mode) is int and mode in (2, 3, 4)
+        state["air_mode"] = mode if known else None
+        state["wlan_restricted"] = None
+        if known and band in ("2.4g", "5g"):
+            state["wlan_restricted"] = mode == 3 or (band == "5g" and mode == 2)
     basic = data.get("basic")
     if isinstance(basic, dict):
         for key, allowed in (("channel", range(1, 234)), ("bandwidth", (20, 40, 80, 160, 320))):
@@ -436,7 +446,7 @@ def read_details(request, screen, bands, unavailable, *, steering=None):
                 if steering is not None:
                     _compare_steering(steering, detail, value)
             elif screen == "ADVANCED_SETTING":
-                value = _radio(request(base + "/radio", auth=True))
+                value = _radio(request(base + "/radio", auth=True), band)
             else:
                 raise ValueError("未対応の画面です。")
             details.append(dict(value, interface_id=index, band=band))
@@ -500,7 +510,7 @@ def radio_state(request, catalog, index):
             "ssids": request(path + "/ssid", auth=True, allow_list=True)}
 
 
-def _radio_form(data):
+def _radio_form(data, band):
     body = deepcopy(data)
     body.pop("channelList", None)
     basic, advanced = body.get("basic"), body.get("advanced")
@@ -511,11 +521,12 @@ def _radio_form(data):
             or any(type(v) not in (bool, int) for v in advanced.values())
             or any(type(v) not in (str, int) for k, v in basic.items() if k not in ("channel", "bandwidth"))):
         raise ValueError("未対応の無線設定項目があります。")
-    for section, key in (("wmm", "active"), ("olsWifi", "airMode")):
-        if section in body and (not isinstance(body[section], dict) or set(body[section]) != {key}
-                                or type(body[section][key]) is not bool):
-            raise ValueError("無線の付加設定を確認できません。")
-    summary = _radio(data)
+    if "wmm" in body and (not isinstance(body["wmm"], dict) or set(body["wmm"]) != {"active"}
+                          or type(body["wmm"]["active"]) is not bool):
+        raise ValueError("WMMの設定を確認できません。")
+    summary = _radio(data, band)
+    if "olsWifi" in body and (summary["wlan_restricted"] is not False or set(body["olsWifi"]) != {"airMode"}):
+        raise ValueError("無線の付加設定を保持できません。")
     for field in ("channel", "bandwidth"):
         pair = basic.get(field)
         if (not isinstance(pair, dict) or set(pair) != {"set", "used"}
@@ -537,7 +548,10 @@ def preview_radio(request, catalog, change, capture):
     original = radio_state(request, catalog, index)
     expected = deepcopy(original)
     radio, rows = expected["radio"], expected["ssids"]
-    before = _radio(radio)
+    band = original["bands"][index]
+    before = _radio(radio, band)
+    if "olsWifi" in radio and before["wlan_restricted"] is not False:
+        raise ValueError("対象帯域の利用が制限されているか、無線モードを確認できません。")
     guests(rows)
     path = f"/wifi/{index}/radio"
     if kind == "set_radio_active":
@@ -571,8 +585,8 @@ def preview_radio(request, catalog, change, capture):
                     or (key == "beamforming" and not change["active"] and before.get("mumimo") is not False)):
                 raise ValueError("対象帯域、ビームフォーミングとMU-MIMOの有効状態を確認してください。")
             radio["advanced"][key] = change["active"]
-        endpoint, method, body = path, "PUT", _radio_form(radio)
-    after = _radio(radio)
+        endpoint, method, body = path, "PUT", _radio_form(radio, band)
+    after = _radio(radio, band)
     if capture is not None:
         capture.update(endpoint=endpoint, method=method, body=body, read_path=path,
                        original=snapshot(original), expected=snapshot(expected), identity=[index])

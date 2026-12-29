@@ -894,6 +894,8 @@ python3 jcom_router.py preview-setting measure_wifi_channels --router 192.168.1.
 
 `ADVANCED_SETTING` の `panels.radio_get` で帯域を確認し、`preview_router_setting` に `interface_id` と次の引数を指定します。ルーターモード限定で、対象帯域の全SSIDに影響します。
 
+`olsWifi` がある場合は、`air_mode` とホーム画面の帯域制限の判定 `wlan_restricted` を表示します。モード2は5GHz、モード3は2.4GHzと5GHzの両方で制限あり、モード4は両方で制限なしです。制限なしでも電波の稼働や接続は保証されません。判定できない帯域や値では `null` を返します。制限あり・判定不能のときは対象帯域の無線切替と詳細変更を中止します。詳細変更では確認済みのモード値を保持し、項目がない場合は補いません。
+
 | kind | 指定内容 |
 |---|---|
 | `set_radio_active` | `active` で無線の有効切替。有効化時はメインと有効な各SSIDのWPA2/WPA3個人認証を確認 |

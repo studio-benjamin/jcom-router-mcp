@@ -378,6 +378,10 @@ class ChangeSession:
             if verified and change["kind"] in TRUST_ACTIONS:
                 verified = _same(plan.identity, trust_identity(
                     request, CATALOG["devices_list"]["path"], change["lan_ipv4"]))
+            if verified and change["kind"] == "set_guest_wifi" and change["active"]:
+                bands = wireless.interfaces(request(CATALOG["interface_get"]["path"], auth=True))
+                verified = _same(plan.identity, wireless.guest_activation_identity(
+                    request, bands, change["interface_id"]))
             if verified and change["kind"] in ip_filter.OPERATIONS and plan.identity:
                 verified = _same(plan.identity, ip_filter.lan_identity(request, CATALOG))
             if verified and change["kind"] in port_trigger.OPERATIONS and plan.identity:

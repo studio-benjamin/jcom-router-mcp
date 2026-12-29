@@ -461,6 +461,16 @@ def read_details(request, screen, bands, unavailable, *, steering=None):
     return details
 
 
+def guest_activation_identity(request, bands, interface):
+    if interface >= len(bands) or bands[interface] != ("2.4g", "5g")[interface]:
+        raise ValueError("ゲストの対象帯域を照合できません。")
+    radio = request(f"/wifi/{interface}/radio", auth=True)
+    if (not _state(radio)["active"]
+            or air_mode_summary(radio, bands[interface]).get("wlan_restricted", False) is not False):
+        raise ValueError("対象帯域の無線が無効、制限中、または状態不明のためゲストを有効化できません。")
+    return [snapshot([bands, radio])]
+
+
 def preview(request, path, change, capture):
     interface = change.get("interface_id")
     index = change.get("ssid_index")
@@ -479,11 +489,14 @@ def preview(request, path, change, capture):
     active = change["active"]
     if active and not before["active"] and before["security"] not in PERSONAL:
         raise ValueError("対応するWPA2/WPA3の認証方式を確認できないため有効化できません。")
+    identity = bands
+    if active and not before["active"]:
+        identity = guest_activation_identity(request, bands, interface)
     if capture is not None:
         expected = deepcopy(rows)
         next(r for r in expected if r["index"] == index)["active"] = active
         capture.update(endpoint=f"{read_path}/{index}/active", read_path=read_path, body={"active": active},
-                       original=snapshot(rows), expected=snapshot(expected), identity=bands)
+                       original=snapshot(rows), expected=snapshot(expected), identity=identity)
     return {"kind": change["kind"], "interface_id": interface, "band": bands[interface],
             "before": before, "after_proposed": dict(before, active=active),
             "status": "already_configured" if before["active"] == active else "preview_only",

@@ -16,6 +16,7 @@ class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data["/wifi"] = BANDS
+        self.data["/wifi/0/radio"] = dict(active=True)
         self.data[PATH] = [MAIN, GUEST]
         self.data["/wifi/1/ssid"] = [MAIN]
 
@@ -160,7 +161,7 @@ class Tests(MockRouterCase):
     def test_approval_does_not_store_credentials(self):
         from existing_change import ChangeSession
         session = ChangeSession()
-        session.evaluate(Mock(side_effect=[BANDS, [MAIN, GUEST]]), CHANGE, "2.1.5")
+        session.evaluate(Mock(side_effect=[BANDS, [MAIN, GUEST], dict(active=True, name="private-label")]), CHANGE, "2.1.5")
         self.assertNotIn("private-label", repr(vars(session.pending[3])))
 
     def test_radio_partial(self):
@@ -189,7 +190,32 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("POST", PATH + "/1/active", {"active": True})])
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
 
+    def test_guest_activation_requires_available_radio(self):
+        for radio in (dict(active=False), dict(active=True, errorCode=1),
+                      dict(active=True, olsWifi={"airMode": 3}), dict(active=True, olsWifi={})):
+            self.data["/wifi/0/radio"] = radio
+            self.assertTrue(self.perform()[0]["isError"])
+        self.data["/wifi/1/ssid"] = [MAIN, GUEST]
+        self.data["/wifi/1/radio"] = dict(active=True, olsWifi={"airMode": 2})
+        self.assertTrue(self.perform(dict(CHANGE, interface_id=1))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_guest_radio_drift_before_approval(self):
+        self.stale["/wifi/0/radio"] = dict(active=True, olsWifi={"airMode": 2})
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_guest_radio_drift_after_post(self):
+        self.data["/wifi/0/radio"] = dict(active=True, olsWifi={"airMode": 2})
+        self.after[PATH] = [MAIN, dict(GUEST, active=True)]
+        self.after["/wifi/0/radio"] = dict(active=True, olsWifi={"airMode": 4})
+        result = json.loads(self.perform()[1]["content"][0]["text"])
+        self.assertFalse(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
     def test_cli_disable(self):
+        self.data["/wifi/0/radio"] = dict(active=True, olsWifi={"airMode": 3})
         self.data[PATH] = [MAIN, dict(GUEST, active=True)]
         self.after[PATH] = [MAIN, GUEST]
         args = ["apply-setting", "set_guest_wifi", *ROUTER, "--interface-id", "0",

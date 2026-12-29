@@ -6,6 +6,7 @@ from pathlib import Path
 
 import gateway_usage
 import wireless
+import remote_rules
 import wps
 import channel_usage
 import connected_devices
@@ -53,6 +54,13 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == remote_rules.READ:
+        try:
+            settings = remote_rules.describe(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "security", "settings": settings,
+                "changes_applied": False, "note": "許可元のIPは非表示です。"}
     if operation == "wps_get":
         try:
             settings = wps.describe(data)
@@ -196,8 +204,11 @@ def coverage(section=None, screen=None):
                     status = "session"
                 elif group == "service" and name in DEVICE_STATUS:
                     status = DEVICE_STATUS[name]
-                elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
+                elif group == "service" and name in ("remote_access_allow_create", "portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
                     status = "experimental_create"
+                elif group == "service" and name in ("remote_access_allow_delete", "remote_access_allow_update",
+                                                      "remote_access_allow_list_update"):
+                    status = "experimental_change"
                 elif (group, name) in (("service", "networkOption_update"), ("service", "dmz_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),

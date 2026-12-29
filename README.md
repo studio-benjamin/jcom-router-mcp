@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り16、認証処理3、実験的な新規追加10、実験的な既存設定変更46、実験的な操作8（端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認135です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り16、認証処理3、実験的な新規追加11、実験的な既存設定変更49、実験的な操作8（端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認131です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -441,6 +441,31 @@ python3 jcom_router.py preview-setting set_dhcp_pool --router 192.168.1.1 --pool
 - 有効化・転送先変更の差分確認には `--active on --target 192.168.1.20` を使います。MCPでは `active=true` と `lan_ipv4` を指定します。対象はLAN内で接続中の端末に限り、DHCPが有効で既存予約のIPv4・MAC・端末IDが一意に一致する必要があります。予約は作成・変更しません。
 - 明示承認後のapplyは再照合し、PUTを1回送信してDMZ設定を読み戻します。有効化時は端末と予約も再照合します。外部からの到達性は検証しません。不一致時は再送せず管理画面で確認してください。
 
+### リモート管理の許可元（実験機能・実機書込未検証）
+
+`screen REMOTE_ACCESS` またはMCPの `read_router_screen` に `{"screen":"REMOTE_ACCESS"}` を指定すると、許可元ルールの番号・IPバージョン・範囲指定の有無と登録上限を確認できます。`allow_any=true` は管理画面の「すべての接続を許可」を表します。リモート管理自体の有効状態は `networkOption_get.remote_access` で別に確認します。
+
+以下はリモート管理が無効な場合に限定しています。管理機能の有効化、ポート変更、全端末の許可は行いません。MCPでは `preview_router_setting` の `kind` として指定します。
+
+| kind | 引数と動作 |
+|---|---|
+| `add_remote_allow_rule` | `remote_start` に単一IPを指定。範囲なら `remote_end` も指定 |
+| `edit_remote_allow_rule` | `rule_id` と追加時と同じ許可元の指定で1件を置換 |
+| `delete_remote_allow_rule` | `rule_id` で1件を削除 |
+| `restrict_remote_access` | 追加引数なし。「すべての接続を許可」を解除して登録済みのルールに制限。空の一覧は拒否 |
+
+追加・編集・削除は全端末許可が解除されているときだけ可能です。追加・編集では同じIPバージョンのグローバルIPv4またはIPv6を最大256アドレスまで指定でき、既存範囲との重複は拒否します。
+
+```sh
+python3 jcom_router.py screen REMOTE_ACCESS --router 192.168.1.1
+python3 jcom_router.py preview-setting add_remote_allow_rule --router 192.168.1.1 --remote-start "$APPROVED_SOURCE"
+python3 jcom_router.py preview-setting edit_remote_allow_rule --router 192.168.1.1 --rule-id 4 --remote-start "$FIRST_IP" --remote-end "$LAST_IP"
+python3 jcom_router.py preview-setting delete_remote_allow_rule --router 192.168.1.1 --rule-id 4
+python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1.1
+```
+
+出力では許可元のIPを伏せます。入力はCLIの引数やMCPの履歴に残る場合があります。将来接続できる端末が変わるため、管理画面と入力値を照合してから個別に承認してください。既定はdry-runです。実験的な変更の承認後は、許可一覧とネットワーク詳細の再照合、1回の送信、読み戻しを行います。結果不明時は再送しません。外部からの接続試験は行いません。
+
 ### ネットワーク詳細・VPNパススルー
 
 `set_wan_ping_blocking` と `set_icmpv6_blocking` の `active=true` はそれぞれWAN側のPing遮断とICMPv6遮断を有効にします。監視やIPv6通信に影響する可能性があります。`set_multicast` はマルチキャストの有効・無効を切り替えます。CLIでは例として `python3 jcom_router.py preview-setting set_multicast --router 192.168.1.1 --active on` で差分を確認できます。
@@ -685,7 +710,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・SSID別アクセス制御・無線詳細の照会、チャネル測定と共有結果の集計、SSID別アクセス制御ルールの削除、ゲストと無線の有効切替、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。SSID名・パスワード変更、WPSのPIN方式など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | リモート管理の許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

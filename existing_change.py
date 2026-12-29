@@ -11,6 +11,7 @@ from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
 import wan_settings
 import wireless
+import remote_rules
 import ssid_access
 import wps
 import channel_usage
@@ -109,6 +110,9 @@ def _setting_plan(change, data):
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
+    if kind in remote_rules.FIELDS:
+        return Plan(data["endpoint"], data["method"], data["body"], path, data["original"],
+                    data["expected"], data["identity"])
     if kind == dmz.KIND:
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], data["identity"])
     if kind in ("set_alg", "set_vpn_passthrough", *network_options.SWITCHES) or kind in system_settings.READS:
@@ -231,7 +235,9 @@ class ChangeSession:
             return result
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
-            if change["kind"] in ssid_access.FIELDS:
+            if change["kind"] in remote_rules.FIELDS:
+                actual = remote_rules.read(request, CATALOG)
+            elif change["kind"] in ssid_access.FIELDS:
                 actual = ssid_access.read(request, CATALOG, change)
             elif change["kind"] == screen_queries.CAPTCHA_CHANGE:
                 actual = screen_queries.captcha_status(request)
@@ -247,7 +253,9 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True, allow_list=True)
             else:
                 actual = request(plan.read_path, auth=True)
-            if change["kind"] in system_settings.READS:
+            if change["kind"] in remote_rules.FIELDS:
+                verified = remote_rules.verify(actual, change["kind"], plan)
+            elif change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
             elif change["kind"] in ("set_guest_wifi", *ssid_access.FIELDS, connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):

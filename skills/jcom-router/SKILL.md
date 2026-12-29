@@ -30,6 +30,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - DHCPは `LANSETTING` で状態を確認し、`set_dhcp_pool`、`set_dhcp_lease`、`set_dhcp_active` のいずれか1件を比較する。再接続・リース更新時の通信断、一覧にない固定IPの競合、他のDHCPサーバーの有無を確認する。ルーターのLANアドレス変更や再起動を伴う操作は行わない。
 - `set_dmz` は広範な外部着信のリスクを伝え、対象端末を明示して承認を得る。有効化・転送先変更は `active=true` と `lan_ipv4` を指定し、接続中かつ既存DHCP予約と一致する端末だけに限る。無効化は `active=false` だけを指定する。外部接続停止の可能性を説明する。自動で予約を追加しない。実機書込未検証。
 - `set_wan_ping_blocking`、`set_icmpv6_blocking` は `active=true` で遮断、`set_multicast` は同じ指定で配信を有効にする。監視・IPv6通信・配信への影響とネットワーク詳細全体の送信を説明し、個別承認を得る。
+- `REMOTE_ACCESS` の `allow_any` は「すべての接続を許可」。管理自体の有効状態と区別する。管理が無効な場合に限り、`restrict_remote_access` で全端末許可を解除できる。制限中は `add_remote_allow_rule`、`edit_remote_allow_rule`、`delete_remote_allow_rule` を使える。追加・編集には `remote_start` と任意の `remote_end`、編集・削除には `rule_id` が必要。許可元IPを出力せず、将来の接続範囲への影響を説明して個別承認を得る。実機書込未検証。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。
 - ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。

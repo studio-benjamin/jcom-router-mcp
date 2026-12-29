@@ -4,6 +4,7 @@ import re
 from change_contract import FIRMWARE
 from inventory import CATALOG
 import wireless
+import remote_rules
 import ssid_access
 import wps
 import channel_usage
@@ -30,6 +31,7 @@ READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interfa
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(dict.fromkeys(firmware_settings.FIELDS, "firmware_get"))
+READS.update(dict.fromkeys(remote_rules.FIELDS, remote_rules.READ))
 READS[dmz.KIND] = "dmz_get"
 READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))
 READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
@@ -85,6 +87,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         return ssid_access.preview(request, CATALOG, change, capture)
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
+    if isinstance(kind, str) and kind in remote_rules.FIELDS:
+        return remote_rules.preview(request, CATALOG, change, capture)
     if kind == dmz.KIND:
         return dmz.preview(request, CATALOG, change, capture)
     if kind in ("set_vpn_passthrough", *network_options.SWITCHES):

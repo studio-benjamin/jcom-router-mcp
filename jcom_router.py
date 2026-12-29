@@ -831,6 +831,8 @@ def main():
             return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
                                     "-s",args.service,"-U","-w"])
         action = args.enable_device_action if args.command == "mcp" else getattr(args, "kind", None)
+        if action == private_export.NAMED_LOG:
+            scoped_reads.path_for("log_get_type", https=not args.http)
         selected_account = service_account.select(action)
         selected_file = None
         if any(getattr(args, flag, None) is not None for flag in ("restore_file", "firmware_file", "firmware_sha256")):

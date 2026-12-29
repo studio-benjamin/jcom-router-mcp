@@ -9,15 +9,19 @@ READS = {
 }
 
 
-def path_for(operation, *, https):
+def selector(operation, *, https):
     if not https:
         raise ValueError("ログ名・国コードを使う照会にはHTTPSが必要です。")
-    prefix, key = READS[operation]
+    _, key = READS[operation]
     value = os.environ.get(key, "")
     pattern = r"[A-Za-z][A-Za-z0-9_-]{0,31}" if operation == "log_get_type" else r"[A-Za-z]{2,3}"
     if not re.fullmatch(pattern, value):
         raise ValueError(f"管理画面で確認した値をローカルの {key} に設定してください。")
-    return prefix + value
+    return value
+
+
+def path_for(operation, *, https):
+    return READS[operation][0] + selector(operation, https=https)
 
 
 def read(request, operation, firmware):

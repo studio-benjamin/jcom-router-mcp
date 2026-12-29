@@ -434,7 +434,10 @@ NTPが有効なときだけ同期先を変更できます。管理画面で番�
 | `export_router_backup` | ルーターの設定バックアップ。復元は別途承認が必要 | `jcom-backup-<ランダム文字列>.bin` |
 | `export_openvpn_profile` | OpenVPNクライアント用ファイルの生成・保存要求。秘密鍵を含む可能性があります | `jcom-openvpn-<ランダム文字列>.bin` |
 | `export_router_log` | 現在の抽出条件でルーターが生成するログ。抽出条件は変更しません | `jcom-log-<ランダム文字列>.bin` |
+| `export_named_router_log` | 管理画面で確認したログ名を指定して生成を要求。保存内容の範囲は実機未検証 | `jcom-log-<ランダム文字列>.bin` |
 | `export_parental_report` | 指定した種類・期間の保護者向けレポート。閲覧履歴や端末情報を含む可能性があります | `jcom-report-<ランダム文字列>.bin` |
+
+ログ名を指定する場合は、起動前に `JCOM_UI_LOG_NAME` を `log_get_type` と同じ条件で設定します。CLIは `preview-setting export_named_router_log`、MCPは `preview_router_setting` に `{"kind":"export_named_router_log"}` を指定します。ログ名は引数で渡せません。指定先のGETでログ配列と抽出設定を確認し、承認時に指定名と抽出設定を再照合します。ログ本文の増減は照合対象外です。指定なしの保存には切り替えません。機器が指定を無視する可能性があるため、保存物は全ログと同様に非公開で扱ってください。ログ消去には対応していません。
 
 既定はdry-runです。CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名を指定します。レポート保存時は種類と期間の両方が必須です。例えばCLIは `preview-setting export_parental_report --report-type services --period last_week` に接続先を指定し、MCPは `{"kind":"export_parental_report","report_type":"services","period":"last_week"}` を指定します。プレビューではレポートを生成しません。
 

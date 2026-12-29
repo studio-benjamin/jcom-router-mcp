@@ -1,4 +1,5 @@
 import io
+import os
 import json
 from email.message import Message
 from pathlib import Path
@@ -58,7 +59,10 @@ class Tests(MockRouterCase):
                     raise TimeoutError
                 return io.BytesIO(json.dumps(self.report if stage == GENERATE else self.reply).encode())
         response = super().transport(req, timeout)
-        if any(req.full_url.endswith(path) for path in export.PATHS.values()):
+        if "/service/log?logName=" in req.full_url:
+            response.status = 200
+        if (any(req.full_url.endswith(path) for path in export.PATHS.values())
+                or "/service/log/save?logName=" in req.full_url):
             return io.BytesIO(json.dumps(self.reply).encode())
         return response
 
@@ -79,6 +83,72 @@ class Tests(MockRouterCase):
         self.assertEqual(path.read_bytes(), self.content)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertTrue(path.name.startswith("jcom-backup-"))
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Test_Only")
+    def test_named_log(self):
+        path = LOG + "?logName=Test_Only"
+        self.data[path] = self.data[LOG]
+        args = ["apply-setting", export.NAMED_LOG, *ROUTER]
+        code, dry = self.launch(args)
+        self.assertEqual((code, dry["status"]), (0, "preview_only"))
+        self.assertEqual(dry["before"]["scope"], "local_log_name")
+        self.assertFalse(self.writes or self.downloads)
+        self.assertTrue(self.run_export(export.NAMED_LOG, logName="override")[0]["isError"])
+        self.assertFalse(self.writes)
+        first, reply, replay = self.run_export(export.NAMED_LOG)
+        self.assertTrue(replay["isError"])
+        self.assertEqual(json.loads(reply["content"][0]["text"])["status"], "private_file_saved")
+        self.assertNotIn("Test_Only", str([dry, first, reply]))
+        self.assertNotIn("private-label", str([dry, first, reply]))
+        self.assertEqual(self.writes, [("POST", LOG + "/save?logName=Test_Only", {})])
+        self.assertEqual(len(self.downloads), 1)
+        self.assertNotIn(("GET", LOG), self.calls)
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Test")
+    def test_named_log_filter_drift_and_bad_shape(self):
+        path = LOG + "?logName=Test"
+        self.data[path] = FILTER
+        self.assertTrue(self.run_export(export.NAMED_LOG)[0]["isError"])
+        self.calls.clear()
+        self.data[path] = self.data[LOG]
+        self.stale[path] = dict(self.data[path], period=1)
+        self.assertTrue(self.run_export(export.NAMED_LOG)[1]["isError"])
+        self.assertFalse(self.writes or self.downloads)
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="First")
+    def test_named_log_rechecks_scope(self):
+        for name in ("First", "Second"):
+            self.data[LOG + "?logName=" + name] = self.data[LOG]
+        original = self.transport
+
+        def switch(req, timeout):
+            response = original(req, timeout)
+            if req.full_url.endswith("?logName=First"):
+                os.environ["JCOM_UI_LOG_NAME"] = "Second"
+            return response
+
+        with patch.object(self, "transport", switch):
+            self.assertTrue(self.run_export(export.NAMED_LOG)[1]["isError"])
+        self.assertIn(("GET", LOG + "?logName=Second"), self.calls)
+        self.assertFalse(self.writes or self.downloads)
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Test")
+    def test_named_log_cli_timeout(self):
+        self.data[LOG + "?logName=Test"] = self.data[LOG]
+        self.fail_write = True
+        code, result = self.launch(["apply-setting", export.NAMED_LOG, *ROUTER, ENABLE,
+                                    FLAG, export.NAMED_LOG, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(self.writes, [("POST", LOG + "/save?logName=Test", {})])
+        self.assertFalse(self.downloads)
+
+    def test_named_log_never_falls_back(self):
+        args = ["apply-setting", export.NAMED_LOG, *ROUTER, ENABLE, FLAG, export.NAMED_LOG, "--confirm"]
+        for value in ("", "../", "a&other", "1"):
+            with patch.dict(os.environ, JCOM_UI_LOG_NAME=value):
+                self.assertNotEqual(self.launch(args)[0], 0)
+        self.assertFalse(self.calls or self.writes or self.downloads)
 
     def test_cli_log(self):
         args = ["apply-setting", export.LOG, *ROUTER]

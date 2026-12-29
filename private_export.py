@@ -8,15 +8,18 @@ import re
 import tempfile
 import urllib.request
 
+import scoped_reads
 import system_settings
 import screen_queries
 from state_snapshot import snapshot
 
 BACKUP = "export_router_backup"
 LOG = "export_router_log"
+NAMED_LOG = "export_named_router_log"
 REPORT = "export_parental_report"
 OPENVPN = "export_openvpn_profile"
-PATHS = {OPENVPN: "/security/openvpn/download", BACKUP: "/gateway/backup", LOG: "/service/log/save", REPORT: "/security/parentalControl/save"}
+PATHS = {OPENVPN: "/security/openvpn/download", BACKUP: "/gateway/backup", LOG: "/service/log/save",
+         NAMED_LOG: "/service/log/save?logName=", REPORT: "/security/parentalControl/save"}
 LIMIT = 16 * 1024 * 1024
 
 
@@ -26,9 +29,20 @@ def preview(request, catalog, change, capture):
     if kind == REPORT:
         before = {k: change[k] for k in ("report_type", "period")}
         screen_queries.validate("REPORTS", before)
-    if kind == LOG:
-        data = request(catalog["log_get"]["path"], auth=True)
+    endpoint = PATHS[kind]
+    if kind in (LOG, NAMED_LOG):
+        path = catalog["log_get"]["path"]
+        if kind == NAMED_LOG:
+            name = scoped_reads.selector("log_get_type", https=True)
+            endpoint += name
+            data = request(scoped_reads.READS["log_get_type"][0] + name, auth=True, require_ok=True)
+        else:
+            data = request(path, auth=True)
         before = system_settings.summary(system_settings.settings("log_get", data))
+        if kind == NAMED_LOG:
+            if not isinstance(data.get("log"), list):
+                raise ValueError("指定したログを確認できません。")
+            before["scope"] = "local_log_name"
     original = snapshot(before)
     if kind == OPENVPN:
         # Bind the full private settings without publishing them or storing them in the ticket.
@@ -39,7 +53,7 @@ def preview(request, catalog, change, capture):
         original = snapshot(data)
         before["vpn_settings_read"] = True
     if capture is not None:
-        capture.update(endpoint=PATHS[kind], original=original)
+        capture.update(endpoint=endpoint, original=original)
     return dict(kind=kind, status="preview_only", before=before, can_apply=False,
                 after_proposed={"save_private_file_in_home": True}, write_attempted=False,
                 changes_applied=False, write_verified_on_device=False,
@@ -48,7 +62,7 @@ def preview(request, catalog, change, capture):
 
 
 def _save(kind, data):
-    prefix = {OPENVPN: "jcom-openvpn-", BACKUP: "jcom-backup-", LOG: "jcom-log-", REPORT: "jcom-report-"}[kind]
+    prefix = {OPENVPN: "jcom-openvpn-", BACKUP: "jcom-backup-", LOG: "jcom-log-", NAMED_LOG: "jcom-log-", REPORT: "jcom-report-"}[kind]
     fd, path = tempfile.mkstemp(prefix=prefix, suffix=".bin", dir=Path.home())
     try:
         with os.fdopen(fd, "wb") as stream:

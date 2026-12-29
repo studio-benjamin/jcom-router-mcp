@@ -129,3 +129,22 @@ class BindingTests(unittest.TestCase):
                             if row["status"] != "unverified"))
         rows["log_clear"].clear()
         self.assertEqual(len(FRONTEND_BINDINGS["log_clear"]), 2)
+
+
+class MenuTests(unittest.TestCase):
+    source = ('r=fe["qb"].ROUTER,b=fe["qb"].BRIDGE,u=fe["ub"].ADMIN,'
+              '{path:fe["b"].HOME.url,component:x,activeMode:[r,b],roles:[u],show:!0}')
+    catalog = {"HOME": {"menus": ["A"], "menu_conditions": {
+        "A": {"modes": ["ROUTER", "BRIDGE"], "roles": ["ADMIN"]}}}}
+
+    def test_literal_menu(self):
+        from verify_frontend import verify_menus
+        self.assertEqual(verify_menus(self.source, self.catalog), 1)
+
+    def test_condition_drift_and_unknown_aliases(self):
+        from verify_frontend import verify_menus
+        for changed in ("[r]", "[r,r]", "[u]", "[r,missing]", "computed"):
+            with self.assertRaises(ValueError):
+                verify_menus(self.source.replace("[r,b]", changed), self.catalog)
+        with self.assertRaises(ValueError):
+            verify_menus(self.source, {"HOME": dict(self.catalog["HOME"], menus=[])})

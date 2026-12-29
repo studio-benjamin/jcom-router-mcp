@@ -296,7 +296,7 @@ def coverage(section=None, screen=None, *, unverified_only=False):
             return _screen_gaps(screen)
         return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
                 "changes_applied": False,
-                "note": "管理者向けメニュー定義A・Bの表示候補です。実機での表示や全項目の取得は未確認です。"}
+                "note": "menusはADMINの表示候補、menu_conditionsは各画面定義の動作モードと権限です。空のmodesは指定なし。実機の表示や操作権限は未確認です。"}
     if section is not None and (not isinstance(section, str) or section not in FRONTEND):
         raise ValueError("管理画面の分類を指定してください。")
     operations = []
@@ -417,7 +417,8 @@ def _screen_gaps(screen):
     operations = [dict(row, candidate_screens=links.get(row["name"], [])) for row in pending
                   if screen == "all" or row["name"] in links]
     return {"firmware": "2.1.5", "changes_applied": False,
-            "screens": {page: {"title": details["title"], "remaining": details["remaining"]}
+            "screens": {page: {"title": details["title"], "remaining": details["remaining"],
+                               "menus": details["menus"], "menu_conditions": details["menu_conditions"]}
                         for page, details in pages.items()},
             "operations": operations, "counts": {"unverified": len(operations)},
             "evidence_counts": _pending_evidence(operations),

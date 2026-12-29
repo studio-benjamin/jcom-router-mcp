@@ -80,6 +80,25 @@ class Tests(MockRouterCase):
         self.assertEqual(by_name["change_password"]["mapped_ui_call_sites"], 1)
         self.assertFalse(by_name["printer_remove"]["candidate_screens"])
 
+    def test_menu_conditions_by_role_and_mode(self):
+        for gaps in (False, True):
+            args = ["coverage", "--screen", "all"] + (["--unverified-only"] if gaps else [])
+            code, report = self.launch(args)
+            reply, = self.launch(["mcp"], call("get_router_coverage", dict(screen="all", unverified_only=gaps)))
+            self.assertEqual(code, 0)
+            self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+            pages = report["screens"]
+            self.assertEqual(len(pages), 35)
+            for page in pages.values():
+                self.assertEqual(page["menus"], [key for key, entry in page["menu_conditions"].items()
+                                                 if "ADMIN" in entry["roles"]])
+            guest = pages["GUESTWIRELESS"]["menu_conditions"]
+            self.assertEqual(guest["A"]["modes"], ["ROUTER", "BRIDGE"])
+            self.assertEqual(guest["B"]["modes"], ["ROUTER"])
+            self.assertEqual(pages["HOMEPAGE"]["menu_conditions"]["A"]["modes"], [])
+            self.assertEqual(pages["FIRMWARE_UPDATE"]["menu_conditions"]["B"]["roles"], ["DEVELOPER"])
+        self.assertFalse(self.calls or self.writes)
+
     def test_screen_gaps_cli_mcp(self):
         for page in ("all", "PORT_FORWARDING", "CHANGE_PASSWORD", "MANAGED_SITES", "FIRMWARE_UPDATE"):
             code, report = self.launch(["coverage", "--screen", page, "--unverified-only"])

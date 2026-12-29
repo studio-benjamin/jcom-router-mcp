@@ -186,6 +186,55 @@ def inspect_bindings(source, fields):
     return result
 
 
+def inspect_menus(source):
+    """Read literal leaf declarations only. Never infer runtime access from a route."""
+    screens = {}
+    for menu, namespace in (("A", "fe"), ("B", "pe")):
+        alias_pattern = (r'\b(\w+)=' + namespace + r'\["(qb|ub)"\]\.(\w+)\b')
+        aliases = {}
+        for alias, group, value in re.findall(alias_pattern, source):
+            if alias in aliases:
+                raise ValueError("メニューの識別子が重複しています。")
+            aliases[alias] = (group, value)
+        pattern = r'\{path:' + namespace + r'\["b"\]\.(\w+)\.url,([^{}]+)\}'
+        for name, body in re.findall(pattern, source):
+            if "component:" not in body or "show:!0" not in body:
+                continue
+            conditions = {}
+            for field, group, allowed in (
+                ("activeMode", "qb", {"ROUTER", "BRIDGE"}),
+                ("roles", "ub", {"ADMIN", "ROOT", "TECHNICIAN", "DEVELOPER"}),
+            ):
+                found = re.findall(r'(?:^|,)' + field + r':\[([^\]]*)\]', body)
+                if len(found) != 1:
+                    raise ValueError("画面の表示条件を特定できません。")
+                values = []
+                for alias in found[0].split(",") if found[0] else []:
+                    kind, value = aliases.get(alias, (None, None))
+                    if kind != group or value not in allowed or value in values:
+                        raise ValueError("画面の表示条件が未対応です。")
+                    values.append(value)
+                conditions["modes" if field == "activeMode" else "roles"] = values
+            page = screens.setdefault(name, {})
+            if menu in page:
+                raise ValueError("画面定義が重複しています。")
+            page[menu] = conditions
+    if not screens:
+        raise ValueError("画面定義がありません。")
+    return screens
+
+
+def verify_menus(source, catalog):
+    screens = inspect_menus(source)
+    if screens != {name: page.get("menu_conditions") for name, page in catalog.items()}:
+        raise ValueError("画面の表示条件が一致しません。")
+    for name, definitions in screens.items():
+        menus = [menu for menu, entry in definitions.items() if "ADMIN" in entry["roles"]]
+        if menus != catalog[name].get("menus"):
+            raise ValueError("管理者向けのメニュー一覧が一致しません。")
+    return len(screens)
+
+
 def main():
     parser = argparse.ArgumentParser(description="保存済みの管理画面JSと対応表をオフライン照合")
     parser.add_argument("bundle", type=Path)
@@ -207,6 +256,7 @@ def main():
         if args.emit:
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return
+        screen_count = verify_menus(source, load("screen_catalog.json"))
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")
         all_calls = inspect_ui_calls(source, {}, catalog=catalog)
@@ -220,8 +270,8 @@ def main():
         if fields != load("frontend_arguments.json"):
             raise ValueError("引数の記録が一致しません。")
     except (OSError, ValueError):
-        parser.error("管理画面JSとAPI定義または引数の記録を照合できません。版とファイルを確認してください。")
-    print(json.dumps({"definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+        parser.error("管理画面JSとメニュー・API定義または引数の記録を照合できません。版とファイルを確認してください。")
+    print(json.dumps({"screens": screen_count, "definitions": sum(len(v) for group in catalog.values() for v in group.values()),
                       "dispatch_sites": dispatch["total_sites"],
                       "dispatch_api_sites": sum(sum(group.values()) for group in direct.values()),
                       "with_ui_call": sum(bool(n) for n in counts),

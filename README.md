@@ -235,6 +235,16 @@ Wi-Fi停止予定の削除は、例えばCLIの `preview-setting delete_wifi_dea
 
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
+`python3 jcom_router.py coverage --screen GUESTWIRELESS` または `get_router_coverage` の `{"screen":"GUESTWIRELESS"}` で表示条件を確認できます。`menus` は権限一覧に `ADMIN` が含まれる定義です。`menu_conditions` は管理者以外に限定された定義も含み、各画面の `modes`（動作モード）と `roles`（権限）を示します。空の `modes` は画面単体で指定がないことを表します。親メニューや実機の状態による絞り込み、APIの実行権限は判定しません。
+
+| 画面 | 定義A | 定義B |
+|---|---|---|
+| ゲストWi-Fi | ルーター・ブリッジ | ルーターのみ |
+| 初期スキャン | ADMINを含む | TECHNICIAN・ROOT・DEVELOPERのみ |
+| ファームウェア更新・動作モード | ADMINを含む | DEVELOPERのみ |
+
+保存済みの画面コードを使う `verify_frontend.py` は、35画面の条件と管理者向け一覧を照合します。
+
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。

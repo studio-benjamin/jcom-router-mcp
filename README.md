@@ -1013,7 +1013,13 @@ python3 jcom_router.py preview-setting restart_wifi_interface --interface-id 1 -
 python3 jcom_router.py preview-setting restart_wifi_all --router 192.168.1.1
 ```
 
-MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wifi_interface","interface_id":1}`、全帯域なら `{"kind":"restart_wifi_all"}` を指定します。任意の複数帯域の指定には対応しません。ルーターモードに限り、WPS受付中や対象の有効状態が確認できない場合は中止します。
+複数帯域を選んで影響だけを調べる場合は、CLIで `python3 jcom_router.py screen ADVANCED_SETTING --router 192.168.1.1 --restart-interfaces 0 2`、MCPでは `read_router_screen` に `{"screen":"ADVANCED_SETTING","restart_interfaces":[0,2]}` を指定します。例は3帯域の機器で先頭と3番目を選択します。実際の帯域番号は機器の一覧で確認してください。
+
+`panels.restart_impact.targets` には各帯域の有効状態、メインSSIDの設定上の有効状態、有効なゲストSSID番号、その他のSSID件数を返します。SSID名やパスワードは表示しません。`unselected_interface_ids` は選択外の番号です。帯域自体が無効な場合もSSIDの保存設定を表示します。接続台数や復旧の可否は分かりません。WPS受付中、対象帯域がない場合、状態を確認できない場合は `unavailable` に `restart_impact` が入ります。
+
+この照会は再起動要求を送らず、承認用IDも発行しません。管理画面には選択された帯域ごとに要求を送る処理があります。`restartIfList` の一括送信形式は未確認です。
+
+MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wifi_interface","interface_id":1}`、全帯域なら `{"kind":"restart_wifi_all"}` を指定します。任意の複数帯域をまとめて再起動する操作は未対応です。ルーターモードに限り、WPS受付中や対象の有効状態が確認できない場合は中止します。
 
 既定はdry-runです。実験的変更のオプトインと30秒以内の個別承認が必要です。送信前に帯域構成・動作モード・WPS状態・無線設定・SSID一覧を再照合します。全帯域でも要求はPOST 1回です。応答が失われても状態を一度読み戻し、再送しません。
 

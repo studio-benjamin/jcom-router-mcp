@@ -24,7 +24,7 @@
     "ssid_accesscontrol_create": "SSID別の新規許可・拒否ルールに必要な端末識別項目が未確認",
     "ssid_create": "新規SSIDの認証方式別の必須項目と帯域ごとの登録上限が未確認",
     "deactivation_activate": "停止予定全体の有効切替に渡すデータが未確認。個別予定のactiveとは別操作",
-    "restartIfList": "再起動する帯域リストの送信形式が未確認。単一帯域と全帯域には別APIを使用",
+    "restartIfList": "画面の複数選択では帯域ごとの要求を使用。一括APIの帯域リスト送信形式は未確認。全帯域は別API",
     "scan_ssid": "SSID検索の開始条件と検索結果を対応付ける項目が未確認",
     "easymesh_update": "EasyMeshの役割別の送信項目と既存の接続への影響が未確認",
     "ssid_accesscontrol_update": "SSID別の制御一覧を一括更新する際の必須項目と既存行の扱いが未確認",

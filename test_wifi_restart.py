@@ -56,6 +56,56 @@ class Tests(MockRouterCase):
         self.assertEqual(len(result["after_proposed"]["restart_interfaces"]), 2)
         self.assertEqual(self.writes, [("POST", "/wifi/all/restart", {})])
 
+    def test_selected_bands_read_only_cli_mcp(self):
+        self.data["/wifi"] = {"interfaces": ["2.4g", "5g", "6g"]}
+        self.data["/wifi/2/radio"] = dict(RADIO, active=False)
+        self.data["/wifi/2/ssid"] = [*SSIDS, dict(type="guest", index=2, active=True, name="private-label"),
+                                     dict(type="guest", index=3, active=False)]
+        args = ["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "0", "2"]
+        code, report = self.launch(args)
+        self.assertEqual(code, 0)
+        msg = call("read_router_screen", dict(screen="ADVANCED_SETTING", restart_interfaces=[0, 2]))
+        reply, rejected = self.launch(MCP + [ENABLE], msg, approval())
+        self.assertEqual(json.loads(reply["content"][0]["text"]), report)
+        self.assertTrue(rejected["isError"])
+        impact = report["panels"]["restart_impact"]
+        self.assertFalse(impact["all_selected"] or impact["can_apply"] or impact["write_attempted"])
+        self.assertEqual(impact["unselected_interface_ids"], [1])
+        self.assertEqual([row["band"] for row in impact["targets"]], ["2.4g", "6g"])
+        self.assertEqual(impact["targets"][1]["active_guest_indices"], [2])
+        self.assertFalse(impact["targets"][1]["active"])
+        self.assertTrue(impact["targets"][1]["primary_active"])
+        self.assertNotIn("preview_id", str(report))
+        self.assertFalse(self.writes)
+
+    def test_impact_all_and_unavailable(self):
+        args = ["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces"]
+        result = self.launch(args + ["0", "1"])[1]
+        self.assertTrue(result["panels"]["restart_impact"]["all_selected"])
+        self.assertEqual(self.launch(args + ["2"])[1]["unavailable"], ["restart_impact"])
+        self.data["/wifi/0/ssid"] = [dict(SSIDS[0], active=1)]
+        self.assertEqual(self.launch(args + ["0"])[1]["unavailable"], ["restart_impact"])
+        self.data["/wifi/wps"] = {"status": "In Progress"}
+        self.assertEqual(self.launch(args + ["1"])[1]["unavailable"], ["restart_impact"])
+        self.assertFalse(self.writes)
+
+    def test_error_marker_blocks_impact_and_restart(self):
+        self.data["/wifi/1/radio"] = dict(RADIO, errorCode=1)
+        report = self.launch(["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "1"])[1]
+        self.assertEqual(report["unavailable"], ["restart_impact"])
+        self.assertTrue(self.run_action()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_impact_invalid_before_login(self):
+        for indices in ([], [True], [1, 1], [3], "0", [[0]], None):
+            args = dict(screen="ADVANCED_SETTING", restart_interfaces=indices)
+            self.assertTrue(self.launch(MCP, call("read_router_screen", args))[0]["isError"])
+        for extra in (dict(screen="REPORTS"), dict(screen="ADVANCED_SETTING", interface_id=0)):
+            args = dict(extra, restart_interfaces=[0])
+            self.assertTrue(self.launch(MCP, call("read_router_screen", args))[0]["isError"])
+        self.assertNotEqual(self.launch(["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "1", "1"])[0], 0)
+        self.assertFalse(self.calls or self.writes)
+
     def test_invalid_selection(self):
         for args in (dict(ALL, interface_id=1), dict(ONE, interface_id=True), dict(ONE, interface_id=2),
                      dict(ONE, active=True), dict(kind=ONE["kind"]), dict(ALL, path="/gateway/reboot")):

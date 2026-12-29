@@ -1,7 +1,7 @@
 """Standalone radio restart requests, never chained to a configuration change."""
 import operation_mode
 from state_snapshot import snapshot
-from wireless import interfaces, guests
+from wireless import interfaces, guests, valid_record
 import wps
 
 ONE = "restart_wifi_interface"
@@ -12,7 +12,7 @@ ACTIONS = (ONE, ALL)
 def radio_state(request, catalog, *, ssid_lists=None):
     def get(path):
         data = request(path, auth=True)
-        if not isinstance(data, dict) or "error" in data or data.get("errors") or data.get("success", True) is not True:
+        if not valid_record(data):
             raise ValueError("無線の状態が不明です。")
         return data
 
@@ -37,6 +37,29 @@ def radio_state(request, catalog, *, ssid_lists=None):
         overview.append({"interface_id": index, "band": band, "active": radio["active"]})
         records.append({"radio": snapshot(radio), "ssid": snapshot(rows)})
     return overview, {"context": snapshot([bands, mode, pairing]), "records": records}
+
+
+def selection_impact(request, catalog, indices):
+    """Read-only projection of individually selected radios, never a batch action."""
+    lists = []
+    overview, _ = radio_state(request, catalog, ssid_lists=lists)
+    if any(index >= len(overview) for index in indices):
+        raise ValueError("指定の帯域を確認できません。")
+    targets = []
+    for index in indices:
+        rows = lists[index]
+        primary = next(row for row in rows if row["index"] == 0)
+        if type(primary.get("active")) is not bool:
+            raise ValueError("メインSSIDの有効状態が不明です。")
+        selected = guests(rows)
+        targets.append(dict(overview[index], primary_active=primary["active"],
+                            active_guest_indices=[row["ssid_index"] for row in selected if row["active"]],
+                            other_ssid_count=len(rows) - len(selected) - 1))
+    return {"targets": targets, "unselected_interface_ids": [
+                row["interface_id"] for row in overview if row["interface_id"] not in indices],
+            "all_selected": len(targets) == len(overview),
+            "write_attempted": False, "can_apply": False,
+            "note": "選択帯域の設定上の有効状態です。接続台数や復旧は判定できません。再起動は行いません。"}
 
 
 def preview(request, catalog, change, capture):
@@ -66,8 +89,7 @@ def execute(request, catalog, plan, result):
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
         result["write_response_received"] = True
-        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
-                    and reply.get("success", True) is True)
+        accepted = valid_record(reply)
     except RuntimeError:
         pass
     try:

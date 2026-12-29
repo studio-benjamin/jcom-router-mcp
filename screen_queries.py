@@ -37,6 +37,13 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "ADVANCED_SETTING" and isinstance(options, dict) and set(options) == {"restart_interfaces"}:
+        indices = options["restart_interfaces"]
+        if (not isinstance(indices, list) or not 1 <= len(indices) <= 3
+                or any(type(i) is not int or i not in range(3) for i in indices)
+                or len(set(indices)) != len(indices)):
+            raise ValueError("照合する帯域番号を0〜2から重複なく指定してください。")
+        return
     if (screen in ("MANAGED_SITES", "MANAGED_SERVICES") and isinstance(options, dict)
             and options and "lan_ipv4" not in options):
         parental.validate_lookup(screen, options)

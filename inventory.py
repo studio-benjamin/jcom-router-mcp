@@ -15,6 +15,7 @@ import dmz
 import docsis
 import gateway_usage
 import wireless
+import wifi_restart
 import remote_rules
 import wps
 import channel_usage
@@ -438,6 +439,17 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         raise ValueError("読み取りに対応した画面を指定してください。")
     screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen == "ADVANCED_SETTING" and "restart_interfaces" in options:
+        panels, unavailable = {}, []
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            panels["restart_impact"] = wifi_restart.selection_impact(request, CATALOG, options["restart_interfaces"])
+        except (RuntimeError, ValueError):
+            unavailable.append("restart_impact")
+        return {"screen": screen, "title": page["title"], "panels": panels,
+                "unavailable": unavailable, "changes_applied": False,
+                "note": "帯域選択の照合専用です。WPS受付中やルーターモード以外では照合できません。"}
     if screen in ("MANAGED_SITES", "MANAGED_SERVICES") and options and "lan_ipv4" not in options:
         operation, = page["related_reads"]
         panels, unavailable = {}, []

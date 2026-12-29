@@ -574,6 +574,9 @@ SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を�
           "rule_name": {"type": "string", "description": "サイト・キーワードまたはサービスの登録名を手元で照合"},
           "site_type": {"enum": ["site", "keyword"]},
           "port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
+          "restart_interfaces": {"type": "array", "items": {"type": "integer", "enum": [0, 1, 2]},
+                                 "minItems": 1, "maxItems": 3, "uniqueItems": True,
+                                 "description": "ADVANCED_SETTINGの選択帯域とSSIDの影響確認専用。再起動なし"},
           "remote_source": {"type": "string", "description": "REMOTE_ACCESSの許可元と照合する単一IPv4またはIPv6。外部接続なし"},
           "current_destination": {"type": "boolean", "const": True, "description": "DMZの現在の有効な転送先と接続端末・予約を照合"},
           "wps_readiness": {"type": "boolean", "const": True, "description": "PRIMARYWIRELESSでWPSボタン開始条件を帯域別に照合"},
@@ -600,6 +603,7 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"const": "DMZ"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "IPV6"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "HOMEPAGE"}}, "required": ["lan_ipv4"], "maxProperties": 2},
+    {"properties": {"screen": {"const": "ADVANCED_SETTING"}}, "required": ["restart_interfaces"], "maxProperties": 2},
     {"properties": {"screen": {"const": "ADVANCED_SETTING"}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
 ]
@@ -1092,6 +1096,8 @@ def main():
     screen.add_argument("--current-destination", action="store_true", default=None,
                         help="DMZの現在の有効な転送先と接続端末・予約を照合（--targetと併用不可）")
     screen.add_argument("--wps-readiness", action="store_true", default=None, help="メインWi-FiのWPS開始条件を確認")
+    screen.add_argument("--restart-interfaces", type=int, nargs="+", choices=(0, 1, 2),
+                        help="無線詳細で指定帯域の再起動の影響だけを確認。再起動は行わない")
     screen.add_argument("--route-checks", type=int, choices=range(1, link_diagnostics.POLL_LIMIT + 1),
                         help="診断の共有経路結果を照会する最大回数（既定1）")
     screen.add_argument("--report-type", choices=screen_queries.TYPES)
@@ -1298,7 +1304,7 @@ def main():
             validate_audit_options(**inventory_options)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination", "remote_source", "rule_name", "site_type", "port", "protocol") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination", "remote_source", "rule_name", "site_type", "port", "protocol", "restart_interfaces") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
             if screen_options.get("named_log"):
                 scoped_reads.path_for("log_get_type", https=not args.http)

@@ -2,6 +2,7 @@
 from copy import deepcopy
 import re
 
+from state_snapshot import snapshot
 from audit import ip_address
 from connected_devices import resolve
 from change_contract import _mac, _same
@@ -284,6 +285,55 @@ def verify_add(original, actual, key, body):
         else:
             added.append({k: v for k, v in row.items() if k != "id"})
     return len(added) == 1 and _same(added[0], body)
+
+
+ACTIVE_MODES = {"allow_all_managed_devices": "allow", "block_all_managed_devices": "block"}
+DEVICE_READ = "managed_devices_get"
+
+
+def preview_active_mode(request, path, kind, capture):
+    current = request(path, auth=True)
+    before = summarize_table(DEVICE_READ, current)
+    if (not current["active"] or current["devices"]
+            or set(current) - {"active", "type", "devices", "maxRules"}
+            or ("maxRules" in current and (type(current["maxRules"]) is not int or current["maxRules"] < 0))):
+        raise ValueError("端末制限が有効で例外が0件の場合だけ変更できます。")
+    target = ACTIVE_MODES[kind]
+    expected = dict(current, type=target)
+    # The UI follows its PUT with one DELETE per remaining exception. Never
+    # perform that cleanup, including when a new exception appears after PUT.
+    if capture is not None:
+        capture.update(endpoint=path, method="PUT", read_path=path,
+                       body=dict(active=True, devices=[], type=target),
+                       original=snapshot(current), expected=snapshot(expected))
+    warning = ("操作端末を含む全端末の通信が遮断される可能性があります。現地で復旧できる場合に限ります。"
+               if target == "block" else "端末制限による全端末の既定の拒否を解除します。")
+    return dict(kind=kind, before=before, after_proposed=summarize_table(DEVICE_READ, expected),
+                status="already_configured" if current == expected else "preview_only",
+                write_attempted=False, changes_applied=False, can_apply=False, write_verified_on_device=False,
+                warnings=[warning, "端末制限は有効のままです。例外の削除要求は送りません。"])
+
+
+def execute_active_mode(request, plan, result):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None)
+    accepted = False
+    try:
+        reply = request(plan.path, plan.body, auth=True, method="PUT")
+        result["write_response_received"] = True
+        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+                    and reply.get("success", True) is True)
+    except RuntimeError:
+        pass
+    try:
+        result["settings_match"] = snapshot(request(plan.read_path, auth=True)) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("結果不明です。再送せず管理画面で端末制限を確認してください。")
+    return result
 
 
 TABLE_READS = {"set_managed_sites_active": "managed_sites_get",

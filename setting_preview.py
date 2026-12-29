@@ -22,6 +22,7 @@ import dlna
 import anonymous_sharing
 import operation_mode
 import device_actions
+import parental
 import wan_connection
 import connected_devices
 import dmz
@@ -56,6 +57,7 @@ READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
 READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
+READS.update(dict.fromkeys(parental.ACTIVE_MODES, parental.DEVICE_READ))
 READS.update(dict.fromkeys(operation_mode.TARGETS, operation_mode.READ))
 READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(dlna.ACTIONS, dlna.READ))

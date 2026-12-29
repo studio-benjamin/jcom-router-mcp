@@ -66,6 +66,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。
 - ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。
 - 分類全体の有効切替は `set_managed_sites_active`、`set_managed_services_active`、`set_managed_devices_active`。端末制限の `effect` は現在の既定動作を指定する。許可や拒否の範囲と除外件数を確認し、制限解除・通信遮断のリスクを伝える。
+- 端末制限が有効で例外0件の場合、既定許可は `allow_all_managed_devices`、既定拒否は `block_all_managed_devices`。全端末の拒否解除または操作端末を含む通信断の可能性を説明し、現地復旧手段を確認する。HTTPS、実験機能、操作名の個別許可、30秒以内の個別承認が必要。例外削除や再送は禁止。
 - `change_managed_device_mode` の `effect` は切替先。端末制限が無効で例外0件の場合に限る。モード変更のために例外削除や制限解除を自動実行しない。実機書き込みは未検証。
 - 保護者制限の追加は `preview_router_setting` の `add_managed_site`、`add_managed_service`、`add_managed_device` を使う。指定曜日・時間帯と常時適用を区別し、適用対象や許可・拒否を推測しない。対象名は結果に出ないため入力時の対象と照合する。操作端末の遮断リスクを伝え、全体モードを変えない。承認後の送信には `apply_existing_change` を使用する。
 - 保護者向け制限は `read_router_screen` で `MANAGED_SITES`、`MANAGED_SERVICES`、`MANAGED_DEVICES` を確認する。対象名は伏せられるため、所有者が対象とルールIDを照合できない場合は変更しない。`preview_router_setting` の `schedule_managed_*` は時間帯変更、`delete_managed_*` は1件削除。許可と拒否で結果が逆になるので種別と全体のモードを確認する。

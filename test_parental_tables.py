@@ -81,3 +81,70 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(kind="set_managed_services_active", active=False))
         self.assertIn("write_outcome_uncertain", str(last))
         self.assertEqual(len(self.writes), 1)
+
+
+ALLOW = "allow_all_managed_devices"
+BLOCK = "block_all_managed_devices"
+FLAG = "--enable-device-action"
+
+
+class ActiveModeTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data[DEVICE] = dict(active=True, type="allow", maxRules=20, devices=[])
+        self.after[DEVICE] = dict(self.data[DEVICE], type="block")
+        self.exception = dict(ROW, type="block", services=[], macAddress=MAC)
+
+    def perform(self, **extra):
+        preview = call("preview_router_setting", dict(kind=BLOCK, **extra))
+        first, last, replay = self.launch(MCP + [ENABLE, FLAG, BLOCK], preview, approval(), approval())
+        self.assertTrue(replay["isError"])
+        return first, last
+
+    def test_mcp_block_single_put(self):
+        first, last = self.perform()
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["expires_in_seconds"], 30)
+        self.assertIn("全端末", str(plan["warnings"]))
+        self.assertEqual(plan["after_proposed"]["default_type"], "block")
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", DEVICE, dict(active=True, devices=[], type="block"))])
+        self.assertEqual(self.calls.count(("GET", DEVICE)), 3)
+
+    def test_cli_allow_requires_matching_permission(self):
+        self.data[DEVICE], self.after[DEVICE] = self.after[DEVICE], self.data[DEVICE]
+        args = ["apply-setting", ALLOW, *ROUTER]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([], [FLAG, BLOCK], [FLAG, ALLOW, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", *flags])[0], 0)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, ALLOW, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", DEVICE, dict(active=True, devices=[], type="allow"))])
+
+    def test_ineligible_state(self):
+        self.assertTrue(self.perform(active=True)[0]["isError"])
+        base = self.data[DEVICE]
+        for override in (dict(active=False), dict(devices=[self.exception]), dict(type="unknown"),
+                         dict(maxRules=True), dict(error=True), dict(devices=None)):
+            self.data[DEVICE] = dict(base, **override)
+            self.assertTrue(self.perform()[0]["isError"])
+        self.data[DEVICE] = self.after[DEVICE]
+        self.assertIn("already_configured", str(self.perform()[0]))
+        self.assertFalse(self.writes)
+
+    def test_exception_appeared_before_approval(self):
+        self.stale[DEVICE] = dict(self.data[DEVICE], devices=[self.exception])
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_exception_appeared_after_put_no_cleanup(self):
+        self.after[DEVICE]["devices"] = [self.exception]
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(self.writes, [("PUT", DEVICE, dict(active=True, devices=[], type="block"))])
+
+    def test_timeout_matching_readback(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(self.calls.count(("GET", DEVICE)), 3)
+        self.assertEqual(len(self.writes), 1)

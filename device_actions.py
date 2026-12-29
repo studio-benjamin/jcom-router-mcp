@@ -16,11 +16,12 @@ import anonymous_sharing
 import operation_mode
 import network_options
 import ipv6_settings
+import parental
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *network_options.TIMER_ACTIONS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
+NO_ARGUMENTS = (*FIXED, *parental.ACTIVE_MODES, *network_options.TIMER_ACTIONS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
 ACTIONS = (*NO_ARGUMENTS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -56,6 +57,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind in parental.ACTIVE_MODES:
+        return parental.preview_active_mode(request, catalog[parental.DEVICE_READ]["path"], kind, capture)
     if kind == ipv6_settings.ACTIVE:
         return ipv6_settings.preview_active(request, catalog, change, capture)
     if kind in network_options.TIMER_ACTIONS:
@@ -101,6 +104,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
+    if result["kind"] in parental.ACTIVE_MODES:
+        return parental.execute_active_mode(request, plan, result)
     if result["kind"] == ipv6_settings.ACTIVE:
         return ipv6_settings.execute(request, catalog, plan, result)
     if result["kind"] in (*network_options.TIMER_ACTIONS, network_options.DISABLE, *network_options.PORT_ACTIONS):

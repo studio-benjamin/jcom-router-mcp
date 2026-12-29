@@ -1,10 +1,11 @@
-"""HGJ310V4 combined IPv6 form. Only LAN controls are editable here."""
+"""HGJ310V4 combined IPv6 form. Separate the active-only request from full LAN edits."""
 from copy import deepcopy
 from ipaddress import IPv6Address
 import re
 
 from state_snapshot import snapshot
 
+ACTIVE = "set_ipv6_active"
 MODES = ("dhcpv6", "slaac", "stateless", "off")
 FIELDS = {"set_ipv6_lan_mode": ("lan_mode",), "set_dhcpv6_pool": ("start_byte", "end_byte")}
 WAN_FIELDS = {"active", "mode", "address", "gateway", "prefixLength", "requestPD", "dnsAuto",
@@ -126,3 +127,49 @@ def preview(request, catalog, change, capture):
             "status": "already_configured" if before == after else "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False, "write_verified_on_device": False,
             "warnings": ["WAN・LAN両方のIPv6設定を送信します。再起動や接続断が発生する可能性があります。"]}
+
+
+def preview_active(request, catalog, change, capture):
+    active = change["active"]
+    if type(active) is not bool:
+        raise ValueError("IPv6の有効状態は真偽値で指定してください。")
+    original = read(request, catalog)
+    before = describe(original)
+    lan, wan = _parts(original)
+    if (len(original["wan"]["interfaces"]) != 1 or before["wan_mode"] not in ("dhcpv6", "static")
+            or before["lan_mode"] == "pass-through" or set(lan) - LAN_FIELDS or set(wan) - WAN_FIELDS
+            or any("error" in side or side.get("errors") or side.get("success", True) is not True
+                   for side in original.values())):
+        raise ValueError("単一WAN 0の対応IPv6設定を確認できません。")
+    expected = deepcopy(original)
+    _parts(expected)[1]["active"] = active
+    if capture is not None:
+        capture.update(endpoint="/network/ipv6", method="PUT", body={"active": active},
+                       original=snapshot(original), expected=snapshot(expected))
+    return dict(kind=ACTIVE, before=before, after_proposed=describe(expected),
+                status="already_configured" if active == before["wan_active"] else "preview_only",
+                write_attempted=False, changes_applied=False, can_apply=False,
+                write_verified_on_device=False,
+                warnings=["IPv6の有効状態だけを送信します。再起動や通信断の可能性があります。"])
+
+
+def execute_active(request, catalog, plan, result):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None)
+    accepted = False
+    try:
+        reply = request(plan.path, plan.body, auth=True, method=plan.method)
+        result["write_response_received"] = True
+        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+                    and reply.get("success", True) is True)
+    except RuntimeError:
+        pass
+    try:
+        result["settings_match"] = snapshot(read(request, catalog)) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("結果不明です。再送せずLAN側の管理画面で確認してください。")
+    return result

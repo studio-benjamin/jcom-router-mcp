@@ -121,3 +121,71 @@ class Tests(MockRouterCase):
         _, last = self.perform(MODE)
         self.assertEqual(json.loads(last["content"][0]["text"])["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+
+class ActiveTests(MockRouterCase):
+    flag = ["--enable-device-action", ipv6_settings.ACTIVE]
+
+    @staticmethod
+    def wan(active):
+        return dict(interfaces=[dict(id=0, ipv6=dict(UPSTREAM, active=active))])
+
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data[LAN] = dict(ipv6=deepcopy(LOCAL))
+        self.data[WAN] = self.wan(True)
+        self.after[WAN] = self.wan(False)
+
+    def perform(self, active=False, **extra):
+        change = dict(kind=ipv6_settings.ACTIVE, active=active, **extra)
+        first, second, replay = self.launch(MCP + [ENABLE, *self.flag],
+                                            call("preview_router_setting", change), approval(), approval())
+        self.assertTrue(replay["isError"])
+        self.assertNotIn("2001:", str((first, second)))
+        return first, second
+
+    def test_cli_requires_individual_permission(self):
+        args = ["apply-setting", ipv6_settings.ACTIVE, *ROUTER, "--active", "off"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for extra in ([], [*self.flag, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", *extra])[0], 0)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm", *self.flag])[0], 0)
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", {"active": False})])
+
+    def test_enable_only(self):
+        self.data[WAN], self.after[WAN] = self.wan(False), self.wan(True)
+        first, second = self.perform(True)
+        self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(second))
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", {"active": True})])
+        for path in (LAN, WAN):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_reject_ambiguous_or_invalid(self):
+        self.assertIn("already_configured", str(self.perform(True)[0]))
+        self.assertTrue(self.perform(0)[0]["isError"])
+        self.assertTrue(self.perform(lan_mode="off")[0]["isError"])
+        self.data[WAN]["interfaces"].append(dict(id=1))
+        self.assertTrue(self.perform()[0]["isError"])
+        self.data[WAN] = self.wan(True)
+        self.data[LAN]["ipv6"]["mode"] = "pass-through"
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_lan(self):
+        self.stale[LAN] = dict(self.data[LAN], other=True)
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_unrelated_change(self):
+        self.after[LAN] = dict(self.data[LAN], other=True)
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout_even_if_state_matches(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", WAN)), 3)

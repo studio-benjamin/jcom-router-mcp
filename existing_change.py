@@ -19,6 +19,7 @@ import ssid_access
 import wps
 import channel_usage
 import wifi_restart
+import device_actions
 import connected_devices
 import dmz
 import network_options
@@ -85,6 +86,8 @@ def _rule_plan(snapshot, change, row):
 
 def _setting_plan(change, data):
     kind = change["kind"]
+    if kind in device_actions.ACTIONS:
+        return Plan(data["endpoint"], "POST", {}, CATALOG["about"]["path"], data["original"], {}, [data["identity"]])
     if kind in wps.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])
     if kind == channel_usage.ACTION or kind in wifi_restart.ACTIONS:
@@ -183,7 +186,8 @@ def _verify(expected, actual):
 
 class ChangeSession:
     """One outstanding preview per router process, retained for at most five minutes."""
-    def __init__(self):
+    def __init__(self, *, device_action=None):
+        self.device_action = device_action
         self.pending = None
 
     def consume(self, preview_id=None, confirm=False, **extra):
@@ -193,11 +197,11 @@ class ChangeSession:
             raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
         return pending[2], pending[3], pending[1]
 
-    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None):
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None, about=None):
         self.pending = None
         captured = {}
         if snapshot is None:
-            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target, username=username)
+            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target, username=username, about=about)
         else:
             result = preview_rule(snapshot, change, firmware, capture=captured)
         result["write_verified_on_device"] = False
@@ -205,12 +209,14 @@ class ChangeSession:
             if approved is not None:
                 raise ValueError("変更前の状態が変わったため送信を中止しました。")
             return result
+        if change["kind"] in device_actions.ACTIONS and change["kind"] != self.device_action:
+            raise ValueError("この本体操作には起動時の個別許可が必要です。")
         plan = (_setting_plan(change, captured) if snapshot is None
                 else _rule_plan(snapshot, change, captured))
         if approved is None:
             ticket = secrets.token_hex(16)
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
-            if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS):
+            if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS, *device_actions.ACTIONS):
                 ttl = 30
             self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(plan))
             return dict(result, preview_id=ticket, expires_in_seconds=ttl)
@@ -223,6 +229,8 @@ class ChangeSession:
             return wps.execute(request, plan, result)
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
+        if change["kind"] in device_actions.ACTIONS:
+            return device_actions.execute(request, plan, result)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:

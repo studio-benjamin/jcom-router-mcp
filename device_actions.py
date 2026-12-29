@@ -1,0 +1,54 @@
+"""Owner-selected gateway actions. A response does not prove completion."""
+from state_snapshot import snapshot
+
+REBOOT = "reboot_router"
+RESET = "factory_reset_router"
+ACTIONS = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset"}
+
+
+def identity(about):
+    serial = about.get("serialNo") if isinstance(about, dict) else None
+    if (not isinstance(serial, str) or not serial.strip() or about.get("modelName") != "HGJ310V4"
+            or not isinstance(about.get("software"), dict) or about["software"].get("version") != "2.1.5"):
+        raise ValueError("対象機器の識別情報を確認できません。")
+    return snapshot(serial)
+
+
+def preview(change, about, username, capture):
+    if set(change) != {"kind"} or not isinstance(username, str) or not username.strip():
+        raise ValueError("本体操作には管理者と操作種別だけを指定してください。")
+    device = identity(about)
+    kind = change["kind"]
+    if capture is not None:
+        capture.update(endpoint=ACTIONS[kind], original=device, identity=snapshot(username))
+    reset = kind == RESET
+    warning = ("工場出荷時に初期化します。Wi-Fi・管理者の認証設定や転送・予約などが失われる可能性があります。"
+               "現地での再設定手段を確保してください。" if reset else "ルーター本体を再起動します。")
+    return dict(kind=kind, status="preview_only", before={"device_identified": True},
+                after_proposed={"factory_reset": reset, "service_interruption_expected": True},
+                warnings=[warning + "通信と管理接続が切断される可能性があります。"],
+                write_attempted=False, changes_applied=False, can_apply=False,
+                write_verified_on_device=False, action_verified=False)
+
+
+def execute(request, plan, result):
+    result.update(status="device_action_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, same_device_reachable=None)
+    accepted = False
+    try:
+        reply = request(plan.path, {}, auth=True, method="POST")
+        result["write_response_received"] = True
+        accepted = ("error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+                    and isinstance(reply.get("location"), str) and bool(reply["location"].strip())
+                    and all(type(reply.get(k)) is int and reply[k] > 0 for k in ("retryAfter", "maxRetry")))
+    except RuntimeError:
+        pass
+    # Never follow a response location or reauthenticate after a possible reset.
+    try:
+        result["same_device_reachable"] = identity(request(plan.read_path, auth=True)) == plan.original
+    except (RuntimeError, ValueError):
+        pass
+    if accepted and result["same_device_reachable"]:
+        result["status"] = "device_action_response_received"
+    result["warnings"].append("操作の完了・復旧は未確認です。再送せず現地で状態を確認してください。")
+    return result

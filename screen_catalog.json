@@ -27,7 +27,7 @@
   "INITIAL_SCAN": {"title": "初期スキャン", "menus": ["A"], "related_reads": ["frequency_get"], "experimental_change": ["initial_frequency"], "remaining": "初期周波数の実機書込検証"},
   "DIAGNOSTICS": {"title": "診断", "menus": ["A", "B"], "related_reads": ["lan_get"], "experimental_reads": ["wan_get_one", "diagnostics_routehops"], "experimental_action": ["diagnostics_ping", "diagnostics_traceroute", "diagnostics_stop_ping"], "remaining": "Ping停止の成否判定・実機照合"},
   "LOG_ANALYSIS": {"title": "ログ", "menus": ["A", "B"], "related_reads": ["log_get"], "experimental_change": ["set_log_filter"], "remaining": "ログの保存・消去・実機書込検証"},
-  "FACTORY_RESET": {"title": "再起動・初期化", "menus": ["A", "B"], "related_reads": ["reboot_schedule_get"], "remaining": "即時再起動・初期化、実機書込検証", "experimental_change": ["reboot_schedule"]},
+  "FACTORY_RESET": {"title": "再起動・初期化", "menus": ["A", "B"], "related_reads": ["reboot_schedule_get"], "remaining": "実機書込・復旧検証", "experimental_action": ["reboot_router", "factory_reset_router"], "experimental_change": ["reboot_schedule"]},
   "CAPTCHA": {"title": "画像認証", "menus": ["B"], "related_reads": [], "experimental_reads": ["get_login_captcha"], "experimental_change": ["set_login_captcha"], "remaining": "実機照合"},
   "CHANGE_PASSWORD": {"title": "管理パスワード", "menus": ["A", "B"], "related_reads": [], "experimental_reads": ["user_check_default", "security_level_passoword_get"], "remaining": "管理パスワード変更・実機照合"},
   "FIRMWARE_UPDATE": {"title": "ファームウェア", "menus": ["A"], "related_reads": ["firmware_get"], "experimental_reads": ["upgrade_status"], "experimental_action": "check_firmware_available", "experimental_change": ["set_firmware_auto_update"], "remaining": "更新の開始、ファイル指定、実機照合"},

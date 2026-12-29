@@ -13,7 +13,11 @@ FIELDS = dict.fromkeys(FLAGS, ("interface_id", "ssid_index", "active"))
 RENAME = "rename_guest_wifi"
 FIELDS[RENAME] = ("interface_id", "ssid_index")
 RESTRICT = {"isolate_active_guest": "APIsolate", "restrict_active_guest_to_internet": "internetOnly"}
-FIELDS.update(dict.fromkeys(RESTRICT, FIELDS[RENAME]))
+LIVE_RENAME = "rename_active_guest_wifi"
+LIVE_HIDDEN = "set_active_guest_hidden"
+FIELDS.update(dict.fromkeys((*RESTRICT, LIVE_RENAME), FIELDS[RENAME]))
+FIELDS[LIVE_HIDDEN] = FIELDS["set_guest_hidden"]
+ALL_BANDS = (RENAME, LIVE_RENAME, LIVE_HIDDEN)
 REQUIRED = {"type", "index", "active", "name", "security", *FLAGS.values()}
 OPTIONAL = {"macAddress", "webUIAccess", "accessControl", "enterprise", "web"}
 
@@ -41,8 +45,9 @@ def _new_name(lists):
 
 def preview(request, path, change, capture):
     kind = change["kind"]
-    live = kind in RESTRICT
-    bands, lists, summary, endpoint, row, acl, access = checked_guest(request, path, change, expected_active=live)
+    live = kind in (*RESTRICT, LIVE_RENAME, LIVE_HIDDEN)
+    bands, lists, summary, endpoint, row, acl, access = checked_guest(
+        request, path, change, expected_active=live, all_bands=kind in ALL_BANDS)
     interface, index = change["interface_id"], change["ssid_index"]
     if (not _matches(summary, row) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
             or row["security"] != {"type": "NONE", "personal": None, "enterprise": None}
@@ -54,21 +59,29 @@ def preview(request, path, change, capture):
         raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
     before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=live)
     after = {"active": live}
-    if kind == RENAME:
+    if kind in (RENAME, LIVE_RENAME):
         edits = {"name": _new_name(lists)}
         after["name_changed"] = True
-        warning = "ゲストは無効のままです。新しい名前は送信前にローカル環境で確認してください。"
-    else:
+        warning = "新しい名前は送信前にローカル環境で確認してください。"
         if live:
+            warning += "接続中の端末は新しい名前での再接続が必要になる場合があります。"
+    else:
+        if kind in RESTRICT:
             if row["internetOnly"]:
                 raise ValueError("インターネット専用設定が有効なゲストは対象外です。")
             edits, warning = profile_switch(row, RESTRICT[kind], True)
-            warning += "接続中の端末や管理画面との通信が途切れる可能性があります。別の管理経路を確保してください。認証なしの状態は変わりません。"
+        elif kind == LIVE_HIDDEN:
+            edits, warning = profile_switch(row, "hiddenSSID", change["active"])
+            if not change["active"]:
+                warning += "認証なしのゲスト名が周囲の端末に表示されます。"
         else:
             edits, warning = profile_switch(row, FLAGS[kind], change["active"])
-            warning += "ゲストは無効のままです。実機での効果は未検証です。"
         before.update({field: row[field] for field in edits})
         after.update(edits)
+    if live:
+        warning += "接続中の端末や管理画面との通信が途切れる可能性があります。別の管理経路を確保してください。認証なしの状態は変わりません。"
+    else:
+        warning += "ゲストは無効のままです。実機での効果は未検証です。"
     if capture is not None:
         expected = deepcopy(lists)
         body = dict(row, **edits)
@@ -94,7 +107,7 @@ def execute(request, plan, result, body):
     except (RuntimeError, ValueError):
         pass
     try:
-        bands, lists = _lists(request, plan.read_path)
+        bands, lists = _lists(request, plan.read_path, all_bands=result["kind"] in ALL_BANDS)
         detail = request(plan.path, auth=True)
         acl = request(plan.path + "/accessControl", auth=True)
         result["settings_match"] = snapshot([bands, lists, detail, acl]) == plan.expected

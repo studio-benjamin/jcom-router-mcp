@@ -6,6 +6,7 @@ from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, 
 from test_guest_delete import FLAG, TARGET, OTHER, ACL, EMPTY
 from test_wireless import BANDS, MAIN, PATH
 
+THIRD = "/wifi/2/ssid"
 ROW = dict(type="guest", index=1, active=False, name="private-label", hiddenSSID=False,
            APIsolate=False, internetOnly=False, security=dict(type="NONE", personal=None, enterprise=None))
 CHANGE = dict(kind="set_guest_hidden", interface_id=0, ssid_index=1, active=True)
@@ -19,7 +20,7 @@ class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data["/gateway/about"]["serialNo"] = "private-label"
-        self.data.update({"/wifi": BANDS, PATH: [MAIN, ROW], OTHER: [MAIN], TARGET: ROW, ACL: EMPTY})
+        self.data.update({"/wifi": BANDS, PATH: [MAIN, ROW], OTHER: [MAIN], THIRD: [MAIN], TARGET: ROW, ACL: EMPTY})
         self.expected = dict(ROW, hiddenSSID=True)
         self.after.update({PATH: [MAIN, self.expected], TARGET: self.expected})
 
@@ -170,7 +171,7 @@ class ActiveGuestTests(MockRouterCase):
         super().setUp()
         self.data["/gateway/about"]["serialNo"] = "private-label"
         self.row = dict(ROW, active=True)
-        self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN], TARGET: self.row, ACL: EMPTY})
+        self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN], THIRD: [MAIN], TARGET: self.row, ACL: EMPTY})
         self.change = dict(RENAME, kind="restrict_active_guest_to_internet")
 
     def perform(self, **extra):
@@ -223,3 +224,52 @@ class ActiveGuestTests(MockRouterCase):
         self.after.update({PATH: [MAIN, partial], TARGET: partial})
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
+
+    @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
+    def test_active_rename_retains_profile_and_checks_all_bands(self):
+        self.change["kind"] = "rename_active_guest_wifi"
+        expected = dict(self.row, name="local-only")
+        self.after.update({PATH: [MAIN, expected], TARGET: expected})
+        first, last = self.perform()
+        self.assertNotIn("local-only", str((first, last)))
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"],
+                         dict(active=True, name_changed=True))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+        self.assertEqual(self.calls.count(("GET", THIRD)), 3)
+
+    @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
+    def test_third_band_collision_after_approval(self):
+        self.change["kind"] = "rename_active_guest_wifi"
+        self.stale[THIRD] = [dict(MAIN, name="LOCAL-ONLY")]
+        first, last = self.perform()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_active_name_bound_to_preview(self):
+        self.change["kind"] = "rename_active_guest_wifi"
+        with patch("guest_edit._new_name", side_effect=["first-name", "second-name"]):
+            self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_active_hidden_cli_approval(self):
+        kind = "set_active_guest_hidden"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", "--ssid-index", "1", "--active", "on"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertNotEqual(self.launch(args + [ENABLE, FLAG, "set_guest_hidden", "--confirm"])[0], 0)
+        self.assertFalse(self.writes)
+        expected = dict(self.row, hiddenSSID=True)
+        self.after.update({PATH: [MAIN, expected], TARGET: expected})
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+
+    def test_show_active_guest_warns_and_checks_third_band(self):
+        self.change.update(kind="set_active_guest_hidden", active=False)
+        self.row["hiddenSSID"] = True
+        expected = dict(self.row, hiddenSSID=False)
+        self.after.update({PATH: [MAIN, expected], TARGET: expected, THIRD: [dict(MAIN, active=False)]})
+        first, last = self.perform()
+        self.assertIn("周囲", json.loads(first["content"][0]["text"])["warnings"][0])
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, expected)])

@@ -11,12 +11,12 @@ def _check(row):
         raise ValueError("無線設定の応答を確認できません。")
 
 
-def _lists(request, path):
+def _lists(request, path, *, all_bands=False):
     data = request(path, auth=True)
     _check(data)
     bands = interfaces(data)
     lists = []
-    for i in range(min(2, len(bands))):
+    for i in range(len(bands) if all_bands else min(2, len(bands))):
         rows = request(f"/wifi/{i}/ssid", auth=True, allow_list=True)
         guests(rows)
         for row in rows:
@@ -27,11 +27,11 @@ def _lists(request, path):
     return bands, lists
 
 
-def checked_guest(request, path, change, *, expected_active):
+def checked_guest(request, path, change, *, expected_active, all_bands=False):
     interface, index = change["interface_id"], change["ssid_index"]
     if type(interface) is not int or interface not in (0, 1) or type(index) is not int or index <= 0:
         raise ValueError("ゲストの帯域番号と正のSSID番号を指定してください。")
-    bands, lists = _lists(request, path)
+    bands, lists = _lists(request, path, all_bands=all_bands)
     if interface >= len(lists):
         raise ValueError("対象の無線帯域がありません。")
     rows = lists[interface]

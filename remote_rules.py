@@ -1,5 +1,6 @@
 """HGJ310V4 remote management allowlist. Never enable WAN administration."""
 from ipaddress import ip_address
+from audit import response_ok
 from state_snapshot import snapshot
 from change_contract import _same
 from parental import verify_add
@@ -34,6 +35,20 @@ def _interval(row):
     return first, last
 
 
+def _overlap_ids(intervals):
+    """Track the farthest inclusive end in each address family without expanding ranges."""
+    overlapping = set()
+    family = farthest = owner = None
+    for version, start, end, key in sorted(intervals):
+        if family != version or start > farthest:
+            family, farthest, owner = version, end, key
+            continue
+        overlapping.update((owner, key))
+        if end > farthest:
+            family, farthest, owner = version, end, key
+    return sorted(overlapping)
+
+
 def describe(table, *, remote_source=None):
     if (not isinstance(table, dict) or set(table) != {"active", "maxRules", "rules"}
             or type(table["active"]) is not bool or type(table["maxRules"]) is not int
@@ -41,17 +56,19 @@ def describe(table, *, remote_source=None):
         raise ValueError("リモート管理の許可一覧を確認できません。")
     source = source_address(remote_source) if remote_source is not None else None
     matches = []
-    rules, ids = [], set()
+    rules, ids, intervals = [], set(), []
     for row in table["rules"]:
         if (not isinstance(row, dict) or set(row) != {"id", "ipType", "option", "startIP", "endIP"}
                 or type(row["id"]) is not int or row["id"] < 0 or row["id"] in ids):
             raise ValueError("リモート管理の許可ルールを一意に確認できません。")
         ids.add(row["id"])
         first, last = _interval(row)
+        intervals.append((first.version, int(first), int(last), row["id"]))
         if source is not None and source.version == first.version and first <= source <= last:
             matches.append(row["id"])
         rules.append({"rule_id": row["id"], "ip_version": first.version, "range": bool(row["option"])})
     result = {"allow_any": table["active"], "max_rules": table["maxRules"], "rules": rules}
+    result.update(remaining_rules=table["maxRules"] - len(rules), overlapping_rule_ids=_overlap_ids(intervals))
     if source is not None:
         result["source_check"] = {"ip_version": source.version, "matching_rule_ids": matches,
                                   "allowed_by_list": table["active"] or bool(matches),
@@ -61,13 +78,13 @@ def describe(table, *, remote_source=None):
 
 def read(request, catalog):
     options = request(catalog["networkOption_get"]["path"], auth=True)
-    if not isinstance(options, dict) or options.get("error") or options.get("success", True) is not True:
+    if not response_ok(options):
         raise ValueError("リモート管理の状態が不明です。")
     for key in ("remoteAccess", "secureAccess"):
         if key == "secureAccess" and key not in options:
             continue
         setting = options.get(key)
-        if not isinstance(setting, dict) or setting.get("active") is not False:
+        if not response_ok(setting) or setting.get("active") is not False:
             raise ValueError("リモート管理が無効な場合に限り許可一覧を変更できます。")
     table = request(catalog[READ]["path"], auth=True)
     describe(table)
@@ -126,6 +143,8 @@ def preview(request, catalog, change, capture):
                        expected=expected or {}, identity=[identity])
     after = describe(expected) if expected else dict(before, rules=before["rules"] + [
         {"rule_id": None, "ip_version": 6 if body["ipType"] else 4, "range": bool(body["option"])}])
+    if kind == ADD:
+        after["remaining_rules"] -= 1
     if kind in (ADD, EDIT):
         first, last = _interval(body)
         after["proposed_address_count"] = int(last) - int(first) + 1

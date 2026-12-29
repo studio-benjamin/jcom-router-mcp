@@ -135,7 +135,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `set_wan_ping_blocking`、`set_icmpv6_blocking` は `active=true` で遮断、`set_multicast` は同じ指定で配信を有効にする。監視・IPv6通信・配信への影響とネットワーク詳細全体の送信を説明し、個別承認を得る。
 - `set_remote_management_port` と `set_secure_management_port`（HTTPS）は、既に有効で許可元が制限された管理接続のポートだけを変更する。`management_port` は1025〜49151。管理接続の切断と再起動確認の可能性を説明し、LAN側での復旧手段を確認する。HTTPS、通常の変更許可、起動時の `--enable-device-action` に対象操作名を指定し、プレビュー後に個別承認を得る。実機書込未検証。自動有効化・再起動・再送は行わない。
 - `disable_remote_management` は実機書込未検証。WAN側の管理接続を停止し、HTTPS管理項目がある専用形式では両方を停止する。管理画面の再起動確認と通信断の可能性を説明し、LAN側から復旧できることを確認する。HTTPS、通常の変更許可、起動時の `--enable-device-action disable_remote_management` とプレビュー後の個別承認が必要。許可元とポートを保持し、再起動や失敗時の再送は行わない。NATタイマーは読み取りのみ。
-- `read_router_screen` で `REMOTE_ACCESS` に `remote_source` を指定すると接続元のIPv4・IPv6を許可一覧と照合できる。`source_check.allowed_by_list` は一覧上の判定。管理機能の有効状態や外部からの到達性は別に扱う。照合不能の場合は許可・拒否を断定しない。
+- `read_router_screen` で `REMOTE_ACCESS` に `remote_source` を指定すると接続元のIPv4・IPv6を許可一覧と照合できる。`source_check.allowed_by_list` は一覧上の判定。管理機能の有効状態や外部からの到達性は別に扱う。`remaining_rules` は残り登録枠。`overlapping_rule_ids` には範囲が一部だけ重なる行も含まれるため、重複を理由に削除しない。照合不能の場合は許可・拒否を断定しない。
 - `REMOTE_ACCESS` の `allow_any` は「すべての接続を許可」。管理自体の有効状態と区別する。管理が無効な場合に限り、`restrict_remote_access` で全端末許可を解除できる。制限中は `add_remote_allow_rule`、`edit_remote_allow_rule`、`delete_remote_allow_rule` を使える。追加・編集には `remote_start` と任意の `remote_end`、編集・削除には `rule_id` が必要。許可元IPを出力せず、将来の接続範囲への影響を説明して個別承認を得る。実機書込未検証。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。

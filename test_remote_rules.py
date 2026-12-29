@@ -38,7 +38,8 @@ class Tests(MockRouterCase):
         _, result = self.launch(["screen", "REMOTE_ACCESS", *ROUTER])
         self.assertNotIn(RULE["startIP"], json.dumps(result))
         self.assertEqual(result["panels"]["remote_access_allow_list_get"],
-                         dict(allow_any=False, max_rules=4, rules=[dict(rule_id=4, ip_version=4, range=False)]))
+                         dict(allow_any=False, max_rules=4, remaining_rules=3, overlapping_rule_ids=[],
+                              rules=[dict(rule_id=4, ip_version=4, range=False)]))
         ops = {o["name"]: o["status"] for o in coverage()["operations"]}
         self.assertEqual(ops["remote_access_allow_create"], "experimental_create")
         for suffix in ("delete", "update", "list_update"):
@@ -70,6 +71,37 @@ class Tests(MockRouterCase):
             self.assertFalse(report["panels"]["networkOption_get"]["remote_access"])
             self.assertEqual(self.calls.count(("GET", PATH)), 2)
             self.assertEqual(self.calls.count(("GET", NETWORK)), 2)
+
+    def test_existing_overlaps_and_capacity(self):
+        rows = [dict(BODY, id=9), dict(BODY, id=6, startIP="1.1.1.2", endIP="1.1.1.3"),
+                dict(RULE, id=1, startIP="1.1.1.5"), dict(RULE, id=2, startIP="1.1.1.6"),
+                dict(id=8, ipType=1, option=1, startIP="2001:db8::1", endIP="2001:db8::ff"),
+                dict(id=4, ipType=1, option=0, startIP="2001:0db8::a", endIP="")]
+        self.data[PATH] = dict(TABLE, rules=rows, maxRules=len(rows))
+        report = self.check_source("1.1.1.2")
+        panel = report["panels"]["remote_access_allow_list_get"]
+        self.assertEqual(panel["overlapping_rule_ids"], [1, 4, 6, 8, 9])
+        self.assertEqual(panel["remaining_rules"], 0)
+        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertNotIn("2001:db8", str(report))
+        self.assertEqual(panel["source_check"]["matching_rule_ids"], [9, 6])
+
+    def test_deletion_preview_recalculates_overlap(self):
+        self.data[PATH] = dict(TABLE, rules=[RULE, dict(RULE, id=5)])
+        reply, = self.launch(MCP, call("preview_router_setting", DELETE))
+        result = json.loads(reply["content"][0]["text"])
+        self.assertEqual(result["before"]["overlapping_rule_ids"], [4, 5])
+        self.assertEqual(result["after_proposed"]["overlapping_rule_ids"], [])
+        self.assertEqual(result["after_proposed"]["remaining_rules"], 3)
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_management_state_stops_allowlist_changes(self):
+        for error in ({"failure": True}, {"errorCode": 1}, {"errors": []}):
+            for key in (None, "secureAccess", "remoteAccess"):
+                extra = error if key is None else {key: dict(error, active=False)}
+                self.data[NETWORK] = dict(OPTIONS, **extra)
+                self.reject(ADD)
+        self.assertNotIn(("GET", PATH), self.calls)
 
     def test_allow_any_and_invalid_rules(self):
         self.data[PATH] = dict(TABLE, active=True)
@@ -110,6 +142,7 @@ class Tests(MockRouterCase):
             result = self.launch(args + flags)[1]
             self.assertEqual(result["status"], "preview_only")
             self.assertNotIn(ADD["remote_start"], json.dumps(result))
+            self.assertEqual(result["after_proposed"]["remaining_rules"], 2)
         self.assertFalse(self.writes)
         self.after[PATH] = dict(TABLE, rules=[RULE, dict(BODY, id=5)])
         code, result = self.launch(args + [ENABLE, "--confirm"])

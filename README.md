@@ -407,6 +407,13 @@ REPORTSは管理画面と同じPOSTで集計対象を生成し、サイト・サ
 
 CAPTCHAは照会用POSTで画像認証の有効状態だけを取得し、画像やトークンは返しません。CHANGE_PASSWORDはCHECKと同じ方法でログイン中の管理者の初期パスワード使用有無と強度区分を確認します。パスワード変更は未対応です。
 
+**管理パスワード候補の強度表示（オフライン）** は、HGJ310V4 2.1.5 の管理画面にある候補入力時の判定を再現します。実際のパスワードや候補をチャット、コマンド引数、MCPの引数に書かないでください。
+
+- CLIは端末で `python3 jcom_router.py check-admin-candidate` を実行し、候補を非表示で入力します。標準入力のパイプは使えません。
+- macOSのMCPでは、本人がキーチェーンにサービス名 `jcom-router-admin-candidate`、アカウント名 `candidate` の専用項目を用意した場合だけ、`python3 jcom_router.py mcp --check-admin-candidate` で起動します。`check_admin_password_candidate` を引数なしで呼び出します。起動時に1回判定し、その結果を返します。候補を変えたらMCPを起動し直してください。実機接続モードとは併用できません。キーチェーン項目は自動削除されません。
+
+対象は空白を含む印字可能なASCII文字で1〜32文字です。`ui_level` は4文字以下で `weak`、5〜7文字で `medium`、8文字以上でも同じ文字の繰り返し・英字のみ・数字のみなら `medium`、それ以外は `strong` です。**画面上の区分だけでは安全性を判断できません。** 現在値との一致や確認入力の照合、機器での受理は判定しません。ログイン、本人確認、変更要求は行いません。
+
 画像認証の切替は実験的機能で、実機書込未検証です。CLIの `python3 jcom_router.py preview-setting set_login_captcha --active on --router 192.168.1.1` は有効化の差分だけを確認します。無効化の確認には `off` を使います。MCPでは `preview_router_setting` に `{"kind":"set_login_captcha","active":true}` を渡します。有効化するとCLI・MCPで再ログインできなくなる可能性があり、無効化するとログイン保護が弱まります。管理画面からログインできることを確認してください。明示承認後のapplyでは状態を再照合し、変更用PUTを1回だけ送って有効状態を読み戻します。再ログインの成否は検証しません。
 
 ## セキュリティチェック

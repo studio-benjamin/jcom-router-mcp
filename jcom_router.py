@@ -326,6 +326,7 @@ PORT = {"type": "integer", "minimum": 1, "maximum": 65535}
 PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案を作成。ルーターは変更しない。",
             {"port": PORT, "internal_port": PORT, "protocol": {"enum": ["TCP", "UDP"]}},
             ["port", "protocol"])
+CANDIDATE = tool("check_admin_password_candidate", "起動時にローカルで判定した管理パスワード候補の画面上の強度区分を返します。引数・ルーター通信なし。")
 CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
@@ -662,9 +663,26 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
                     "device_actionは追加の--enable-device-action指定値です。機能別の前提条件も確認してください。"}
 
 
-def mcp(live=None, writers=None):
+def candidate_report(candidate):
+    """Mirror the 2.1.5 ChangePassword level display for printable ASCII only."""
+    if not candidate or len(candidate) > 32 or not candidate.isascii() or not candidate.isprintable():
+        raise ValueError("管理画面の判定対象は1〜32文字の印字可能な半角英数字・記号・空白です。")
+    if len(candidate) <= 4:
+        level = "weak"
+    elif len(candidate) <= 7 or candidate.isalpha() or candidate.isdigit() or len(set(candidate)) == 1:
+        level = "medium"
+    else:
+        level = "strong"
+    return {"screen": "CHANGE_PASSWORD", "ui_level": level, "weak_warning": level == "weak",
+            "changes_applied": False, "router_contacted": False,
+            "note": "画面の表示区分です。安全性、現在値との一致、機器での受理は判定しません。"}
+
+
+def mcp(live=None, writers=None, candidate_summary=None):
     writers = writers or {}
     available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE,EXISTING_WRITE) if x["name"] in writers]
+    if candidate_summary is not None:
+        available.append(CANDIDATE)
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -704,6 +722,10 @@ def mcp(live=None, writers=None):
                         if set(args) - {"section", "screen", "unverified_only", "changes"}:
                             raise ValueError("section、screen、unverified_only、changes以外は指定できません。")
                         value = router_coverage(**args)
+                    elif name == CANDIDATE["name"] and candidate_summary is not None:
+                        if args:
+                            raise ValueError("引数は不要です。候補を送らないでください。")
+                        value = candidate_summary
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
@@ -929,6 +951,7 @@ def main():
     screen.add_argument("--period", choices=screen_queries.PERIODS)
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
+    sub.add_parser("check-admin-candidate", help="管理パスワード候補の画面上の強度を非表示入力で確認（オフライン）")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
@@ -977,6 +1000,7 @@ def main():
     m = sub.add_parser("mcp", allow_abbrev=False, help="ローカルのstdio MCPを開始")
     m.add_argument("--router", help="実機読み取りを使う場合のみ、ルーターのLAN IPv4")
     m.add_argument("--http", action="store_true")
+    m.add_argument("--check-admin-candidate", action="store_true", help="専用キーチェーン項目の候補を起動時に判定（オフライン専用）")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
     for parser in (sp, m):
@@ -1000,6 +1024,14 @@ def main():
     k.add_argument("--service",default="local-router")
     args = cli.parse_args()
     try:
+        if args.command == "check-admin-candidate":
+            if not sys.stdin.isatty():
+                raise ValueError("非表示入力できる端末で実行してください。")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                summary = candidate_report(getpass.getpass("新しい管理パスワード候補（端末内で判定）: "))
+            print(json.dumps(summary, ensure_ascii=False))
+            return 0
         if args.command == "setup-keychain":
             if sys.platform!="darwin" or not sys.stdin.isatty():
                 raise ValueError("Macのターミナルで実行してください。")
@@ -1027,7 +1059,12 @@ def main():
             diagnostic_target = link_diagnostics.target(args.diagnostic_target)
         if args.command == "mcp":
             if not any((diagnostic_target, args.router, args.keychain_account, args.keychain_service, args.http,args.enable_device_action,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
+                if args.check_admin_candidate:
+                    summary = candidate_report(keychain_password("candidate", "jcom-router-admin-candidate"))
+                    return mcp(candidate_summary=summary)
                 return mcp()
+            if args.check_admin_candidate:
+                raise ValueError("候補の判定はオフラインMCP専用です。")
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)

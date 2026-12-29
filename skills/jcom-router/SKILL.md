@@ -79,6 +79,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `set_login_captcha` は `active` のみ指定する。有効化後のCLI・MCP再ログイン失敗の可能性、無効化による保護低下を説明し、個別承認を得る。読み戻しで確認できるのは有効状態だけ。画像認証の代行はしない。実機書込未検証。
 - 保護者向けレポート保存 `export_parental_report` は実機未検証。種類 `report_type` と期間 `period` を明示し、閲覧履歴や端末情報を含み得るファイルが実行ユーザーのホームに保存されると説明する。同時集計を避け、HTTPS・通常の変更許可・起動時の `--enable-device-action export_parental_report`・所有者の個別承認・30秒以内のプレビューIDを使用。ファイルを添付せず、失敗時は再送しない。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
+- 管理パスワード候補の画面上の強度を聞かれたら、本人の端末で `check-admin-candidate` に非表示入力するか、専用キーチェーン項目を本人が用意したオフラインMCP（`mcp --check-admin-candidate`）で `check_admin_password_candidate` を引数なしで使う。候補をチャットで求めない。MCPは起動時の表示区分を返す。安全性や受理を保証しない。実機照会・本人確認・変更は行わない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
 - 動作モードの切替は実機未検証。`OPERATION_MODE` で単体構成を確認し、`switch_to_access_point` は上位ルーターの必要性、`switch_to_router` はDHCP競合や二重NATを説明する。管理IP変更・通信断に現地で対応できる場合に限る。HTTPSで通常の変更許可に加え、所有者が起動時の `--enable-device-action` で指定した切替先だけを30秒以内のプレビューと個別承認で送信する。読み戻しの一致だけで復旧と判断しない。追加の再起動・再送はしない。
 - WAN 0の `switch_wan_to_bridge` と `switch_wan_to_router` は本体の動作モード切替とは別で、実機未検証。ブリッジ化で端末が外部に直接接続される危険、ルーター化で二重NATやDHCP競合の可能性を説明する。単体ルーター・単一WANで現地復旧できる場合に限る。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で指定した切替先だけを所有者の個別承認と30秒以内のプレビューIDで送信する。切替表示から通信復旧を断定せず、再送や追加の再起動は行わない。

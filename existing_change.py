@@ -13,6 +13,7 @@ import wan_settings
 import wireless
 import remote_rules
 import supplemental_reads
+import admin_language
 import ssid_access
 import wps
 import channel_usage
@@ -91,6 +92,9 @@ def _setting_plan(change, data):
     if kind in wan_settings.FIELDS:
         return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN,
                     data["original"], data["expected"], data.get("identity", []))
+    if kind == admin_language.CHANGE:
+        return Plan(admin_language.PATH, "PUT", data["body"], admin_language.PATH,
+                    data["original"], data["expected"], data["identity"])
     if kind == screen_queries.CAPTCHA_CHANGE:
         return Plan(screen_queries.CAPTCHA_PATH, "PUT", {"captcha_use": change["active"]},
                     screen_queries.CAPTCHA_PATH, data["original"], data["expected"], [])
@@ -184,11 +188,11 @@ class ChangeSession:
             raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
         return pending[2], pending[3], pending[1]
 
-    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None):
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None):
         self.pending = None
         captured = {}
         if snapshot is None:
-            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target)
+            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target, username=username)
         else:
             result = preview_rule(snapshot, change, firmware, capture=captured)
         result["write_verified_on_device"] = False
@@ -220,7 +224,8 @@ class ChangeSession:
             return link_diagnostics.execute(request, plan, result)
         result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")
         try:
-            request(plan.path, plan.body, auth=True, method=plan.method)
+            body = dict(plan.body, id=username) if change["kind"] == admin_language.CHANGE else plan.body
+            request(plan.path, body, auth=True, method=plan.method)
             result["write_response_received"] = True
         except RuntimeError:
             result["write_response_received"] = False
@@ -242,6 +247,8 @@ class ChangeSession:
                 actual = remote_rules.read(request, CATALOG)
             elif change["kind"] in ssid_access.FIELDS:
                 actual = ssid_access.read(request, CATALOG, change)
+            elif change["kind"] == admin_language.CHANGE:
+                actual = {"language": admin_language.current(request, username)}
             elif change["kind"] == screen_queries.CAPTCHA_CHANGE:
                 actual = screen_queries.captcha_status(request)
             elif change["kind"] == connected_devices.RENAME:

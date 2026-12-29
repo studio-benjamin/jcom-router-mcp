@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import supplemental_reads
+import admin_language
 import gateway_usage
 import wireless
 import remote_rules
@@ -27,7 +28,7 @@ from parental import TABLES, summarize_table
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
-OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS)
+OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS, admin_language.READ)
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
 PRIVATE=re.compile(r"password|passwd|passphrase|secret|token|credential|macaddress|username|pre.?shared|\bpin\b|wifikey|privatekey|publickey|psk|ssid(?:name)?$|host(?:name)?$|url|linklocal|e.?mail|serial|phone",re.I)
 SAFE_KEY=re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,45}$")
@@ -39,6 +40,8 @@ def list_reads(category=None):
     operations = [{"name": n, "category": x["category"], "status": "read"} for n, x in CATALOG.items()]
     operations.extend({"name": n, "category": group, "status": "experimental_read"}
                       for n, (group, _) in supplemental_reads.READS.items())
+    operations.append({"name": admin_language.READ, "category": "system", "status": "experimental_read",
+                       "experimental_change_kind": admin_language.CHANGE})
     for entry in operations:
         if entry["name"] in supplemental_reads.DELETE_KINDS:
             entry["experimental_delete_kind"] = supplemental_reads.DELETE_KINDS[entry["name"]]
@@ -57,7 +60,9 @@ def summarize_value(v,depth=0):
                 if isinstance(k,str) and SAFE_KEY.fullmatch(k) and not PRIVATE.search(k)}
     return {"type":"other"}
 
-def read_panel(request, operation, *, firmware=None):
+def read_panel(request, operation, *, firmware=None, username=None):
+    if operation == admin_language.READ:
+        return admin_language.panel(request, username, firmware)
     if operation in supplemental_reads.READS:
         return supplemental_reads.read(request, operation, firmware)
     if operation not in CATALOG:
@@ -194,11 +199,12 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif method == "GET" and name in CATALOG:
                     status = "read"
-                elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha")):
+                elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha"),
+                                      ("gateway", admin_language.READ)):
                     status = "experimental_read"
                 elif group == "gateway" and name == "check_new_update":
                     status = "experimental_action"
-                elif group == "gateway" and name in ("firmware_update", "devices_update", "login_captcha_update"):
+                elif group == "gateway" and name in ("firmware_update", "devices_update", "login_captcha_update", "language_change"):
                     status = "experimental_change"
                 elif group == "gateway" and name in ("devices_getOne", "upgrade_status", *network_options.ACCOUNT_READS, *gateway_usage.PATHS):
                     status = "experimental_read"

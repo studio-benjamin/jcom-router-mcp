@@ -6,6 +6,7 @@ from inventory import CATALOG
 import wireless
 import remote_rules
 import supplemental_reads
+import admin_language
 import ssid_access
 import wps
 import channel_usage
@@ -34,6 +35,7 @@ READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(dict.fromkeys(firmware_settings.FIELDS, "firmware_get"))
 READS.update({kind: spec[0] for kind, spec in supplemental_reads.DELETIONS.items()})
 READS.update(dict.fromkeys(remote_rules.FIELDS, remote_rules.READ))
+READS[admin_language.CHANGE] = admin_language.READ
 READS[dmz.KIND] = "dmz_get"
 READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))
 READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
@@ -55,10 +57,12 @@ def valid_time(value):
     return isinstance(value, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", value) is not None
 
 
-def preview_setting(request, change, firmware, *, capture=None, diagnostic_target=None):
+def preview_setting(request, change, firmware, *, capture=None, diagnostic_target=None, username=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if kind == admin_language.CHANGE:
+        return admin_language.preview(request, change, username, capture)
     if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:
         return link_diagnostics.preview(request, change, diagnostic_target, capture)
     if isinstance(kind, str) and kind in wan_settings.FIELDS:

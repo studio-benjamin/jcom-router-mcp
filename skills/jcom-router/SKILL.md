@@ -46,6 +46,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `wake_device` は登録端末に起動を要求する操作。対象を所有者と照合して個別承認を得る。`wake_response_received` はルーターの応答、`connected_after_request` は直後の接続状態。起動成功と断定せず自動再送しない。
 - 設定変更と端末起動要求は実機未検証。UPnPの自動公開、転送停止、予約移動によるアドレス変更、予定再起動による通信断など、該当する影響と変更前後を提示する。所有者がその1件を明示承認した場合だけ、専用オプション `--enable-experimental-changes` で公開された `apply_existing_change` に直近の `preview_id` と `confirm: true` を渡す。IDは同じプロセスで5分以内、1回のみ。失効・差分変更時は再確認し、結果不明時は再送しない。
 - 静的経路・アクセス制御・Wi-Fi停止予定の1件削除は `list_router_operations` の `experimental_delete_kind` と照会結果の `rule_ids` を使う。管理画面で対象と番号を照合し、接続断・許可範囲変更・停止予定解除の影響を説明する。`preview_router_setting` に `kind` と `rule_id` を渡し、1件ごとに承認を得る。実機書込未検証。
+- 管理画面の表示言語は `read_router_configuration` の `language_get` で本人分だけ確認する。切替は `preview_router_setting` に `kind=set_admin_language` と `language=ja` または `en` を渡し、個別承認を得る。別アカウントを指定しない。実機未検証。
 - `list_router_operations` で個別照会の一覧を確認し、`read_router_configuration` で必要な1件を照会する。`experimental_read` は2.1.5の共通画面コードで送信先を確認した実機未検証のGET。対象機種で使えると断定しない。取得失敗や形式不明を示す `unavailable` は無効・0件と区別する。
 - IP予約・常設ルールの追加前は `preview_router_change` で差分と競合を確認する。プレビューの成功は設定保存ではない。
 - `prepare_router_change` は2.1.5の管理画面で確認したリクエスト形式を実機状態（LAN・端末識別・重複・上限）と照合する。送信はできない。

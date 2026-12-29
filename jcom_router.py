@@ -25,6 +25,7 @@ import wan_settings
 import wireless
 import remote_rules
 import supplemental_reads
+import admin_language
 import ssid_access
 import wps
 import channel_usage
@@ -142,20 +143,19 @@ class Router:
                     if line_report not in ("docsis", "mta"):
                         raise ValueError("未対応の回線照会です。")
                     return read_docsis(self._request) if line_report == "docsis" else read_mta(self._request)
+                software = about.get("software")
+                version = software.get("version") if isinstance(software, dict) else None
                 if screen is not None:
-                    software = about.get("software")
-                    version = software.get("version") if isinstance(software, dict) else None
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
                 if setting is not None:
-                    software = about.get("software")
-                    version = software.get("version") if isinstance(software, dict) else None
+                    if setting.get("kind") == admin_language.CHANGE and reply.get("readOnly", False) is not False:
+                        raise ValueError("読み取り専用アカウントでは表示言語を変更できません。")
                     if changes is not None:
-                        return changes.evaluate(self._request, setting, version, approved=approved, diagnostic_target=self.diagnostic_target)
-                    return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target)
-                software = about.get("software")
-                version = software.get("version") if isinstance(software, dict) else None
-                return read_panel(self._request, operation, firmware=version)
+                        return changes.evaluate(self._request, setting, version, approved=approved,
+                                                diagnostic_target=self.diagnostic_target, username=username)
+                    return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username)
+                return read_panel(self._request, operation, firmware=version, username=username)
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
@@ -271,7 +271,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -303,6 +303,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "clear_rule_count": {"type": "integer", "minimum": 0, "description": "全削除またはモード切替で消去するルール件数"},
                         "new_filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "filter_mode": {"enum": ["blacklist", "whitelist"]},
+                        "language": {"enum": list(admin_language.LOCALES)},
                         "remote_start": {"type": "string", "description": "許可元の単一IPまたは開始IP"},
                         "remote_end": {"type": "string", "description": "許可範囲の終了IP"},
                         "rule_id": {"type": "integer", "minimum": 0},
@@ -319,6 +320,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "always"], "maxProperties": 3},
     {"properties": {"kind": {"enum": [*DELETIONS, *supplemental_reads.DELETIONS]}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},
+    {"properties": {"kind": {"const": admin_language.CHANGE}}, "required": ["language"], "maxProperties": 2},
     {"properties": {"kind": {"const": screen_queries.CAPTCHA_CHANGE}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": connected_devices.RENAME}}, "required": ["lan_ipv4", "device_name"], "maxProperties": 3},
     {"properties": {"kind": {"enum": list(wps.ACTIONS)}}, "maxProperties": 1},
@@ -584,7 +586,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -632,6 +634,7 @@ def main():
     sp.add_argument("--new-filter-mode", choices=("blacklist", "whitelist"))
     sp.add_argument("--clear-rule-count", type=int, help="全削除またはモード変更で消去するルール件数")
     sp.add_argument("--filter-mode", choices=("blacklist", "whitelist"))
+    sp.add_argument("--language", choices=admin_language.LOCALES, help="本人の管理画面表示言語")
     sp.add_argument("--remote-start", help="許可元の単一IPまたは開始IP")
     sp.add_argument("--remote-end", help="許可範囲の終了IP")
     sp.add_argument("--rule-id", type=int)
@@ -805,7 +808,7 @@ def main():
                     setting["blocked"] = args.blocked == "on"
                 if args.active is not None:
                     setting["active"] = args.active == "on"
-                for key in ("day", "start_time", "frequency_mhz", "rule_id", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
+                for key in ("day", "start_time", "frequency_mhz", "rule_id", "language", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "device_name", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
                             "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",

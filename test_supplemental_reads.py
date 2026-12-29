@@ -24,10 +24,10 @@ class Tests(MockRouterCase):
     def test_catalog_and_coverage(self):
         self.assertEqual(set(READS), set(PATHS))
         catalog = list_reads()
-        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS))
+        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS) + 1)
         statuses = {row["name"]: row["status"] for row in catalog["operations"]}
         self.assertEqual({k for k, v in statuses.items() if v == "read"}, set(CATALOG))
-        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, set(PATHS))
+        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, {*PATHS, "language_get"})
         ops = {row["name"]: row for row in coverage()["operations"]}
         for name in PATHS:
             self.assertEqual(ops[name]["method"], "GET")

@@ -16,9 +16,9 @@ import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, preview_device
 from docsis import frequency_mhz
-from parental import TABLE_READS, preview_table, ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, preview_managed, preview_trust
+from parental import EDIT_READS, preview_edit, TABLE_READS, preview_table, ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, preview_managed, preview_trust
 
-READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **TABLE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
+READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **TABLE_READS, **EDIT_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
@@ -64,6 +64,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     if isinstance(kind, str) and kind in DEVICE_READS:
         return preview_device(request, CATALOG[READS[kind]]["path"], CATALOG["devices_list"]["path"],
                               change, capture)
+    if isinstance(kind, str) and kind in EDIT_READS:
+        return preview_edit(request, CATALOG[READS[kind]]["path"], CATALOG["devices_list"]["path"], change, capture)
     if isinstance(kind, str) and kind in CREATIONS:
         return preview_add(request, CATALOG[READS[kind]]["path"], CATALOG["devices_list"]["path"],
                            change, capture)

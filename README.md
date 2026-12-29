@@ -154,7 +154,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限15操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限18操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -355,7 +355,7 @@ python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --r
 
 `preview_router_setting` に上表の `kind` と以下の引数を渡します。
 
-- 時間帯の変更には `rule_id`、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` を指定します。同日内の毎正時で、終了は24:00までです。常時適用のルールも指定時間帯に切り替わります。許可・拒否の種別は維持します。
+- 時間帯の変更には `rule_id`、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` を指定します。同日内の毎正時で、終了は24:00までです。常時適用に戻す場合は曜日と時刻を省き、`rule_id` と `always: true`（CLIは `--always`）を指定します。許可・拒否の種別は維持します。
 - 削除には `rule_id` だけを追加します。許可ルールの削除で端末が接続できなくなる場合があります。端末制限のモード変更や一括削除は行いません。
 - 除外設定には `lan_ipv4` と `active` を指定します。**true は対象端末をその分類の制限から除外し、false は除外を解除します。** 接続端末と既存の除外一覧を照合し、承認後に端末IDやMACアドレスが変わっていたら停止します。管理画面と同じく一覧全体を送るため、他の画面との同時編集は避けてください。
 
@@ -366,6 +366,23 @@ python3 jcom_router.py screen MANAGED_SITES --router 192.168.1.1
 python3 jcom_router.py preview-setting schedule_managed_site --router 192.168.1.1 --rule-id 3 --days mon wed --start-time 18:00 --end-time 21:00
 python3 jcom_router.py preview-setting delete_managed_service --router 192.168.1.1 --rule-id 4
 python3 jcom_router.py preview-setting trust_managed_site --router 192.168.1.1 --target 192.168.1.20 --active off
+```
+
+### 保護者向け制限の対象変更
+
+既存の1件を `rule_id` で指定します。時間帯と有効状態を維持し、変更項目を `changed_fields` に表示します。ルール名、URL、端末名、MACアドレスは結果に表示しないため、管理画面で対象を照合してください。
+
+| `preview_router_setting` の kind | `rule_id` に加える引数 |
+|---|---|
+| `edit_managed_site` | `site_type`（site または keyword）と `rule_name`。新規登録と同じ入力条件です |
+| `edit_managed_service` | `rule_name`、`protocol`、`start_port`、`end_port`。他のルールとのポート範囲の重複を同じプロトコルで拒否します |
+| `edit_managed_device` | 接続中の変更先の `lan_ipv4` と既存の例外の `effect`（allow または block）。サービス一覧は維持します |
+
+変更後は元の対象から制限や許可が外れます。端末の通信が切れる場合があります。既定は比較のみで、実機書き込みは未検証です。
+
+```sh
+python3 jcom_router.py preview-setting edit_managed_site --router 192.168.1.1 --rule-id 3 --site-type site --rule-name https://example.invalid
+python3 jcom_router.py preview-setting schedule_managed_service --router 192.168.1.1 --rule-id 4 --always
 ```
 
 ### 保護者向け制限の全体切り替え
@@ -535,7 +552,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

@@ -5,6 +5,7 @@ import re
 from audit import ip_address
 from change_contract import _mac, _same
 
+ALL_DAYS = ("sun", "tue", "wed", "thu", "fri", "sat", "mon")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 TABLES = {"managed_sites_get": "rules", "managed_services_get": "rules",
           "managed_devices_get": "devices"}
@@ -71,10 +72,15 @@ def preview_managed(request, path, change, capture):
     kind = change["kind"]
     operation = ACTIONS[kind]
     delete = kind in DELETIONS
-    fields = {"kind", "rule_id"} if delete else {"kind", "rule_id", "days", "start_time", "end_time"}
+    fields = {"kind", "rule_id"}
+    if not delete:
+        fields.update({"always"} if change.get("always") is True else {"days", "start_time", "end_time"})
     if set(change) != fields or type(change.get("rule_id")) is not int or change["rule_id"] < 0:
         raise ValueError("制限ルールIDと操作に必要な項目だけ指定してください。")
-    proposed = None if delete else _schedule(change["days"], change["start_time"], change["end_time"])
+    proposed = None
+    if not delete:
+        proposed = ({"always": True} if change.get("always") is True
+                    else _schedule(change["days"], change["start_time"], change["end_time"]))
     data = request(path, auth=True)
     summary = summarize_table(operation, data)
     before = next((r for r in summary["entries"] if r["rule_id"] == change["rule_id"]), None)
@@ -125,7 +131,10 @@ def managed_payload(change, data):
         rows.remove(row)
         return "DELETE", {}, expected
     fields = _checked_fields(operation, row, data)
-    row["schedule"] = _schedule(change["days"], change["start_time"], change["end_time"])
+    if change.get("always") is True:
+        row["schedule"].update(always=True, day=list(ALL_DAYS))
+    else:
+        row["schedule"] = _schedule(change["days"], change["start_time"], change["end_time"])
     return "PUT", {field: row[field] for field in fields}, expected
 
 
@@ -194,14 +203,17 @@ def _new_rule(change):
     if set(change) != fields:
         raise ValueError("新規ルールに必要な項目だけ指定してください。")
     # Preserve the disabled time fields populated by the UI for a new always-on rule.
-    schedule = ({"always": True, "day": ["sun", "tue", "wed", "thu", "fri", "sat", "mon"],
+    schedule = ({"always": True, "day": list(ALL_DAYS),
                  "time": {"start": "00:00", "end": "23:00"}}
                 if always else _schedule(change["days"], change["start_time"], change["end_time"]))
-    body = {"active": True, "schedule": schedule}
+    return {"active": True, "schedule": schedule, **_target(change, kind)}
+
+
+def _target(change, kind):
     if kind == "add_managed_device":
         if change["effect"] not in ("allow", "block") or not ip_address({"ipAddress": change["lan_ipv4"]}):
             raise ValueError("端末のLAN内IPv4と許可・拒否を明示してください。")
-        return dict(body, type=change["effect"], services=[])
+        return dict(type=change["effect"], services=[])
     name = change["rule_name"]
     if not isinstance(name, str):
         raise ValueError("ルール名を指定してください。")
@@ -211,13 +223,13 @@ def _new_rule(change):
                 raise ValueError("サイトはhttpまたはhttpsのホスト名だけを指定してください。")
         elif change["site_type"] != "keyword" or not re.fullmatch(r"[\w.-]{1,64}", name):
             raise ValueError("キーワードは文字・数字・下線・ドット・ハイフンの1〜64文字です。")
-        return dict(body, name=name, type=change["site_type"])
+        return dict(name=name, type=change["site_type"])
     protocol = change["protocol"]
     start, end = change["start_port"], change["end_port"]
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name) or protocol not in ("TCP", "UDP", "TCP/UDP")
             or type(start) is not int or type(end) is not int or not 1 <= start <= end <= 65535):
         raise ValueError("サービス名・プロトコル・ポート範囲を確認してください。")
-    return dict(body, name=name, protocol=protocol.lower(), startPort=start, endPort=end)
+    return dict(name=name, protocol=protocol.lower(), startPort=start, endPort=end)
 
 
 def _conflicts(operation, row, body):
@@ -338,3 +350,52 @@ def preview_table(request, path, change, capture):
             "status": "already_configured" if before == after else "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False,
             "write_verified_on_device": False, "warnings": warnings}
+
+
+EDIT_FIELDS = {key.replace("add_", "edit_"): ("rule_id", *fields) for key, fields in ADD_FIELDS.items()}
+EDIT_READS = {key.replace("add_", "edit_"): operation for key, operation in CREATIONS.items()}
+
+
+def preview_edit(request, path, devices_path, change, capture):
+    kind = change["kind"]
+    if (set(change) != {"kind", *EDIT_FIELDS[kind]}
+            or type(change["rule_id"]) is not int or change["rule_id"] < 0):
+        raise ValueError("変更するルールIDと新しい対象を確認してください。")
+    operation = EDIT_READS[kind]
+    target = _target(change, kind.replace("edit_", "add_"))
+    table = request(path, auth=True)
+    summarize_table(operation, table)
+    expected = deepcopy(table)
+    rows = expected[TABLES[operation]]
+    row = next((r for r in rows if r["id"] == change["rule_id"]), None)
+    if row is None:
+        raise ValueError("指定した制限ルールが見つかりません。")
+    fields = _checked_fields(operation, row, table)
+    before = _summary(operation, row)
+    identity = []
+    if kind == "edit_managed_device":
+        if target["type"] != row["type"]:
+            raise ValueError("現在の例外ルールの許可・拒否と一致しません。")
+        device = _connected_device(request, devices_path, change["lan_ipv4"])
+        mac, name = device["macAddress"], device.get("name")
+        if (not isinstance(name, str) or not name.strip() or int(mac[:2], 16) & 1
+                or mac == "00:00:00:00:00:00"):
+            raise ValueError("接続端末の識別情報を確認できません。")
+        identity = [device["id"], mac]
+        target.update(name=name, macAddress=mac, services=row["services"])
+    if any(_conflicts(operation, other, target) for other in rows if other is not row):
+        raise ValueError("変更先が他のルールと重複するか、重複を判定できません。")
+    if kind == "edit_managed_service" and row["protocol"].lower() == target["protocol"]:
+        target["protocol"] = row["protocol"]
+    if kind == "edit_managed_device" and _mac(row["macAddress"]) == _mac(target["macAddress"]):
+        target["macAddress"] = row["macAddress"]
+    changed = sorted(k for k, value in target.items() if not _same(row[k], value))
+    row.update(target)
+    if capture is not None:
+        capture.update(body={k: row[k] for k in fields}, table=table, expected=expected, identity=identity)
+    return {"kind": kind, "before": before, "after_proposed": _summary(operation, row),
+            "changed_fields": changed, "table_active": table["active"],
+            "status": "preview_only" if changed else "already_configured",
+            "write_attempted": False, "changes_applied": False, "can_apply": False,
+            "write_verified_on_device": False,
+            "warnings": ["元の対象から新しい対象に制限を移します。通信遮断や制限解除の影響を確認してください。"]}

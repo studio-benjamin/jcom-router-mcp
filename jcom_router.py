@@ -29,7 +29,7 @@ import firewall
 import ip_filter
 import port_trigger
 from device_rules import OPERATIONS as DEVICE_OPERATIONS
-from parental import TABLE_FIELDS, ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
+from parental import EDIT_FIELDS, TABLE_FIELDS, ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
@@ -261,7 +261,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
 SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
-                        "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
+                        "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
                         "vpn": {"enum": list(network_options.VPN)},
@@ -297,6 +297,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": list(TRUST_ACTIONS)}}, "required": ["active", "lan_ipv4"], "maxProperties": 3},
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "days", "start_time", "end_time"],
      "maxProperties": 5},
+    {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "always"], "maxProperties": 3},
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": "set_guest_wifi"}},
@@ -324,7 +325,7 @@ for _field in ip_filter.FIELDS:
         {"type": "string", "format": "ipv4"} if _field.endswith("_ipv4") else
         {"type": "integer", "minimum": 0, "maximum": 65535})
 for _kind, _fields in {**port_trigger.OPERATIONS, **ip_filter.OPERATIONS, **system_settings.FIELDS, **dhcp.FIELDS,
-                       **ipv6_settings.FIELDS, **wan_settings.FIELDS, **TABLE_FIELDS}.items():
+                       **ipv6_settings.FIELDS, **wan_settings.FIELDS, **TABLE_FIELDS, **EDIT_FIELDS}.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
@@ -533,7 +534,7 @@ def main():
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
-    sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
+    sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録・時間帯変更で常時適用")
     sp.add_argument("--vpn", choices=network_options.VPN)
     for field in wan_settings.PARAMS:
         sp.add_argument("--" + field.replace("_", "-"))

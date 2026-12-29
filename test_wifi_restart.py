@@ -25,6 +25,12 @@ class Tests(MockRouterCase):
     def run_action(self, change=ONE):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval(), approval())
 
+    def test_mixed_router_state_blocks_write(self):
+        for extra in (dict(connection={"password": "private-label"}), dict(mine=[]), dict(qmode="extender")):
+            self.data["/network/qmode"] = dict(operation="router", **extra)
+            self.assertTrue(self.run_action(ALL)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_single_mcp(self):
         first, second, replay = self.run_action()
         preview = json.loads(first["content"][0]["text"])

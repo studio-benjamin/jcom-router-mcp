@@ -1,4 +1,4 @@
-"""OperationMode form for standalone router and access point only."""
+"""Read known OperationMode values. Only standalone router and AP forms are writable."""
 from state_snapshot import snapshot
 
 READ = "qmode_get"
@@ -8,9 +8,43 @@ TARGETS = {ROUTER: "router", AP: "ap"}
 QMODES = {"router": "router", "ap": "extender"}
 
 
+# The shared firmware enum includes these roles, but the visible selector
+# offers only router and AP. Never use this map to construct a PUT.
+READ_ONLY_MODES = {"repeater": "extender", "mesh master": "router", "mesh slave": "extender",
+                   "mesh ap": "extender", "mesh router": "router"}
+
+
+def _radio_summary(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 3:
+        return None
+    radios = {}
+    for row in rows:
+        radio = row.get("radio") if isinstance(row, dict) else None
+        if not isinstance(radio, dict):
+            return None
+        index = radio.get("index")
+        if (type(index) is not int or index not in range(3) or index in radios
+                or type(radio.get("active")) is not bool):
+            return None
+        radios[index] = radio["active"]
+    return [{"interface_id": index, "configured_active": radios[index]} for index in sorted(radios)]
+
+
+def standalone_router(data):
+    mode = describe(data)
+    return mode.get("standalone_form_supported") is True and mode["operation"] == "router"
+
+
 def describe(data):
     operation = data.get("operation") if isinstance(data, dict) else None
-    if not isinstance(operation, str) or operation not in QMODES:
+    if (not isinstance(operation, str) or "error" in data or data.get("errors")
+            or data.get("success", True) is not True):
+        return {"format_unavailable": True}
+    if operation in READ_ONLY_MODES:
+        return {"operation": operation, "standalone_form_supported": False,
+                "qmode_matches": data["qmode"] == READ_ONLY_MODES[operation] if "qmode" in data else None,
+                "configured_radios": _radio_summary(data.get("mine"))}
+    if operation not in QMODES:
         return {"format_unavailable": True}
     supported = (not set(data) - {"operation", "qmode", "connection"}
                  and data.get("qmode", QMODES[operation]) == QMODES[operation]

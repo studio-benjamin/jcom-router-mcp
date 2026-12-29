@@ -96,3 +96,35 @@ class Tests(MockRouterCase):
         self.assertEqual(result["panels"]["qmode_get"], {"operation": "router", "standalone_form_supported": False})
         ops = {row["name"]: row["status"] for row in coverage("network")["operations"]}
         self.assertEqual(ops["qmode_update"], "experimental_change")
+
+    def test_read_only_modes_cli_and_mcp(self):
+        for role, qmode in (("mesh master", "router"), ("mesh slave", "extender"),
+                            ("mesh router", "router"), ("mesh ap", "extender"), ("repeater", "extender")):
+            with self.subTest(role=role):
+                self.data[MODE] = dict(operation=role, qmode=qmode, connection={"password": "private-label"},
+                                       mine=[{"radio": {"index": i, "active": i == 0},
+                                              "ssid": {"name": "private-label", "password": "private-label"}}
+                                             for i in (1, 0)])
+                expected = dict(operation=role, standalone_form_supported=False, qmode_matches=True,
+                                configured_radios=[dict(interface_id=i, configured_active=i == 0) for i in (0, 1)])
+                code, result = self.launch(["get", "qmode_get", *ADDRESS])
+                self.assertEqual(code, 0)
+                self.assertEqual(result["settings"], expected)
+                reply, = self.launch(MCP, call("read_router_screen", {"screen": "OPERATION_MODE"}))
+                self.assertEqual(json.loads(reply["content"][0]["text"])["panels"]["qmode_get"], expected)
+                for target in (AP, ROUTER):
+                    self.assertTrue(self.change_mode(target)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_unrecognized_radio_state_is_not_a_disabled_radio(self):
+        from operation_mode import describe
+        row = {"radio": {"index": 0, "active": True}}
+        for mine in (None, [], [row, row], [row] * 4, ["private-label"],
+                     [{"radio": {"index": False, "active": True}}],
+                     [{"radio": {"index": 1, "active": 1}}]):
+            result = describe(dict(operation="mesh router", mine=mine))
+            self.assertIsNone(result["configured_radios"])
+            self.assertIsNone(result["qmode_matches"])
+        self.assertFalse(describe(dict(operation="mesh slave", qmode="router"))["qmode_matches"])
+        for data in (None, {}, dict(operation="private-label"), dict(operation="mesh ap", error="private-label")):
+            self.assertEqual(describe(data), {"format_unavailable": True})

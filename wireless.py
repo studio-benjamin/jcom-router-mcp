@@ -2,6 +2,7 @@
 from copy import deepcopy
 from ipaddress import IPv4Address
 
+import operation_mode
 from state_snapshot import snapshot
 
 SCREENS = {"PRIMARYWIRELESS": "ssid_get", "GUESTWIRELESS": "ssid_list_all", "ADVANCED_SETTING": "radio_get"}
@@ -415,7 +416,7 @@ def radio_state(request, catalog, index):
     if index >= len(bands):
         raise ValueError("対象の無線インターフェースがありません。")
     mode = request(catalog["qmode_get"]["path"], auth=True)
-    if not isinstance(mode, dict) or mode.get("operation") != "router":
+    if not operation_mode.standalone_router(mode):
         raise ValueError("ルーターモードでのみ無線設定を変更できます。")
     path = f"/wifi/{index}"
     return {"bands": bands, "mode": mode, "radio": request(path + "/radio", auth=True),

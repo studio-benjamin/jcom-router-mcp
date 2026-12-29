@@ -41,8 +41,7 @@ def connected(status):
 
 def _switch_state(request, catalog):
     gateway = request(catalog[operation_mode.READ]["path"], auth=True)
-    mode = operation_mode.describe(gateway)
-    if not mode.get("standalone_form_supported") or mode["operation"] != "router":
+    if not operation_mode.standalone_router(gateway):
         raise ValueError("本体が単体ルーターモードの場合だけWANを切り替えられます。")
     data = request(catalog["wan_get"]["path"], auth=True)
     row = _single(data)

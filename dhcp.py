@@ -6,6 +6,7 @@ from audit import _valid_object
 import supplemental_reads
 import wan_connection
 import wan_settings
+import operation_mode
 from state_snapshot import snapshot
 
 READ = "lan_get"
@@ -142,7 +143,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
             raise ValueError("LANの関連設定を確認できません。")
         records[op] = data
         if op in ("qmode_get", "dmz_get"):
-            if not isinstance(data, dict) or (data.get("operation") != "router" if op == "qmode_get"
+            if not isinstance(data, dict) or (not operation_mode.standalone_router(data) if op == "qmode_get"
                                               else data.get("active") is not False):
                 raise ValueError("ルーターモードでDMZが無効な場合だけ変更できます。")
             continue

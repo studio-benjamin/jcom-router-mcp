@@ -1,4 +1,5 @@
 """Standalone radio restart requests, never chained to a configuration change."""
+import operation_mode
 from state_snapshot import snapshot
 from wireless import interfaces, guests
 import wps
@@ -17,7 +18,7 @@ def radio_state(request, catalog, *, ssid_lists=None):
 
     bands = interfaces(get(catalog["interface_get"]["path"]))
     mode = get(catalog["qmode_get"]["path"])
-    if mode.get("operation") != "router":
+    if not operation_mode.standalone_router(mode):
         raise ValueError("ルーターモードでのみ無線操作に対応します。")
     pairing = wps.describe(get(catalog["wps_get"]["path"]))
     if pairing["status"] == "in_progress":

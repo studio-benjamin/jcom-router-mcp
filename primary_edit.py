@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
+import operation_mode
 from state_snapshot import snapshot
 from wireless import access_summary, guests, interfaces, profile_switch
 import wps
@@ -150,7 +151,7 @@ def _read(request, catalog, index, *, live):
     mode = get(catalog["qmode_get"]["path"])
     pairing = get(catalog["wps_get"]["path"])
     steering = get(catalog["ssid_bandsteering_get"]["path"])
-    if (mode.get("operation") != "router" or wps.describe(pairing)["status"] == "in_progress"
+    if (not operation_mode.standalone_router(mode) or wps.describe(pairing)["status"] == "in_progress"
             or steering.get("active") is not False):
         raise ValueError("ルーターモードでWPS受付とバンドステアリングが停止中の場合だけ変更できます。")
     lists = []

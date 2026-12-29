@@ -806,6 +806,18 @@ python3 jcom_router.py preview-setting set_radio_dtim --router 192.168.1.1 --int
 
 `read_router_screen` の `OPERATION_MODE` で `panels.qmode_get` を確認します。`operation` が `router` または `ap` で、単体用の設定形式を確認できた場合だけ切り替えられます。メッシュ設定や接続情報がある場合、未知の項目がある場合、既に指定モードの場合は送信しません。
 
+CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_get`）でも同じ内容を確認できます。2.1.5の動作モード画面で選択肢を確認できたのは単体のルーターとアクセスポイントです。共通コードには以下の値も定義されています。機器から返された場合のみ読み取り専用で表示します。
+
+| `operation` | 役割 | 共通コードの `qmode` |
+|---|---|---|
+| `mesh master` | メッシュ親機 | `router` |
+| `mesh slave` | メッシュ子機 | `extender` |
+| `mesh ap` | メッシュアクセスポイント | `extender` |
+| `mesh router` | メッシュルーター | `router` |
+| `repeater` | 中継器 | `extender` |
+
+これらのモードでは `standalone_form_supported` は常に偽です。`qmode_matches` は共通コードの値との一致を示し、項目がなければ `null` です。`configured_radios` は `mine` の無線番号と設定上の有効状態だけを返します。欠落や番号の重複、不明な形式は `null` です。実際の接続状態や対応機種は判定できません。SSID・パスワード・接続先は出力しません。単体ルーター限定のLAN・無線設定では、接続情報や未知の項目を含む構成も拒否します。
+
 | 操作名 | 影響 |
 |---|---|
 | `switch_to_access_point` | ルーター機能が停止し、上位ルーターが必要になる可能性があります。 |

@@ -199,6 +199,12 @@ class SubnetTests(MockRouterCase):
         self.assertNotIn("private-label", str(response))
         return response[:2]
 
+    def test_mixed_router_state_blocks_write(self):
+        for extra in (dict(connection={"password": "private-label"}), dict(mine=[]), dict(qmode="extender")):
+            self.data["/network/qmode"] = dict(operation="router", **extra)
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_single_put_and_readback(self):
         first, last = self.perform()
         self.assertEqual(json.loads(first["content"][0]["text"])["before"]["prefix_length"], 8)

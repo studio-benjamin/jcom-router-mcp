@@ -81,6 +81,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - 管理パスワード候補の画面上の強度を聞かれたら、本人の端末で `check-admin-candidate` に非表示入力するか、専用キーチェーン項目を本人が用意したオフラインMCP（`mcp --check-admin-candidate`）で `check_admin_password_candidate` を引数なしで使う。候補をチャットで求めない。MCPは起動時の表示区分を返す。安全性や受理を保証しない。実機照会・本人確認・変更は行わない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
+- `OPERATION_MODE` で `mesh master`、`mesh slave`、`mesh ap`、`mesh router`、`repeater` が返った場合は照会のみ。共通コード上の定義で、この機種での選択可否は未確認。`configured_radios` は設定上の有効状態で、接続や疎通を保証しない。`null` を無効と解釈しない。SSIDや認証情報は求めない。
 - 動作モードの切替は実機未検証。`OPERATION_MODE` で単体構成を確認し、`switch_to_access_point` は上位ルーターの必要性、`switch_to_router` はDHCP競合や二重NATを説明する。管理IP変更・通信断に現地で対応できる場合に限る。HTTPSで通常の変更許可に加え、所有者が起動時の `--enable-device-action` で指定した切替先だけを30秒以内のプレビューと個別承認で送信する。読み戻しの一致だけで復旧と判断しない。追加の再起動・再送はしない。
 - WAN 0の `switch_wan_to_bridge` と `switch_wan_to_router` は本体の動作モード切替とは別で、実機未検証。ブリッジ化で端末が外部に直接接続される危険、ルーター化で二重NATやDHCP競合の可能性を説明する。単体ルーター・単一WANで現地復旧できる場合に限る。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で指定した切替先だけを所有者の個別承認と30秒以内のプレビューIDで送信する。切替表示から通信復旧を断定せず、再送や追加の再起動は行わない。
 - WAN 0の接続 `connect_wan` と切断 `disconnect_wan` は実機未検証。切断で遠隔管理も途切れるため現地復旧手段を確認する。通常の変更許可に加え、HTTPSで所有者が起動時に `--enable-device-action` に指定した操作のみ、30秒以内のプレビューと個別承認で送信する。IPの変化や応答不明時は再送しない。接続表示だけでインターネットへの到達を断定しない。

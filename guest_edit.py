@@ -6,11 +6,12 @@ from copy import deepcopy
 from guest_delete import _check, _lists, inactive_guest
 from state_snapshot import snapshot
 
-FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate"}
+INTERNET_ONLY = "set_guest_internet_only"
+FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", INTERNET_ONLY: "internetOnly"}
 FIELDS = dict.fromkeys(FLAGS, ("interface_id", "ssid_index", "active"))
 RENAME = "rename_guest_wifi"
 FIELDS[RENAME] = ("interface_id", "ssid_index")
-REQUIRED = {"type", "index", "active", "name", "security", "internetOnly", *FLAGS.values()}
+REQUIRED = {"type", "index", "active", "name", "security", *FLAGS.values()}
 OPTIONAL = {"macAddress", "webUIAccess", "accessControl", "enterprise", "web"}
 
 
@@ -41,7 +42,7 @@ def preview(request, path, change, capture):
     interface, index = change["interface_id"], change["ssid_index"]
     if (not _matches(summary, row) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
             or row["security"] != {"type": "NONE", "personal": None, "enterprise": None}
-            or any(type(row[k]) is not bool for k in (*FLAGS.values(), "internetOnly"))
+            or any(type(row[k]) is not bool for k in FLAGS.values())
             or any(row.get(k) is not None for k in ("web", "enterprise"))
             or any(k in row and type(row[k]) is not bool for k in ("webUIAccess", "accessControl"))
             or ("macAddress" in row and not isinstance(row["macAddress"], str))
@@ -49,6 +50,7 @@ def preview(request, path, change, capture):
         raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
     before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=False)
     after = {"active": False}
+    edits = {}
     if kind == RENAME:
         key, value = "name", _new_name(lists)
         after["name_changed"] = True
@@ -60,12 +62,25 @@ def preview(request, path, change, capture):
         if row[key] is value or (key == "APIsolate" and row["internetOnly"] and not value):
             raise ValueError("変更がないか、インターネット専用設定と競合します。")
         before[key], after[key] = row[key], value
-        warning = "ゲストは無効のままです。SSID非表示は認証の代わりにはなりません。"
+        if kind == INTERNET_ONLY:
+            if row["internetOnly"] and not row["APIsolate"]:
+                raise ValueError("インターネット専用と端末間分離の状態が一致しません。")
+            # The shared Wi-Fi editor forces isolation on and never clears it on release.
+            before["APIsolate"] = row["APIsolate"]
+            edits["APIsolate"] = after["APIsolate"] = True
+            warning = ("インターネット専用を有効にし、端末間分離も有効にします。" if value else
+                       "インターネット専用を解除すると、次回有効化時にLANへ接続できる可能性があります。端末間分離は維持します。")
+            warning += "ゲストは無効のままです。共通画面の処理に基づき、実機での効果は未検証です。"
+        elif key == "APIsolate":
+            warning = "ゲストは無効のままです。分離を解除すると、次回有効化時に端末間で通信できる可能性があります。"
+        else:
+            warning = "ゲストは無効のままです。SSID非表示は認証の代わりにはなりません。"
     if capture is not None:
         expected = deepcopy(lists)
-        body = dict(row, **{key: value})
-        if key in summary:
-            expected[interface][lists[interface].index(summary)][key] = value
+        edits[key] = value
+        body = dict(row, **edits)
+        expected_row = expected[interface][lists[interface].index(summary)]
+        expected_row.update({field: v for field, v in edits.items() if field in summary})
         capture.update(endpoint=endpoint, method="PUT", read_path=path, guest_payload=body,
                        original=snapshot([bands, lists, row, acl]),
                        expected=snapshot([bands, expected, body, acl]))

@@ -118,3 +118,48 @@ class Tests(MockRouterCase):
             self.data[PATH] = [MAIN, dict(SUMMARY, **override)]
             self.assertTrue(self.perform()[0]["isError"])
         self.assertFalse(self.writes)
+
+    def test_internet_only_enables_isolation_in_same_put(self):
+        body = dict(ROW, APIsolate=True, internetOnly=True)
+        self.after.update({PATH: [MAIN, body], TARGET: body})
+        first, reply = self.perform(dict(CHANGE, kind="set_guest_internet_only"))
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["after_proposed"], dict(active=False, APIsolate=True, internetOnly=True))
+        self.assertFalse(plan["before"]["APIsolate"])
+        self.assertFalse(plan["before"]["internetOnly"])
+        self.assertIn("applied_readback_verified", str(reply))
+        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+
+    def test_internet_only_off_keeps_isolation_cli(self):
+        kind = "set_guest_internet_only"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", "--ssid-index", "1", "--active", "off"]
+        self.data.update({PATH: [MAIN, SUMMARY], TARGET: dict(ROW, APIsolate=True, internetOnly=True)})
+        body = dict(ROW, APIsolate=True)
+        self.after.update({PATH: [MAIN, SUMMARY], TARGET: body})
+        plan = self.launch(args)[1]
+        self.assertEqual(plan["after_proposed"], dict(active=False, APIsolate=True, internetOnly=False))
+        self.assertIn("LAN", str(plan["warnings"]))
+        self.assertNotEqual(self.launch(args + [ENABLE, FLAG, "set_guest_isolation", "--confirm"])[0], 0)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+
+    def test_internet_only_rejects_conflicts(self):
+        for isolation, kind in ((False, "set_guest_internet_only"), (True, "set_guest_isolation")):
+            row = dict(ROW, internetOnly=True, APIsolate=isolation)
+            self.data.update({PATH: [MAIN, row], TARGET: row})
+            self.assertTrue(self.perform(dict(CHANGE, kind=kind, active=False))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_internet_only_partial_apply_no_retry(self):
+        partial = dict(ROW, internetOnly=True)
+        self.after.update({PATH: [MAIN, partial], TARGET: partial})
+        _, reply = self.perform(dict(CHANGE, kind="set_guest_internet_only"))
+        self.assertIn("write_outcome_uncertain", str(reply))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_internet_only_stale_isolation(self):
+        changed = dict(ROW, APIsolate=True)
+        self.stale.update({PATH: [MAIN, changed], TARGET: changed})
+        self.assertTrue(self.perform(dict(CHANGE, kind="set_guest_internet_only"))[1]["isError"])
+        self.assertFalse(self.writes)

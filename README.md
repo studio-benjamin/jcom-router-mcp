@@ -229,6 +229,14 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 Wi-Fi停止予定の削除は、例えばCLIの `preview-setting delete_wifi_deactivation --rule-id 7` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"delete_wifi_deactivation","rule_id":7}` を渡して確認します。`before.rule` に対象の曜日・開始・終了・有効状態、`weekly_hours.before` と `weekly_hours.after` に削除前後の停止予定時間を表示します。ほかの有効な予定と重なる時間は削除後にも残ります。曜日や時刻を照合できない場合は、番号だけで削除しません。
 
+静的経路（`staticroute_list`、`staticroute_ipv6_list`）とアクセス制御（`access_control_ipv4_get`、`access_control_ipv6_get`）は、削除前にルール番号だけで個別照会できます。
+
+```sh
+python3 jcom_router.py get staticroute_list --rule-id 7 --router 192.168.1.1
+```
+
+MCPでは `read_router_configuration` に `{"operation":"staticroute_list","rule_id":7}` を渡します。固定の一覧を1回取得し、手元で指定番号を照合します。他の行や宛先は表示しません。`settings.found=false` は該当なし、`found=true` で `active=null` は登録あり・有効状態不明です。一覧全体の有効状態が分かる場合は `table_active` に示します。番号の重複・欠落や取得失敗は `unavailable` です。これだけで経路の利用状況や実際の通信可否は判定できません。
+
 静的経路は `list`、アクセス制御は対応するIPバージョンの `rules`、Wi-Fi停止予定と保護者設定の共通ルールは `rules` を照合します。件数だけを読み取れる別形式では削除できません。対象が見つからない場合、番号が重複する場合、承認後に一覧の内容が変わった場合は送信しません。送信はDELETEを1回だけ行い、残りの行と付随設定を読み戻します。不一致やタイムアウト時は自動再送しません。
 
 ## 管理画面から操作を探す

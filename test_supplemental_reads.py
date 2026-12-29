@@ -78,6 +78,41 @@ class Tests(MockRouterCase):
                                   and not p.startswith("/gateway/users/")], [path, path])
         self.assertFalse(self.writes)
 
+    def test_rule_lookup_both_clients(self):
+        for family in ("ipv4", "ipv6"):
+            route = "staticroute_list" if family == "ipv4" else "staticroute_ipv6_list"
+            for name in (route, f"access_control_{family}_get"):
+                path = PATHS[name]
+                rows = [dict(id=9, active=True), dict(id=0, active=False, target="private-label")]
+                self.data[path] = (dict(active=True, list=rows) if name == route
+                                   else {family: dict(active=True, rules=rows)})
+                self.calls.clear()
+                code, cli = self.launch(["get", name, "--rule-id", "0", *ROUTER])
+                self.assertEqual(code, 0)
+                result, = self.launch(MCP, call("read_router_configuration", dict(operation=name, rule_id=0)))
+                self.assertEqual(cli, json.loads(result["content"][0]["text"]))
+                self.assertEqual(cli["settings"], dict(rule_id=0, found=True, active=False, table_active=True))
+                self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_rule_lookup_missing_unknown_and_ambiguous(self):
+        name = "staticroute_list"
+        def lookup(data):
+            return read_panel(Mock(return_value=data), name, firmware="2.1.5", rule_id=2)
+        self.assertEqual(lookup({"list": []})["settings"], dict(rule_id=2, found=False))
+        self.assertEqual(lookup({"list": [{"id": 2}]})["settings"], dict(rule_id=2, found=True, active=None))
+        for data in ([], {"rules": []}, {"list": [{"id": 2}] * 2}, {"list": [{"id": True}]},
+                     {"list": [{}]}, {"list": [], "errorCode": 1}):
+            self.assertEqual(lookup(data)["unavailable"], [name])
+
+    def test_rule_lookup_invalid_before_login(self):
+        for op, value in (("staticroute_list", None), ("staticroute_list", True), ("staticroute_list", -1),
+                          ("staticroute_list", "0"), ("about", 2)):
+            result, = self.launch(MCP, call("read_router_configuration", dict(operation=op, rule_id=value)))
+            self.assertTrue(result["isError"])
+        self.assertNotEqual(self.launch(["get", "about", "--rule-id", "0", *ROUTER])[0], 0)
+        self.assertFalse(self.calls)
+
     def test_rules_only_aggregate(self):
         rows = [dict(active=True, ip="private-label"), dict(active=False, target="private-label")]
         for name in ("staticroute_list", "staticroute_ipv6_list", "deactivation_get"):

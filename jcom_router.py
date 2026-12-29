@@ -181,7 +181,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None, temporary=False):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None, lookup_rule_id=None, temporary=False):
         if temporary and not self.base.startswith("https://"):
             raise ValueError("期限付き転送の管理者認証にはHTTPSが必要です。")
         if screen == "LOG_ANALYSIS" and (screen_options or {}).get("named_log"):
@@ -243,7 +243,7 @@ class Router:
                                                 diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file, selected_account=selected_account,
                                                 fetch=lambda kind, path: private_export.download(self, kind, path))
                     return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file, selected_account=selected_account)
-                return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type)
+                return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type, rule_id=lookup_rule_id)
             if rule_preview and isinstance(change, dict) and change.get("kind") in (*TOGGLES, ALIGN):
                 if not self.base.startswith("https://") or reply.get("readOnly", False) is not False:
                     raise ValueError("転送の切替と予約の現在IPへの変更にはHTTPSと書き込み可能な管理者が必要です。")
@@ -610,9 +610,12 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
 
 CONFIGURATION_READ = tool("read_router_configuration", "指定した設定の概要を照会。user_listは共有用かVPN用の登録件数のみ。",
                           {"operation": {"enum": list(OPERATION_NAMES)},
+                           "rule_id": {"type": "integer", "minimum": 0},
                            "account_type": {"enum": list(supplemental_reads.ACCOUNT_PATHS)}}, ["operation"])
 CONFIGURATION_READ["inputSchema"]["oneOf"] = [
-    {"properties": {"operation": {"const": supplemental_reads.USER_LIST}}, "required": ["account_type"]},
+    {"properties": {"operation": {"const": supplemental_reads.USER_LIST}}, "required": ["account_type"], "maxProperties": 2},
+    {"properties": {"operation": {"enum": sorted(supplemental_reads.LOOKUP_TABLES)}},
+     "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"operation": {"enum": [op for op in OPERATION_NAMES if op != supplemental_reads.USER_LIST]}},
      "maxProperties": 1},
 ]
@@ -872,6 +875,11 @@ def mcp(live=None, writers=None, candidate_summary=None):
                             value = live(name, args)
                         elif name=="read_router_configuration":
                             fields = {"operation", "account_type"} if args.get("operation") == supplemental_reads.USER_LIST else {"operation"}
+                            if "rule_id" in args:
+                                if args["rule_id"] is None or args.get("operation") not in OPERATION_NAMES:
+                                    raise ValueError("対象の操作とルール番号を指定してください。")
+                                supplemental_reads.validate_lookup(args["operation"], args["rule_id"])
+                                fields.add("rule_id")
                             if set(args) != fields or args["operation"] not in OPERATION_NAMES:
                                 raise ValueError("operationを1件指定してください。")
                             supplemental_reads.validate_scope(args["operation"], args.get("account_type"))
@@ -1132,6 +1140,7 @@ def main():
     rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
     g.add_argument("operation",choices=OPERATION_NAMES)
+    g.add_argument("--rule-id", type=int, dest="lookup_rule_id", help="静的経路・アクセス制御のルール番号")
     g.add_argument("--account-type", choices=tuple(supplemental_reads.ACCOUNT_PATHS), help="user_listの利用者種別")
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")
@@ -1262,6 +1271,7 @@ def main():
                     screen_options={k: v for k, v in audit.items() if k != "screen"} if name == "read_router_screen" else None,
                     changes=changes,
                     setting=audit if name == SETTING_PREVIEW["name"] else None,
+                    lookup_rule_id=audit.get("rule_id") if name=="read_router_configuration" else None,
                     account_type=audit.get("account_type") if name=="read_router_configuration" else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
                     change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
@@ -1328,6 +1338,7 @@ def main():
             value=list_reads(args.category)
         else:
             if args.command == "get":
+                supplemental_reads.validate_lookup(args.operation, args.lookup_rule_id)
                 supplemental_reads.validate_scope(args.operation, args.account_type)
                 if args.operation in scoped_reads.READS:
                     scoped_reads.path_for(args.operation, https=not args.http)
@@ -1380,6 +1391,7 @@ def main():
                                        extras=args.command == "capabilities",
                                        line_report=args.command if args.command in ("docsis", "mta") else None,
                                        operation=getattr(args,"operation",None),change=change,
+                                       lookup_rule_id=getattr(args,"lookup_rule_id",None),
                                        account_type=getattr(args,"account_type",None),
                                        screen=getattr(args, "screen", None), screen_options=screen_options, setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,

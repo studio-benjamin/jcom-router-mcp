@@ -61,6 +61,8 @@ def list_reads(category=None):
     operations.append({"name": supplemental_reads.USER_LIST, "category": "security", "status": "experimental_read",
                        "required": ["account_type"], "account_types": list(supplemental_reads.ACCOUNT_PATHS)})
     for entry in operations:
+        if entry["name"] in supplemental_reads.LOOKUP_TABLES:
+            entry["optional"] = ["rule_id"]
         if entry["name"] in supplemental_reads.DELETE_KINDS:
             entry["experimental_delete_kind"] = supplemental_reads.DELETE_KINDS[entry["name"]]
     return {"categories": dict(Counter(x["category"] for x in operations)),
@@ -78,7 +80,8 @@ def summarize_value(v,depth=0):
                 if isinstance(k,str) and SAFE_KEY.fullmatch(k) and not PRIVATE.search(k)}
     return {"type":"other"}
 
-def read_panel(request, operation, *, firmware=None, username=None, account_type=None):
+def read_panel(request, operation, *, firmware=None, username=None, account_type=None, rule_id=None):
+    supplemental_reads.validate_lookup(operation, rule_id)
     supplemental_reads.validate_scope(operation, account_type)
     if operation in scoped_reads.READS:
         return scoped_reads.read(request, operation, firmware)
@@ -87,7 +90,7 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation == admin_language.READ:
         return admin_language.panel(request, username, firmware)
     if operation in supplemental_reads.READS:
-        return supplemental_reads.read(request, operation, firmware)
+        return supplemental_reads.read(request, operation, firmware, rule_id=rule_id)
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)

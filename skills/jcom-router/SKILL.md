@@ -152,6 +152,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `wake_device` は登録端末に起動を要求する操作。対象を所有者と照合して個別承認を得る。`wake_response_received` はルーターの応答、`connected_after_request` は直後の接続状態。起動成功と断定せず自動再送しない。
 - 設定変更と端末起動要求は実機未検証。UPnPの自動公開、転送停止、予約移動によるアドレス変更、予定再起動による通信断など、該当する影響と変更前後を提示する。所有者がその1件を明示承認した場合だけ、専用オプション `--enable-experimental-changes` で公開された `apply_existing_change` に直近の `preview_id` と `confirm: true` を渡す。IDは同じプロセスで5分以内、1回のみ。失効・差分変更時は再確認し、結果不明時は再送しない。
 - `rule_states` の `rule_id` と `active` で個別の設定を照合する。一覧全体の有効状態と区別し、`null` は不明として扱う。照会に失敗した一覧から削除対象を推測しない。
+- IPv4・IPv6の静的経路とアクセス制御は `read_router_configuration` に `operation` と `rule_id` を渡して照合する。例は `{"operation":"access_control_ipv6_get","rule_id":7}`。`found` は登録有無、`active` は個別、`table_active` は一覧全体の有効状態。取得不能や番号重複は未確認として扱い、削除に進まない。
 - 静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの1件削除は `list_router_operations` の `experimental_delete_kind` と照会結果の `rule_ids` を使う。管理画面で対象と番号を照合し、接続断・許可範囲変更・停止予定解除の影響を説明する。`delete_parental_rule` は `parentalcontrol_rule_get` で確認した共通ルール番号に限定し、制限が解除され得ることを説明する。サイト・サービス・端末別の番号を流用しない。`preview_router_setting` に `kind` と `rule_id` を渡し、1件ごとに承認を得る。実機書込未検証。
 - 管理画面の表示言語は `read_router_configuration` の `language_get` で本人分だけ確認する。切替は `preview_router_setting` に `kind=set_admin_language` と `language=ja` または `en` を渡し、個別承認を得る。別アカウントを指定しない。実機未検証。
 - `list_router_operations` で個別照会の一覧を確認し、`read_router_configuration` で必要な1件を照会する。`experimental_read` は2.1.5の共通画面コードで送信先を確認した実機未検証のGET。対象機種で使えると断定しない。取得失敗や形式不明を示す `unavailable` は無効・0件と区別する。

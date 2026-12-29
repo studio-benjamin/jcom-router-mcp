@@ -325,7 +325,8 @@ SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(e
 
 FRONTEND_FORMS = json.loads(Path(__file__).with_name("frontend_forms.json").read_text(encoding="utf-8"))
 FRONTEND_BINDINGS = json.loads(Path(__file__).with_name("frontend_bindings.json").read_text(encoding="utf-8"))
-FRONTEND_DISPATCH = json.loads(Path(__file__).with_name("frontend_dispatch.json").read_text(encoding="utf-8"))["api_sites"]
+DISPATCH_SUMMARY = json.loads(Path(__file__).with_name("frontend_dispatch.json").read_text(encoding="utf-8"))
+FRONTEND_DISPATCH = DISPATCH_SUMMARY["api_sites"]
 FRONTEND_UI_CALLS = json.loads(Path(__file__).with_name("frontend_ui_calls.json").read_text(encoding="utf-8"))
 FRONTEND_ARGUMENTS = json.loads(Path(__file__).with_name("frontend_arguments.json").read_text(encoding="utf-8"))
 UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(encoding="utf-8"))
@@ -442,6 +443,7 @@ def coverage(section=None, screen=None, *, unverified_only=False, evidence=None)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,
             **({"evidence_counts": _pending_evidence(operations)} if unverified_only else {}),
+            **({"dispatch_summary": deepcopy(DISPATCH_SUMMARY)} if section is None and not unverified_only else {}),
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
 
 

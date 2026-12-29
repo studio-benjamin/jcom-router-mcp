@@ -62,6 +62,18 @@ class Tests(MockRouterCase):
         self.assertEqual((sum(bool(n) for n in counts), counts.count(0), counts.count(None)), (147, 5, 126))
         self.assertFalse(self.calls)
 
+    def test_dispatch_summary_offline_and_unfiltered_only(self):
+        _, cli = self.launch(["coverage"])
+        reply, = self.launch(["mcp"], call("get_router_coverage", {}))
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        summary = cli["dispatch_summary"]
+        self.assertEqual(summary["total_sites"], 26)
+        self.assertEqual(summary["api_sites"], {"gateway": {"logout": 4}})
+        self.assertEqual(sum(summary["state_commit_sites"].values()), 22)
+        self.assertNotIn("dispatch_summary", coverage("gateway"))
+        self.assertNotIn("dispatch_summary", coverage(unverified_only=True))
+        self.assertFalse(self.calls)
+
     def test_pending_evidence_by_scope(self):
         expected = dict(call_site=2, mapped_only=2, store_only=58, wrapper_only=2)
         self.assertEqual(coverage(unverified_only=True)["evidence_counts"], expected)

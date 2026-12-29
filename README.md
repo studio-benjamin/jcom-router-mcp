@@ -284,7 +284,7 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 | 0 | `privacy_policy_get`、`privacy_policy_set`、`restartIfList`、`firewall_ipv4_rule_delete`、`ftp_get` は割り当てのみ確認 |
 | `null` | 126件で画面メソッドへの割り当てを特定できません。未確認APIでは内部処理の有無を `frontend_arguments` で区別 |
 
-[`direct_dispatch_sites`](frontend_dispatch.json) はVuexの `dispatch` にアクション定数を直接渡す箇所のうち、対象のAPI関数まで対応付けられた数です。保存済みのJS全体で26か所を調べ、4か所が `gateway.logout` に対応しました。残りの22か所は今回の照合方法ではAPI関数に結び付きませんでした。
+[`direct_dispatch_sites`](frontend_dispatch.json) はVuexの `dispatch` にアクション定数を直接渡す箇所のうち、対象のAPI関数まで対応付けられた数です。保存済みのJS全体で26か所を調べ、4か所が `gateway.logout` に対応しました。残り22か所では、呼び出された処理が画面状態の更新を指示するだけで、API関数を直接呼んでいないことを確認しました。内訳は画面幅・端末種別・表示モードが8か所、ナビゲーション・サイドバー・ヘルプが7か所、読み込み・エラー表示が7か所です。引数なしのCLI `coverage` とMCP `get_router_coverage` の `dispatch_summary` で、全体の件数（`total_sites`）、API別（`api_sites`）、画面処理別（`state_commit_sites`）の内訳を確認できます。これらはコード上の箇所数で、実行回数やAPI定義数には加算しません。
 
 `coverage --unverified-only` と `get_router_coverage` の `unverified_only: true` では、`evidence_counts` で未確認APIの調査状況を確認できます。分類や画面を絞ると集計も連動します。各定義を下表の上から最初に該当する行に1回だけ数えます。
 

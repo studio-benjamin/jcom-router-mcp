@@ -56,6 +56,20 @@ class UIEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_ui_calls(invalid, self.fields, direct=True)
 
+    def test_dispatch_state_only_requires_complete_action(self):
+        from verify_frontend import inspect_ui_calls, inspect_state_dispatches
+        src = (self.store + ',7921:function(e,t,a){a.d(t,"j",function(){return g});var g="changeModeScreen"},'
+               'bb02:function(e,t,a){var N=a("7921");Object(R["a"])(i,N["j"],function(e,t){'
+               'var a=e.commit;a(M["Bb"],t)});s.dispatch(N["j"],1);s.dispatch(N["j"],2);s.dispatch(N["a"])}')
+        keys = []
+        direct = inspect_ui_calls(src, {}, catalog=CATALOG, direct=True, state_keys=keys)
+        self.assertEqual(direct, {"wifi": {"edit": 1}})
+        self.assertEqual(inspect_state_dispatches(src, keys), {"changeModeScreen": 2})
+        for invalid in (src.replace('],t)}', '],t);extra()}'), src.replace("return g", "return x"),
+                        src.replace('var g=', 'var g="other",g='), src + "," + src):
+            with self.assertRaises(ValueError):
+                inspect_state_dispatches(invalid, keys)
+
     def test_isolated_imports_and_calls(self):
         from verify_frontend import inspect_ui_calls
         source = self.store + self.screen + ',cc03:function(e,t,a){this.EDIT({})}'

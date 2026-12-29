@@ -53,7 +53,32 @@ BIND = re.compile(r'(?:^|,)([A-Z][A-Z0-9_]+):([\w$]+)\["(\w+)"\](?=,|$)')
 DISPATCH = re.compile(r'\.dispatch\(([\w$]+)\["(\w+)"\](?=[,)])')
 
 
-def inspect_ui_calls(source, fields, *, catalog=None, direct=False):
+def inspect_state_dispatches(source, keys):
+    """Identify Vuex actions whose body only commits UI state in the saved build."""
+    modules = re.split(r'(?:^|[,{])"?7921"?:function\(e,t,a\)\{', source)
+    if len(modules) != 2:
+        raise ValueError("画面処理の定数を確認できません。")
+    definitions = MODULE.split(modules[1], maxsplit=1)[0]
+    exports = re.findall(r'a\.d\(t,"(\w+)",function\(\)\{return ([\w$]+)\}\)', definitions)
+    values = re.findall(r'(?:var |,)([\w$]+)="(\w+)"', definitions)
+    counts = Counter()
+    for key, count in Counter(keys).items():
+        symbols = [symbol for name, symbol in exports if name == key]
+        names = [name for symbol, name in values if symbol in symbols]
+        if len(symbols) != 1 or len(names) != 1:
+            raise ValueError("画面処理の名前が一意ではありません。")
+        prefix = 'Object(R["a"])(i,N["' + key + '"],function(e'
+        # Match the complete action. Calls following a commit must not be ignored.
+        body = (r'(?:\)\{var t=e\.commit;t\(M\["\w+"\],![01]\)'
+                r'|,t\)\{var a=e\.commit;a\(M\["\w+"\],t\)'
+                r'|,t\)\{var a=e\.commit;a\(M\["ob"\],!1\);var n=\{error:t,value:!0\};a\(M\["P"\],n\))\}\)')
+        if source.count(prefix) != 1 or not re.search(re.escape(prefix) + body, source):
+            raise ValueError("画面状態だけを更新する処理か確認できません。")
+        counts[names[0]] += count
+    return dict(counts)
+
+
+def inspect_ui_calls(source, fields, *, catalog=None, direct=False, state_keys=None):
     """Count mapped methods or explicit Vuex dispatches, without executing the bundle."""
     keys = {}
     sections = {}
@@ -99,6 +124,8 @@ def inspect_ui_calls(source, fields, *, catalog=None, direct=False):
                 if key in keys:
                     name = keys[key]
                     evidence[name] = evidence.get(name, 0) + 1
+                elif state_keys is not None:
+                    state_keys.append(key)
             continue
         if 'a("7921")' not in module:
             continue
@@ -292,8 +319,10 @@ def main():
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")
         all_calls = inspect_ui_calls(source, {}, catalog=catalog)
-        direct = inspect_ui_calls(source, {}, catalog=catalog, direct=True)
-        dispatch = {"total_sites": source.count(".dispatch("), "api_sites": direct}
+        state_keys = []
+        direct = inspect_ui_calls(source, {}, catalog=catalog, direct=True, state_keys=state_keys)
+        dispatch = {"total_sites": source.count(".dispatch("), "api_sites": direct,
+                    "state_commit_sites": inspect_state_dispatches(source, state_keys)}
         if dispatch != load("frontend_dispatch.json"):
             raise ValueError("Vuex直接呼び出しの記録が一致しません。")
         counts = [n for section in all_calls.values() for n in section.values()]
@@ -305,6 +334,7 @@ def main():
         parser.error("管理画面JSとメニュー・API定義または引数の記録を照合できません。版とファイルを確認してください。")
     print(json.dumps({"screens": screen_count, "definitions": sum(len(v) for group in catalog.values() for v in group.values()),
                       "dispatch_sites": dispatch["total_sites"],
+                      "dispatch_state_sites": len(state_keys),
                       "dispatch_api_sites": sum(sum(group.values()) for group in direct.values()),
                       "with_ui_call": sum(bool(n) for n in counts),
                       "mapped_without_ui_call": counts.count(0),

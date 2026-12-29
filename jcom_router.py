@@ -15,7 +15,7 @@ from igd import IGD
 from audit import TARGET_SCREENS, combine
 from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
-from rule_preview import FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RULE_FIELDS, preview_rule
+from rule_preview import FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RULE_FIELDS, TOGGLES, preview_rule
 from existing_change import ChangeSession
 import alg
 import screen_queries
@@ -198,6 +198,9 @@ class Router:
                                                 fetch=lambda kind, path: private_export.download(self, kind, path))
                     return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file, selected_account=selected_account)
                 return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type)
+            if rule_preview and isinstance(change, dict) and change.get("kind") in tuple(TOGGLES):
+                if not self.base.startswith("https://") or reply.get("readOnly", False) is not False:
+                    raise ValueError("転送の切替にはHTTPSと書き込み可能な管理者が必要です。")
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
@@ -314,7 +317,7 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
-RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
+RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
                      "external_port": PORT, "protocol": {"enum": list(port_trigger.PROTOCOLS)},
                      "service_preset": {"enum": list(forward_presets.PRESETS)},

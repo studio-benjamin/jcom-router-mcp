@@ -34,7 +34,7 @@ import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
 from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
-from rule_preview import METHODS, preview_rule
+from rule_preview import METHODS, TOGGLES, preview_rule
 from setting_preview import READS, preview_setting
 
 
@@ -70,7 +70,9 @@ def _rule_plan(snapshot, change, row):
                 or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
                        for k in ("localPort", "externalPort"))):
             raise ValueError("転送ルールの編集形式を確認できません。")
-        if kind == "preset_forward":
+        if kind in TOGGLES:
+            target["active"] = TOGGLES[kind]
+        elif kind == "preset_forward":
             name = change["service_preset"]
             start, end, protocol = forward_presets.PRESETS[name]
             target.update(serviceType=name, protocol=protocol, localPort=dict(start=start, end=end),
@@ -95,6 +97,12 @@ def _rule_plan(snapshot, change, row):
         else:
             target["localPort"] = dict.fromkeys(("start", "end"), change["new_internal_port"])
         body = deepcopy(target)
+        if kind in TOGGLES:
+            # The UI rebuilds switch requests from displayed "start-end" strings.
+            del body["id"]
+            body["protocol"] = body["protocol"].lower()
+            for key in ("externalPort", "localPort"):
+                body[key] = {field: str(port) for field, port in body[key].items()}
     else:
         device = next(d for d in snapshot["devices"] if d.get("ipAddress") == ip and d.get("connected") is True)
         if (type(device.get("id")) is not int or not isinstance(device.get("name"), str)

@@ -6,11 +6,13 @@ import forward_presets
 from port_trigger import PROTOCOLS
 
 from audit import ip_address, ports
-from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
+from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare, response_ok
 
 BASE = ("kind", "lan_ipv4")
 FORWARD = (*BASE, "external_port", "protocol")
+TOGGLES = {"enable_forward": True, "disable_forward": False}
 RULE_FIELDS = {
+    **dict.fromkeys(TOGGLES, FORWARD),
     "preset_forward": (*FORWARD, "service_preset"),
     "change_protocol_forward": (*FORWARD, "new_protocol"),
     "rename_forward": (*FORWARD, "new_rule_label"),
@@ -23,8 +25,8 @@ RULE_FIELDS = {
     "delete_reservation": BASE,
 }
 
-RANGE_OPTIONAL = ("preset_forward", "delete_forward", "retarget_forward", "change_protocol_forward", "rename_forward")
-FORWARD_EDITS = tuple(k for k in RULE_FIELDS if k.endswith("_forward") and k != "delete_forward")
+RANGE_OPTIONAL = (*TOGGLES, "preset_forward", "delete_forward", "retarget_forward", "change_protocol_forward", "rename_forward")
+FORWARD_EDITS = tuple(k for k in RULE_FIELDS if k.endswith("_forward") and k not in ("delete_forward", "disable_forward"))
 METHODS = dict.fromkeys(RULE_FIELDS, "PUT")
 METHODS.update(delete_forward="POST", delete_reservation="DELETE")
 
@@ -89,7 +91,23 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             before.update(external_port_end=end, internal_port_end=local[1])
             if kind == "delete_forward":
                 result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
-        if kind in FORWARD_EDITS:
+        if kind in TOGGLES:
+            after = dict(before, active=TOGGLES[kind])
+            if not isinstance(row.get("serviceType"), str) or not row["serviceType"].strip():
+                return stop("転送ルール名を確認できません。")
+            if kind == "enable_forward" and not row["active"]:
+                if "triggers" not in snapshot:
+                    return stop("ポートトリガーの着信範囲を確認できません。")
+                lan = snapshot["lan"]
+                dhcp = lan["ipv4"].get("dhcp")
+                if not response_ok(lan) or not response_ok(dhcp) or dhcp.get("active") is not True:
+                    return stop("DHCPの有効状態を確認できません。")
+                if any(r.get("ipAddress") == ip and r.get("active", True) is not True for r in reservations):
+                    return stop("転送先の予約が無効または状態不明です。")
+                result["warnings"].append("指定したポートへの外部からの着信を再び許可する可能性があります。")
+            elif kind == "disable_forward" and row["active"]:
+                result["warnings"].append("ルールを残して転送を停止します。通信が途切れる場合があります。")
+        if kind in FORWARD_EDITS and not (kind == "enable_forward" and row["active"]):
             if kind in ("preset_forward", "change_protocol_forward", "change_external_forward", "rename_forward") and "triggers" not in snapshot:
                 return stop("ポートトリガーの着信範囲を確認できません。")
             new_port = change.get("new_internal_port", local[0])
@@ -141,6 +159,8 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                 return stop("変更後の転送先、予約、ポート競合を確認してください。")
             after = dict(before, internal_port=new_port, lan_ipv4=destination,
                          external_port=candidate["external_port"], protocol=candidate["protocol"])
+            if kind == "enable_forward":
+                after["active"] = True
             if kind == "preset_forward":
                 before["service_preset"] = name if row["serviceType"] == name else None
                 after = dict(checked["after_proposed"], lan_ipv4=ip, active=row["active"], service_preset=name)

@@ -382,6 +382,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 | `preview_existing_rule` | `edit_forward` | lan_ipv4, external_port, protocol, new_internal_port |
 | `preview_existing_rule` | `retarget_forward` | lan_ipv4, external_port, protocol, new_lan_ipv4（範囲の場合は external_port_end も必須） |
 | `preview_existing_rule` | `resize_forward` | lan_ipv4, external_port, external_port_end, protocol, new_range_start, new_range_end |
+| `preview_existing_rule` | `enable_forward` / `disable_forward` | lan_ipv4, external_port, protocol（範囲指定は external_port_end も必須） |
 | `preview_existing_rule` | `delete_forward` | lan_ipv4, external_port, protocol（範囲削除時は external_port_end も必須） |
 | `preview_existing_rule` | `edit_reservation` | lan_ipv4, new_lan_ipv4 |
 | `preview_existing_rule` | `delete_reservation` | lan_ipv4 |
@@ -401,6 +402,7 @@ python3 jcom_router.py preview-rule rename_forward --router 192.168.1.1 --target
 python3 jcom_router.py preview-rule edit_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-internal-port 55001
 python3 jcom_router.py preview-rule retarget_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-lan-ipv4 192.168.1.21
 python3 jcom_router.py preview-rule resize_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --external-port-end 55010 --protocol UDP --new-range-start 55000 --new-range-end 55005
+python3 jcom_router.py preview-rule disable_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP
 python3 jcom_router.py preview-rule delete_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --external-port-end 55010 --protocol UDP
 python3 jcom_router.py preview-rule delete_reservation --router 192.168.1.1 --target 192.168.1.20
 python3 jcom_router.py preview-setting reboot_schedule --router 192.168.1.1 --active on --day mon --start-time 04:00
@@ -415,6 +417,7 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 - `rename_forward` はカスタム名だけを変更します。新名は英数字・ハイフン・下線の1〜32文字です。大文字小文字を区別せず他のルールと重複する名前を拒否します。定義済みサービスの選択によるポートやプロトコルの自動変更は行いません。新名は引数に含まれるため秘密を使わないでください。応答には新旧の名前を出さず、`label_changed` で差分を示します。
 - `retarget_forward` は単一ポートまたは範囲転送の既存ルールの宛先IPだけを変更します。変更先は同じLANで管理画面が指定できる末尾1〜254のアドレスに限定し、上位3オクテットとルーターのサブネットを確認します。接続中の端末とIP予約の一致、常設転送・UPnP・トリガーとの競合を再照合します。有効な転送では外部からの通信が別の端末に届くため、公開先を確認してください。
 - `resize_forward` は既存の内外同一ポートの転送を1件だけ変更します。現在の開始・終了を完全一致で指定し、新しい内外共通の範囲を `new_range_start` と `new_range_end` で指定します。単一から範囲への拡張と、範囲から単一への縮小では、単一側の開始と終了を同じ番号にします。端末・プロトコル・有効状態は変わりません。範囲拡大で意図しないサービスが公開されないよう、変更前後のポート数と範囲を確認してください。
+- `disable_forward` は既存の1件を残して停止します。通信が途切れる可能性があります。`enable_forward` は外部からの着信を再び許可する可能性があるため、接続端末、DHCPと予約の有効状態、ほかの常設転送・UPnP・ポートトリガーとの競合を再確認します。両操作ともHTTPSと書き込み可能な管理者が必要です。範囲の一部だけは切り替えられません。全体の切替は未対応です。実機書き込みと外部からの到達性は未検証です。
 - `delete_forward` で終了ポートを省略すると単一ポートだけが対象です。範囲削除は内外の開始・終了が同じ既存ルール1件に完全一致する場合に限ります。範囲の中間だけを抜き取る分割削除はできません。実機書き込みは未検証です。
 
 初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。

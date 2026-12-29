@@ -23,6 +23,54 @@ class Tests(MockRouterCase):
     def submit(self, **options):
         return self.launch(MCP + [OPT], call("apply_router_creation", dict(CHANGE, confirm=True) | options))[0]
 
+    def current(self, **options):
+        change = dict(kind="reserve_ip", lan_ipv4=IP, confirm=True, **options)
+        reply, = self.launch(MCP + [OPT], call("apply_router_creation", change))
+        self.assertNotIn(DEV["macAddress"], str(reply))
+        self.assertNotIn(DEV["name"], str(reply))
+        return json.loads(reply["content"][0]["text"])
+
+    def test_implicit_and_explicit_current_ip_require_valid_pool(self):
+        lan = self.data["/network/lan"]["ipv4"]
+        for fields in (dict(startIP=NEW), dict(endIP=None), dict(errorCode=1), dict(active=False)):
+            self.data["/network/lan"] = dict(ipv4=dict(lan, dhcp=dict(lan["dhcp"], **fields)))
+            for extra in ({}, {"reserved_ipv4": IP}):
+                result = self.current(**extra)
+                self.assertEqual(result["status"], "review")
+                self.assertFalse(result["write_attempted"])
+            for tool in ("preview_router_change", "prepare_router_change"):
+                reply, = self.launch(MCP, call(tool, dict(kind="reserve_ip", lan_ipv4=IP)))
+                self.assertEqual(json.loads(reply["content"][0]["text"])["status"], "review")
+        self.assertFalse(self.writes)
+
+    def test_cli_current_ip_outside_pool(self):
+        lan = self.data["/network/lan"]["ipv4"]
+        self.data["/network/lan"] = dict(ipv4=dict(lan, dhcp=dict(lan["dhcp"], startIP=NEW)))
+        _, result = self.launch(["apply", "reserve_ip", *ROUTER, "--target", IP, OPT, "--confirm"])
+        self.assertEqual(result["status"], "review")
+        self.assertFalse(self.writes)
+
+    def test_current_ip_ambiguous_or_invalid_identity(self):
+        other = dict(DEV, id=11, connected=False, ipAddress=NEW, macAddress="02:00:00:00:00:02")
+        for field in ("id", "macAddress", "ipAddress"):
+            self.data[DEVICES] = [DEV, dict(other, **{field: DEV[field]})]
+            self.assertEqual(self.current()["status"], "review")
+        for fields in (dict(id=-1), dict(macAddress="00:00:00:00:00:00"),
+                       dict(macAddress="01:00:00:00:00:01"), dict(failure=True)):
+            self.data[DEVICES] = [dict(DEV, **fields)]
+            self.assertEqual(self.current()["status"], "review")
+        self.data[DEVICES] = [DEV]
+        self.data[R]["rules"] = [dict(RESERVATION, ipAddress=NEW, macAddress=other["macAddress"])]
+        self.assertEqual(self.current()["status"], "review")
+        self.assertFalse(self.writes)
+
+    def test_inactive_or_failed_new_row_is_not_verified(self):
+        for extra in (dict(active=False), dict(active=1), dict(errorCode=1), dict(success=False)):
+            self.after[R]["rules"] = [dict(BODY, ipAddress=IP, id=7, **extra)]
+            self.writes.clear()
+            self.assertEqual(self.current()["status"], "write_outcome_uncertain")
+            self.assertEqual(len(self.writes), 1)
+
     def test_mcp_new_address(self):
         result = json.loads(self.submit()["content"][0]["text"])
         self.assertEqual(result["status"], "applied_readback_verified")

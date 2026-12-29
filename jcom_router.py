@@ -274,7 +274,7 @@ class Router:
                                             and "reserved_ipv4" in change)
                     if explicit_reservation or (rule_preview and change.get("kind") in RESERVATION_EDITS):
                         snapshot["dmz"] = self._request(CATALOG["dmz_get"]["path"], auth=True)
-                    if prepare_change or apply_change or rule_preview or explicit_reservation:
+                    if prepare_change or apply_change or rule_preview or change.get("kind") == "reserve_ip":
                         snapshot["lan"]=self._request("/network/lan",auth=True)
                     if prepare_change or apply_change or rule_preview:
                         software=res["about"].get("software")

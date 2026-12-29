@@ -183,7 +183,8 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         table = "reservation"
         def matches(row):
             r = body["rule"]
-            return (_mac(row.get("macAddress")) == _mac(r["macAddress"])
+            return (response_ok(row) and row.get("active", True) is True
+                    and _mac(row.get("macAddress")) == _mac(r["macAddress"])
                     and row.get("ipAddress") == r["ipAddress"]
                     and _same(row.get("deviceId"), r["deviceId"])
                     and ("deviceName" not in row or row["deviceName"] == r["deviceName"]))

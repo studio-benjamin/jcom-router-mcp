@@ -1,7 +1,7 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
 from ipaddress import IPv4Address, IPv4Network
 
-from audit import ip_address, rows, ports
+from audit import _binding_key, _binding_mac, ip_address, rows, ports
 import port_trigger
 import forward_presets
 
@@ -10,7 +10,7 @@ KINDS=("reserve_ip","add_static_forward")
 
 def active_dhcp(data):
     for key in ("ipv4", "dhcp", None):
-        if (not isinstance(data, dict) or "error" in data or data.get("errors")
+        if (not isinstance(data, dict) or {"error", "errors", "errorCode", "failure"}.intersection(data)
                 or data.get("success", True) is not True):
             return False
         if key:
@@ -38,14 +38,30 @@ def _reservation_target(res, current, target, devices):
         valid = False
     if not valid:
         return "有効なDHCP配布範囲と管理画面で指定できる予約先を確認してください。"
-    if current == target:
-        return None
     if len(devices) != 1:
         return "現在の端末を一意に確認できません。"
     client = devices[0]
-    mac = client.get("macAddress")
-    if not isinstance(mac, str) or type(client.get("id")) is not int or client["id"] < 0:
+    key = _binding_key(client, "id")
+    if key is None:
         return "現在の端末の識別情報が不明です。"
+    device_id, mac = key
+    for row in rows(res["devices"]) + rows(res["reservation"]):
+        if row.get("success", True) is not True or {"error", "errors", "errorCode", "failure"}.intersection(row):
+            return "端末または予約の取得結果にエラーがあります。"
+    if current == target:
+        # A reservation at the existing address does not move any traffic.
+        entries = rows(res["devices"])
+        if (sum(r.get("ipAddress") == current for r in entries) != 1
+                or sum(r.get("id") == device_id for r in entries) != 1
+                or sum(_binding_mac(r) == mac for r in entries) != 1):
+            return "現在のIP、端末ID、MACアドレスを一意に確認できません。"
+        for entry in rows(res["reservation"]):
+            if (entry.get("ipAddress") == current or entry.get("deviceId") == device_id
+                    or _binding_mac(entry) == mac):
+                if (entry.get("ipAddress") != current or _binding_mac(entry) != mac
+                        or ("deviceId" in entry and _binding_key(entry, "deviceId") != key)):
+                    return "現在の端末と既存予約の識別情報が一致しません。"
+        return None
     for table in (res.get("reservation"), res.get("forwarded"), res.get("dmz")):
         if (not isinstance(table, dict) or "error" in table or table.get("errors")
                 or table.get("success", True) is not True or type(table.get("active")) is not bool):
@@ -121,10 +137,9 @@ def preview(res, change):
             "status":"review","warnings":notes}
     if kind=="reserve_ip":
         target = change.get("reserved_ipv4", ip)
-        if "reserved_ipv4" in change:
-            blocker = _reservation_target(res, ip, target, devs)
-            if blocker:
-                notes.append(blocker)
+        blocker = _reservation_target(res, ip, target, devs)
+        if blocker:
+            notes.append(blocker)
         if reservation:
             result["status"]="review" if notes else "already_configured"
         else:

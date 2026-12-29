@@ -1553,6 +1553,8 @@ python3 jcom_router.py apply add_static_forward --router 192.168.1.1 --target 19
 | `add_static_forward` | `kind`, `lan_ipv4`, `external_port`, `internal_port`, `protocol`（TCP、UDP、TCP/UDP）, `rule_label` |
 | `add_static_forward`（定義済み） | `kind`, `lan_ipv4`, `service_preset` |
 
+現在のIPをそのまま予約する場合も、`reserved_ipv4` の省略にかかわらず、プレビューから有効なDHCP配布範囲と管理画面で指定可能なアドレスかを確認します。端末一覧に同じIP・端末ID・MACの重複がある場合は、切断中の記録も含めて送信を中止します。読み戻した新規予約にエラーや無効状態があれば結果不明とし、再送しません。
+
 新規の `reserve_ip` で現在と別のアドレスを予約する場合は、端末の現在のIPを `lan_ipv4`（CLIの `--target`）、希望するIPを `reserved_ipv4`（`--reserved-ipv4`）に指定します。プレビュー・下書き・承認後の追加で同じ値を使います。予約先は有効なDHCP配布範囲内で、ルーターと上位3オクテットが一致し、末尾が1〜254の未使用アドレスに限ります。端末・予約一覧、現在のIPと予約先に関係する常設転送・UPnP・有効なDMZを確認します。一覧にない固定IPとの重複は検出できません。
 
 予約の読み戻しだけでは端末のIP切替は確認できません。次回のDHCP更新で通信が切れる場合があります。実機書き込みは未検証です。既存予約のIP変更は `edit_reservation` を使います。別端末への付け替えは管理画面で変更先の端末IDが送信されるか確認できないため未対応です。

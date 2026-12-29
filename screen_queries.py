@@ -48,7 +48,7 @@ def validate(screen, options):
         if type(options["route_checks"]) is not int or not 1 <= options["route_checks"] <= POLL_LIMIT:
             raise ValueError(f"経路結果の照会回数は1〜{POLL_LIMIT}の整数で指定してください。")
         return
-    if screen == "HOMEPAGE" and isinstance(options, dict) and set(options) == {"lan_ipv4"}:
+    if screen in ("HOMEPAGE", "DMZ") and isinstance(options, dict) and set(options) == {"lan_ipv4"}:
         if not ip_address({"ipAddress": options["lan_ipv4"]}):
             raise ValueError("接続端末のLAN内IPv4を指定してください。")
         return

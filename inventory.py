@@ -8,6 +8,7 @@ import anonymous_sharing
 import supplemental_reads
 import admin_language
 import ddns
+import dmz
 import gateway_usage
 import wireless
 import remote_rules
@@ -348,6 +349,21 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = summarize_value(devices)
+            elif screen == "DMZ" and operation == "dmz_get" and "lan_ipv4" in options:
+                data = request(CATALOG[operation]["path"], auth=True)
+                try:
+                    dmz.validate(data)
+                    panels[operation] = {"active": data["active"]}
+                    if firmware != "2.1.5":
+                        raise ValueError
+                    target = dmz.compare_target(request, CATALOG, data, options["lan_ipv4"])
+                    panels["dmz_target"] = target
+                    if target["binding"] == "unavailable":
+                        unavailable.append("dmz_target")
+                except ValueError:
+                    unavailable.append("dmz_target")
+                    if operation not in panels:
+                        unavailable.append(operation)
             elif screen == "PRIMARYWIRELESS" and operation == "ssid_bandsteering_get":
                 steering = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = wireless.steering_summary(steering)

@@ -797,6 +797,21 @@ MCPでは `preview_router_setting` に `{"kind":"set_ddns_active","active":false
 
 ### DMZ
 
+転送先を照合するにはCLIで `python3 jcom_router.py screen DMZ --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"DMZ","lan_ipv4":"192.168.1.20"}` を指定します。アドレスは例です。指定時のみLAN設定、接続端末、DHCP予約を追加照会します。設定変更や外部からの接続試験は行いません。
+
+`panels.dmz_target.matches_active_destination` は有効なDMZの宛先が指定IPと一致する場合のみ真です。端末の同一性は別項目の `binding` で確認します。
+
+| binding | 判定 |
+|---|---|
+| `connected_and_reserved` | 接続端末と有効な予約のIP・MAC・端末IDが一意に一致 |
+| `outside_lan_or_router` | LAN範囲外、ルーター自身、ネットワークまたはブロードキャストアドレス |
+| `dhcp_inactive_or_unknown` | DHCPが無効、または有効状態を確認できない |
+| `device_unconfirmed` | 接続中の端末を一意に確認できない |
+| `reservation_unconfirmed` | 有効な予約との一意な一致を確認できない |
+| `unavailable` | 照合に必要な応答を確認できない |
+
+転送先が一致しても、予約や接続端末が一致するとは限りません。結果には端末名、IP、MACを表示しません。
+
 `set_dmz` は実験対応です。実機書込未検証です。DMZを有効にすると、指定した端末がインターネットから広範な着信を受ける可能性があります。無効化するとDMZ経由の外部接続が停止します。
 
 - 無効化の差分確認は `python3 jcom_router.py preview-setting set_dmz --router 192.168.1.1 --active off` またはMCPの `preview_router_setting` に `{"kind":"set_dmz","active":false}` を指定します。現在の転送先を維持し、端末指定は受け付けません。

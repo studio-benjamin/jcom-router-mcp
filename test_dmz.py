@@ -1,7 +1,7 @@
 import json
 
 from test_existing_change import (MockRouterCase, MCP, ROUTER, ENABLE, DEV, IP, R,
-                                  RESERVATION, preview, approval)
+                                  RESERVATION, preview, approval, call)
 
 PATH = "/service/dmz"
 ON = {"kind": "set_dmz", "active": True, "lan_ipv4": IP}
@@ -84,3 +84,63 @@ class Tests(MockRouterCase):
             _, result = self.launch(args, preview(ON), action)
             self.assertTrue(result["isError"])
         self.assertFalse(self.writes)
+
+    def screen(self):
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="DMZ", lan_ipv4=IP)))
+        self.assertNotIn(IP, json.dumps(reply))
+        self.assertFalse(self.writes)
+        return json.loads(reply["content"][0]["text"])
+
+    def test_read_current_target(self):
+        self.data[PATH] = ENABLED
+        report = self.screen()
+        self.assertEqual(report["panels"]["dmz_target"], dict(matches_active_destination=True,
+                         binding="connected_and_reserved", external_reachability_tested=False))
+        for path in (PATH, "/network/lan", "/gateway/devices", R):
+            self.assertEqual(self.calls.count(("GET", path)), 1)
+
+    def test_cli_inactive_destination(self):
+        self.data[PATH] = DISABLED
+        code, report = self.launch(["screen", "DMZ", *ROUTER, "--target", IP])
+        self.assertEqual(code, 0)
+        self.assertNotIn(IP, str(report))
+        target = report["panels"]["dmz_target"]
+        self.assertFalse(target["matches_active_destination"])
+        self.assertEqual(target["binding"], "connected_and_reserved")
+        self.assertFalse(self.writes)
+
+    def test_active_destination_without_binding(self):
+        self.data[PATH] = ENABLED
+        self.data[R] = dict(self.data[R], rules=[])
+        target = self.screen()["panels"]["dmz_target"]
+        self.assertTrue(target["matches_active_destination"])
+        self.assertEqual(target["binding"], "reservation_unconfirmed")
+        self.data["/gateway/devices"] = []
+        self.assertEqual(self.screen()["panels"]["dmz_target"]["binding"], "device_unconfirmed")
+
+    def test_failed_read_cannot_confirm_binding_or_enable(self):
+        self.data[R] = dict(self.data[R], success=False)
+        report = self.screen()
+        self.assertIn("dmz_target", report["unavailable"])
+        self.assertEqual(report["panels"]["dmz_target"]["binding"], "unavailable")
+        result, = self.launch(MCP, preview(ON))
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_invalid_target_before_login(self):
+        result, = self.launch(MCP, call("read_router_screen", dict(screen="DMZ", lan_ipv4="203.0.113.1")))
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.calls)
+
+    def test_default_screen_no_extra_reads(self):
+        self.launch(["screen", "DMZ", *ROUTER])
+        self.assertNotIn(("GET", R), self.calls)
+        self.assertNotIn(("GET", "/gateway/devices"), self.calls)
+
+    def test_timeout_even_when_matching(self):
+        self.after[PATH] = ENABLED
+        self.fail_write = True
+        result = json.loads(self.apply(ON)["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)

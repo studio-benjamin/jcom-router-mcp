@@ -341,8 +341,12 @@ class ChangeSession:
                 verified = verify_add(plan.original, actual, key, plan.body)
             else:
                 verified = _verify(plan.expected, actual)
-                if verified and change["kind"] == dmz.KIND and change["active"]:
-                    verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
+                if change["kind"] == dmz.KIND:
+                    if verified and change["active"]:
+                        verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
+                    result["settings_match"] = verified
+                    verified = (verified and isinstance(reply, dict) and "error" not in reply
+                                and not reply.get("errors") and reply.get("success", True) is True)
         except (RuntimeError, RecursionError, ValueError):
             verified = False
         if verified:

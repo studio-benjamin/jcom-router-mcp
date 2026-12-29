@@ -2,13 +2,14 @@
 from state_snapshot import snapshot
 import wan_connection
 import wifi_defaults
+import guest_delete
 import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS)
-ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE)
+ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND)
 
 
 def identity(about):
@@ -22,11 +23,15 @@ def identity(about):
 def preview(request, catalog, change, about, username, capture):
     kind = change["kind"]
     fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
+    if kind == guest_delete.KIND:
+        fields = {"kind", "interface_id", "ssid_index"}
     if set(change) != fields or not isinstance(username, str) or not username.strip():
         raise ValueError("管理者と操作に必要な引数を確認してください。")
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind == guest_delete.KIND:
+        return guest_delete.preview(request, catalog["interface_get"]["path"], change, capture)
     if kind in operation_mode.TARGETS:
         return operation_mode.preview(request, catalog[operation_mode.READ]["path"], kind, capture)
     if kind in wifi_defaults.ACTIONS:
@@ -46,6 +51,8 @@ def preview(request, catalog, change, about, username, capture):
 
 
 def execute(request, catalog, plan, result):
+    if result["kind"] == guest_delete.KIND:
+        return guest_delete.execute(request, plan, result)
     if result["kind"] in operation_mode.TARGETS:
         return operation_mode.execute(request, plan, result)
     if result["kind"] in wifi_defaults.ACTIONS:

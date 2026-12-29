@@ -1,0 +1,91 @@
+"""One inactive guest SSID, identified locally by the list and detail views."""
+from state_snapshot import snapshot
+from wireless import access_summary, guests, interfaces
+
+KIND = "delete_guest_wifi"
+
+
+def _check(row):
+    if (not isinstance(row, dict) or "error" in row or row.get("errors")
+            or row.get("success", True) is not True):
+        raise ValueError("無線設定の応答を確認できません。")
+
+
+def _lists(request, path):
+    data = request(path, auth=True)
+    _check(data)
+    bands = interfaces(data)
+    lists = []
+    for i in range(min(2, len(bands))):
+        rows = request(f"/wifi/{i}/ssid", auth=True, allow_list=True)
+        guests(rows)
+        for row in rows:
+            _check(row)
+        if not any(row["index"] == 0 and row["type"] != "guest" for row in rows):
+            raise ValueError("メインSSIDを確認できません。")
+        lists.append(rows)
+    return bands, lists
+
+
+def preview(request, path, change, capture):
+    interface, index = change["interface_id"], change["ssid_index"]
+    if type(interface) is not int or interface not in (0, 1) or type(index) is not int or index <= 0:
+        raise ValueError("ゲストの帯域番号と正のSSID番号を指定してください。")
+    bands, lists = _lists(request, path)
+    if interface >= len(lists):
+        raise ValueError("対象の無線帯域がありません。")
+    rows = lists[interface]
+    selected = next((r for r in rows if r["index"] == index), None)
+    if (not selected or selected["type"] != "guest" or selected["active"] is not False
+            or not isinstance(selected.get("name"), str) or not selected["name"].strip()):
+        raise ValueError("無効化済みのゲストSSIDだけが削除対象です。")
+    endpoint = f"/wifi/{interface}/ssid/{index}"
+    detail = request(endpoint, auth=True)
+    _check(detail)
+    if (detail.get("type") != "guest" or type(detail.get("index")) is not int or detail["index"] != index
+            or detail.get("active") is not False or detail.get("name") != selected["name"]):
+        raise ValueError("ゲストSSIDの一覧と詳細が一致しません。")
+    security = detail.get("security")
+    if ("securityType" in selected and
+            (("securityType" in detail and detail["securityType"] != selected["securityType"])
+             or ("security" in detail and (not isinstance(security, dict)
+                                           or security.get("type") != selected["securityType"])))):
+        raise ValueError("ゲストSSIDの認証方式が一致しません。")
+    acl = request(endpoint + "/accessControl", auth=True)
+    _check(acl)
+    access = access_summary(acl)
+    if access["active"] or access["rule_count"]:
+        raise ValueError("アクセス制御が有効またはルールが残っているSSIDは削除できません。")
+    if capture is not None:
+        remaining = list(lists)
+        remaining[interface] = [r for r in rows if r["index"] != index]
+        capture.update(endpoint=endpoint, method="DELETE", read_path=path,
+                       original=snapshot([bands, lists, detail, acl]), expected=snapshot([bands, remaining]))
+    return dict(kind=KIND, status="preview_only", can_apply=False, write_attempted=False,
+                write_verified_on_device=False, changes_applied=False,
+                before=dict(interface_id=interface, band=bands[interface], ssid_index=index,
+                            active=False, guest_count=len(guests(rows))),
+                after_proposed=dict(delete_ssid_index=index, guest_count=len(guests(rows)) - 1),
+                warnings=["ゲストSSIDと認証設定が失われます。管理画面で帯域と番号を照合してください。"])
+
+
+def execute(request, plan, result):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None)
+    accepted = False
+    try:
+        reply = request(plan.path, {}, auth=True, method="DELETE")
+        result["write_response_received"] = True
+        _check(reply)
+        accepted = True
+    except (RuntimeError, ValueError):
+        pass
+    try:
+        result["settings_match"] = snapshot(_lists(request, plan.read_path)) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("結果不明です。再送せず管理画面でSSID一覧を確認してください。")
+    return result

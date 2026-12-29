@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 
 from audit import ip_address
+from connected_devices import resolve
 from change_contract import _mac, _same
 
 ALL_DAYS = ("sun", "tue", "wed", "thu", "fri", "sat", "mon")
@@ -174,18 +175,7 @@ def preview_trust(request, path, devices_path, change, capture):
 
 def _connected_device(request, devices_path, ip):
     devices = request(devices_path, auth=True, allow_list=True)
-    if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
-        raise RuntimeError("接続端末一覧の形式が不明です。")
-    matches = [d for d in devices if d.get("connected") is True and d.get("ipAddress") == ip]
-    if len(matches) != 1:
-        raise ValueError("接続中の端末を1台に特定できません。")
-    device_id = matches[0].get("id")
-    mac = _mac(matches[0].get("macAddress"))
-    if (type(device_id) is not int or device_id < 0 or not mac
-            or sum(d.get("id") == device_id for d in devices) != 1
-            or sum(_mac(d.get("macAddress")) == mac for d in devices) != 1):
-        raise ValueError("端末の識別情報を一意に確認できません。")
-    return matches[0]
+    return resolve(devices, ip)
 
 
 CREATIONS = {"add_managed_site": "managed_sites_get",

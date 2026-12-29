@@ -64,6 +64,6 @@ class Tests(MockRouterCase):
 
     def test_inventory(self):
         ops = {row["name"]: row["status"] for row in coverage("gateway")["operations"]}
-        self.assertEqual(set(coverage(screen="HOMEPAGE")["screens"]["HOMEPAGE"]["experimental_reads"]), set(PATHS))
+        self.assertEqual(set(coverage(screen="HOMEPAGE")["screens"]["HOMEPAGE"]["experimental_reads"]), set(PATHS) | {"devices_getOne"})
         for name in PATHS:
             self.assertEqual(ops[name], "experimental_read")

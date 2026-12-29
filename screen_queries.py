@@ -1,4 +1,5 @@
 """Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
+from audit import ip_address
 from system_settings import PERIODS
 
 TYPES = {"all": 0, "sites": 1, "services": 2, "devices": 3}
@@ -6,6 +7,10 @@ QUERIES = {"REPORTS": "generate_parental_report", "CAPTCHA": "get_login_captcha"
 
 
 def validate(screen, options):
+    if screen == "HOMEPAGE" and isinstance(options, dict) and set(options) == {"lan_ipv4"}:
+        if not ip_address({"ipAddress": options["lan_ipv4"]}):
+            raise ValueError("接続端末のLAN内IPv4を指定してください。")
+        return
     if screen == "ADVANCED_SETTING" and isinstance(options, dict) and set(options) == {"interface_id"}:
         if type(options["interface_id"]) is not int or options["interface_id"] not in range(3):
             raise ValueError("無線インターフェース番号を確認してください。")

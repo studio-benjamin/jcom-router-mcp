@@ -12,6 +12,7 @@ import ipv6_settings
 import wan_settings
 import wireless
 import channel_usage
+import connected_devices
 import firmware_settings
 import dhcp
 import link_diagnostics
@@ -82,6 +83,8 @@ def _setting_plan(change, data):
         return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN,
                     data["original"], data["expected"], data.get("identity", []))
     path = CATALOG[READS[kind]]["path"]
+    if kind == connected_devices.RENAME:
+        return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])
     if kind in firmware_settings.FIELDS:
         check = kind == firmware_settings.CHECK
         return Plan(firmware_settings.CHECK_PATH if check else path, "POST" if check else "PUT",
@@ -207,7 +210,9 @@ class ChangeSession:
             return result
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
-            if change["kind"] in wireless.RADIO_FIELDS:
+            if change["kind"] == connected_devices.RENAME:
+                actual = connected_devices.read(request, CATALOG)
+            elif change["kind"] in wireless.RADIO_FIELDS:
                 actual = wireless.radio_state(request, CATALOG, change["interface_id"])
             elif change["kind"] in wan_settings.FIELDS:
                 actual = wan_settings.read(request, CATALOG)
@@ -219,7 +224,7 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True)
             if change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
-            elif change["kind"] in ("set_guest_wifi", firmware_settings.AUTO, *ipv6_settings.FIELDS,
+            elif change["kind"] in ("set_guest_wifi", connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:

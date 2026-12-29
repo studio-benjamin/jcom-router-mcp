@@ -7,6 +7,7 @@ from pathlib import Path
 import gateway_usage
 import wireless
 import channel_usage
+import connected_devices
 import firmware_settings
 import alg
 import screen_queries
@@ -169,9 +170,9 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "gateway" and name == "check_new_update":
                     status = "experimental_action"
-                elif group == "gateway" and name == "firmware_update":
+                elif group == "gateway" and name in ("firmware_update", "devices_update"):
                     status = "experimental_change"
-                elif group == "gateway" and name in ("upgrade_status", *network_options.ACCOUNT_READS, *gateway_usage.PATHS):
+                elif group == "gateway" and name in ("devices_getOne", "upgrade_status", *network_options.ACCOUNT_READS, *gateway_usage.PATHS):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
@@ -236,6 +237,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     panels = {}
     unavailable = []
     ipv6_data = {}
+    devices = None
     for operation in page["related_reads"]:
         try:
             if screen == "HOMEPAGE" and operation == "about":
@@ -247,6 +249,9 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                         unavailable.append("uptime_seconds")
                     else:
                         panels["uptime_seconds"] = seconds
+            elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
+                devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
+                panels[operation] = summarize_value(devices)
             elif screen == "IPV6":
                 data = request(CATALOG[operation]["path"], auth=True)
                 ipv6_data[operation.split("_")[0]] = data
@@ -264,6 +269,14 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             unavailable.append("upgrade_status")
     if screen == "HOMEPAGE":
         gateway_usage.populate(request, firmware, panels, unavailable)
+        if "lan_ipv4" in options:
+            try:
+                if firmware != "2.1.5":
+                    raise ValueError
+                panels["devices_getOne"] = connected_devices.detail(
+                    request, CATALOG["devices_list"]["path"], devices, options["lan_ipv4"])
+            except (RuntimeError, ValueError):
+                unavailable.append("devices_getOne")
     if screen == "INTERNET_SETTING":
         try:
             if firmware != "2.1.5":

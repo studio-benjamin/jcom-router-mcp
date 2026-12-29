@@ -1,5 +1,5 @@
 {
-  "HOMEPAGE": {"title": "ホーム", "menus": ["A", "B"], "related_reads": ["about", "connectivity", "devices_list", "mesh_devices_list"], "experimental_reads": ["cpu_usage", "memory_usage"], "remaining": "使用率・稼働時間の実機照合"},
+  "HOMEPAGE": {"title": "ホーム", "menus": ["A", "B"], "related_reads": ["about", "connectivity", "devices_list", "mesh_devices_list"], "experimental_reads": ["cpu_usage", "memory_usage", "devices_getOne"], "experimental_change": ["rename_connected_device"], "remaining": "使用率・稼働時間・端末詳細・表示名変更の実機照合"},
   "INTERNET_SETTING": {"title": "インターネット", "menus": ["A", "B"], "related_reads": ["wan_get", "connectivity"], "experimental_reads": ["wan_get_one", "macclone_get"], "experimental_change": ["set_wan_dns", "use_automatic_dns", "set_wan_static", "set_wan_dynamic", "set_wan_mac_clone", "disable_wan_mac_clone"], "remaining": "実機照合"},
   "PRIMARYWIRELESS": {"title": "メインWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get", "ssid_bandsteering_get", "wps_get"], "experimental_reads": ["ssid_get"], "remaining": "SSID・パスワード変更、WPS、実機照合"},
   "GUESTWIRELESS": {"title": "ゲストWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get"], "experimental_reads": ["ssid_list_all"], "experimental_change": ["set_guest_wifi"], "remaining": "名前・認証・分離設定、実機照合"},

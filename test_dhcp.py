@@ -1,3 +1,4 @@
+import io
 import json
 from copy import deepcopy
 from unittest.mock import Mock
@@ -371,6 +372,21 @@ class ExpansionTests(MockRouterCase):
         self.assertFalse(self.writes)
         self.after[LAN]["ipv4"]["subnet"] = "255.0.0.0"
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_expand_ambiguous_reply_with_matching_readback(self):
+        original = self.transport
+
+        def reject(req, timeout):
+            response = original(req, timeout)
+            if req.get_method() == "PUT":
+                return io.BytesIO(b'{"success":true,"errors":[]}')
+            return response
+
+        self.transport = reject
+        result = json.loads(self.perform()[1]["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
 
     def test_expand_pool_mcp_one_write(self):

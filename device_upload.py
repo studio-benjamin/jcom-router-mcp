@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import stat
 
+from audit import response_ok
 from private_export import LIMIT
 
 KIND = "restore_router_backup"
@@ -103,7 +104,7 @@ def execute(request, plan, result, upload, identity):
     try:
         reply = request(plan.path, auth=True, method="POST", device_upload_data=upload)
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

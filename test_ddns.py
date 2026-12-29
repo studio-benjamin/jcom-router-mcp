@@ -223,15 +223,17 @@ class HostnameTests(MockRouterCase):
         def reject(req, timeout):
             response = original(req, timeout)
             if req.get_method() == "PUT":
-                return io.BytesIO(b'{"success":false}')
+                return io.BytesIO(json.dumps(payload).encode())
             return response
 
         self.transport = reject
-        result = json.loads(self.perform()[1]["content"][0]["text"])
-        self.assertTrue(result["settings_match"])
-        self.assertIsNone(result["changes_applied"])
-        self.assertEqual(result["status"], "write_outcome_uncertain")
-        self.assertEqual(len(self.writes), 1)
+        for payload in ({"success": False}, {"success": True, "failure": True}):
+            self.writes.clear()
+            result = json.loads(self.perform()[1]["content"][0]["text"])
+            self.assertTrue(result["settings_match"])
+            self.assertIsNone(result["changes_applied"])
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertEqual(len(self.writes), 1)
 
 
 @patch.dict(os.environ, JCOM_DDNS_TARGET="private-label.example", JCOM_DDNS_NEW_TOKEN="private-label-new")

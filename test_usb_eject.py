@@ -25,7 +25,7 @@ class Tests(MockRouterCase):
     def transport(self, req, timeout):
         reply = super().transport(req, timeout)
         if self.reject and req.full_url.endswith("/remove"):
-            return io.BytesIO(b'{"error":"private-label"}')
+            return io.BytesIO(json.dumps(self.reject).encode())
         return reply
 
     def perform(self, change=CHANGE):
@@ -80,7 +80,9 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
 
     def test_no_retry(self):
-        for self.reject, self.fail_write, rows in ((True, False, [OTHER]), (False, True, [OTHER]),
+        for self.reject, self.fail_write, rows in (({"error": "private-label"}, False, [OTHER]),
+                                                    ({"success": True, "failure": True}, False, [OTHER]),
+                                                    (False, True, [OTHER]),
                                                     (False, False, []), (False, False, None),
                                                     (False, False, [dict(OTHER, name="changed")])):
             self.writes.clear()

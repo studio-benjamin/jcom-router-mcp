@@ -2,6 +2,7 @@
 from copy import deepcopy
 from urllib.parse import urlencode
 
+from audit import response_ok
 import port_trigger
 import remote_rules
 from state_snapshot import snapshot
@@ -253,8 +254,7 @@ def execute_management(request, catalog, plan, result):
     try:
         reply = request(plan.path, plan.body, auth=True, method="PUT")
         result["write_response_received"] = True
-        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
-                    and reply.get("success", True) is True)
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

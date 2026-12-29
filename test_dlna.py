@@ -23,7 +23,7 @@ class Tests(MockRouterCase):
     def transport(self, req, timeout):
         response = super().transport(req, timeout)
         if self.reject and req.get_method() == "POST" and req.full_url.endswith("/scan"):
-            return io.BytesIO(b'{"error":"private-label"}')
+            return io.BytesIO(json.dumps(self.reject).encode())
         return response
 
     def perform(self, kind=dlna.ENABLE, **extra):
@@ -88,12 +88,13 @@ class Tests(MockRouterCase):
             self.assertEqual(len(self.writes), 1)
 
     def test_rejected_scan(self):
-        self.reject = True
         self.data[PATH] = ON
-        result = json.loads(self.perform(dlna.SCAN)[1]["content"][0]["text"])
-        self.assertEqual(result["status"], "write_outcome_uncertain")
-        self.assertFalse(result["scan_verified"])
-        self.assertEqual(len(self.writes), 1)
+        for self.reject in ({"error": "private-label"}, {"errorCode": 1, "success": True}):
+            self.writes.clear()
+            result = json.loads(self.perform(dlna.SCAN)[1]["content"][0]["text"])
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertFalse(result["scan_verified"])
+            self.assertEqual(len(self.writes), 1)
 
     def test_ticket_privacy_and_inventory(self):
         session = ChangeSession(device_action=dlna.ENABLE)

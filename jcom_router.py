@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Standalone, local diagnostic helper for the J:COM HUMAX HGJ310V4."""
 import argparse
 import base64

@@ -79,3 +79,19 @@ class Tests(MockRouterCase):
         result = self.run_mcp(REBOOT, ENABLE, FLAG, REBOOT)[1]
         self.assertEqual(json.loads(result["content"][0]["text"])["status"], "device_action_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+    def test_conflicting_success_never_retries(self):
+        base = dict(self.reply, success=True)
+        for key, value in (("errorCode", 1), ("failure", True), ("errors", [])):
+            with self.subTest(key=key):
+                self.reply = {**base, key: value}
+                self.writes.clear()
+                code, result = self.launch(["apply-setting", REBOOT, *ROUTER, ENABLE, FLAG, REBOOT, "--confirm"])
+                self.assertNotEqual(code, 0)
+                self.assertEqual(result["status"], "device_action_uncertain")
+                self.assertEqual(len(self.writes), 1)
+                self.writes.clear()
+                _, reply, replay = self.run_mcp(RESET, ENABLE, FLAG, RESET)
+                self.assertEqual(json.loads(reply["content"][0]["text"])["status"], "device_action_uncertain")
+                self.assertTrue(replay["isError"])
+                self.assertEqual(len(self.writes), 1)

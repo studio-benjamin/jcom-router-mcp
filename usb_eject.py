@@ -1,4 +1,5 @@
 """One USB removal request using a freshly resolved name, never a caller-provided path."""
+from audit import response_ok
 from state_snapshot import snapshot
 
 READ = "usb_get"
@@ -11,8 +12,7 @@ def _valid_id(value):
 
 
 def _check(data):
-    if (not isinstance(data, dict) or "error" in data or data.get("errors")
-            or data.get("success", True) is not True):
+    if not response_ok(data):
         raise ValueError("USBの応答を確認できません。")
 
 

@@ -1,4 +1,5 @@
 """Shared DLNA form and explicit library scan. No directory or name input."""
+from audit import response_ok
 from state_snapshot import snapshot
 from supplemental_reads import READS
 
@@ -55,7 +56,7 @@ def execute(request, plan, result, payload):
     try:
         reply = request(plan.path, payload, auth=True, method=plan.method)
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

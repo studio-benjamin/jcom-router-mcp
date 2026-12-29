@@ -273,7 +273,7 @@ def execute_address(request, catalog, plan, result, captured, same_device):
     try:
         reply = request(plan.path, captured["lan_payload"], auth=True, method="PUT")
         result["write_response_received"] = True
-        accepted = _valid_object(reply) and not {"errorCode", "failure"}.intersection(reply)
+        accepted = _valid_response(reply)
     except (RuntimeError, ValueError):
         pass
     try:

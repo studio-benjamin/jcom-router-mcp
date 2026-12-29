@@ -1,6 +1,7 @@
 """Wi-Fi deactivation forms observed in the shared UI. No global toggle."""
 import re
 
+from audit import response_ok
 from state_snapshot import snapshot
 
 READ = "deactivation_get"
@@ -159,8 +160,7 @@ def execute(request, plan, result, original):
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
         result["write_response_received"] = True
-        accepted = (isinstance(reply, dict) and not {"error", "errorCode", "failure"}.intersection(reply)
-                    and not reply.get("errors") and reply.get("success", True) is True)
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

@@ -482,8 +482,7 @@ def execute_active_mode(request, plan, result):
     try:
         reply = request(plan.path, plan.body, auth=True, method="PUT")
         result["write_response_received"] = True
-        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
-                    and reply.get("success", True) is True)
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

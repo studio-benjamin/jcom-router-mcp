@@ -188,7 +188,7 @@ def execute(request, catalog, plan, result, captured, fetch=None):
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
         result["write_response_received"] = True
-        accepted = ("error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = (response_ok(reply)
                     and isinstance(reply.get("location"), str) and bool(reply["location"].strip())
                     and all(type(reply.get(k)) is int and reply[k] > 0 for k in ("retryAfter", "maxRetry")))
     except RuntimeError:

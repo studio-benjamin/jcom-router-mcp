@@ -118,6 +118,7 @@ class Tests(UploadCase):
 
     def test_uncertain(self):
         for self.fail_write, self.reply, self.after in ((True, {}, {}), (False, {"error": "private-label"}, {}),
+                                                       (False, {"success": True, "failure": True}, {}),
                                                        (False, {}, {"/gateway/about": None})):
             self.writes.clear()
             result = json.loads(self.perform()[1]["content"][0]["text"])
@@ -148,7 +149,7 @@ class FirmwareTests(UploadCase):
         self.preview = call("preview_router_setting", {"kind": restore.UPGRADE})
 
     def test_mcp_one_upload_per_session(self):
-        for fail in (True, False):
+        for fail, self.reply in ((True, {}), (False, {"success": True, "errorCode": 1}), (False, {})):
             self.fail_write = fail
             self.writes.clear()
             first, reply, repeat, denied = self.launch(MCP + [ENABLE] + self.args,
@@ -159,7 +160,7 @@ class FirmwareTests(UploadCase):
             result = json.loads(reply["content"][0]["text"])
             self.assertFalse(result["upgrade_verified"])
             self.assertIsNone(result["changes_applied"])
-            self.assertEqual(result["status"], "device_action_uncertain" if fail else "upgrade_response_received")
+            self.assertEqual(result["status"], "device_action_uncertain" if fail or self.reply else "upgrade_response_received")
             self.assertTrue(repeat["isError"])
             self.assertTrue(denied["isError"])
             self.assertEqual(self.writes, [("POST", self.endpoint)])

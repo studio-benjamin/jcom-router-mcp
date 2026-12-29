@@ -3,6 +3,7 @@ from copy import deepcopy
 from ipaddress import IPv6Address, IPv6Network
 import re
 
+from audit import response_ok
 from state_snapshot import snapshot
 
 ACTIVE = "set_ipv6_active"
@@ -288,8 +289,7 @@ def execute(request, catalog, plan, result):
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
         result["write_response_received"] = True
-        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
-                    and reply.get("success", True) is True)
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

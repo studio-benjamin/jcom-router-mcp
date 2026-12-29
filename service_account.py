@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 
+from audit import response_ok
 from state_snapshot import snapshot
 from supplemental_reads import ACCOUNT_PATHS
 
@@ -121,7 +122,7 @@ def execute(request, plan, result, captured):
         else:
             reply = request(plan.path + "/" + str(captured["account_id"]), {}, auth=True, method="DELETE")
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
     try:

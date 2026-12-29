@@ -276,15 +276,19 @@ class ActiveGuestTests(MockRouterCase):
 
 
 class GuestIsolationOffTests(MockRouterCase):
+    kind = "disable_active_guest_isolation"
+    internet_only = False
+    proposed = dict(active=True, APIsolate=False)
+    wrong_permission = "isolate_active_guest"
+
     def setUp(self):
         super().setUp()
-        self.kind = "disable_active_guest_isolation"
         self.change = dict(RENAME, kind=self.kind)
         self.data["/gateway/about"]["serialNo"] = "private-label"
-        self.row = dict(ROW, active=True, APIsolate=True, webUIAccess=False)
+        self.row = dict(ROW, active=True, APIsolate=True, webUIAccess=False, internetOnly=self.internet_only)
         self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN],
                           THIRD: [MAIN], TARGET: self.row, ACL: EMPTY})
-        self.expected = dict(self.row, APIsolate=False)
+        self.expected = dict(self.row, **self.proposed)
         self.after.update({PATH: [MAIN, self.expected], TARGET: self.expected})
 
     def perform(self, **extra):
@@ -296,7 +300,10 @@ class GuestIsolationOffTests(MockRouterCase):
         preview = json.loads(first["content"][0]["text"])
         self.assertEqual(preview["expires_in_seconds"], 30)
         self.assertTrue(preview["before"]["APIsolate"])
-        self.assertEqual(preview["after_proposed"], dict(active=True, APIsolate=False))
+        self.assertEqual(preview["after_proposed"], self.proposed)
+        if self.internet_only:
+            self.assertTrue(preview["before"]["internetOnly"])
+            self.assertIn("LAN", str(preview["warnings"]))
         self.assertIn("第三者", str(preview["warnings"]))
         self.assertIn("applied_readback_verified", str(last))
         self.assertTrue(replay["isError"])
@@ -306,7 +313,7 @@ class GuestIsolationOffTests(MockRouterCase):
     def test_cli_requires_separate_permission(self):
         args = ["apply-setting", self.kind, *ROUTER, "--interface-id", "0", "--ssid-index", "1"]
         self.assertEqual(self.launch(args)[1]["status"], "preview_only")
-        for flags in ([ENABLE], [ENABLE, FLAG, "isolate_active_guest"], [ENABLE, FLAG, self.kind, "--http"]):
+        for flags in ([ENABLE], [ENABLE, FLAG, self.wrong_permission], [ENABLE, FLAG, self.kind, "--http"]):
             self.launch(args + flags + ["--confirm"])
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, self.kind, "--confirm"])[0], 0)
@@ -317,7 +324,7 @@ class GuestIsolationOffTests(MockRouterCase):
         self.data[TARGET] = {k: v for k, v in self.row.items() if k != "webUIAccess"}
         self.data[PATH] = [MAIN, self.data[TARGET]]
         self.assertTrue(self.perform()[0]["isError"])
-        for override in (dict(internetOnly=True), dict(APIsolate=False), dict(webUIAccess=True),
+        for override in (dict(internetOnly=not self.internet_only), dict(APIsolate=False), dict(webUIAccess=True),
                          dict(accessControl=True), dict(active=False), dict(security=dict(type="WPA2-PSK"))):
             row = dict(self.row, **override)
             self.data.update({PATH: [MAIN, row], TARGET: row})
@@ -325,10 +332,32 @@ class GuestIsolationOffTests(MockRouterCase):
         self.assertFalse(self.writes)
 
     def test_drift_and_failed_readback(self):
-        self.stale[THIRD] = [dict(MAIN, active=False)]
+        self.stale[THIRD] = [dict(MAIN, active=not MAIN["active"])]
         self.assertTrue(self.perform()[1]["isError"])
         self.assertFalse(self.writes)
+        self.calls.clear()
         self.stale.clear()
         self.after[ACL] = dict(EMPTY, active=True)
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
+
+
+class GuestInternetOnlyOffTests(GuestIsolationOffTests):
+    kind = "disable_active_guest_internet_only"
+    internet_only = True
+    proposed = dict(active=True, APIsolate=True, internetOnly=False)
+    wrong_permission = "disable_active_guest_isolation"
+
+    def test_reject_inverse_permission(self):
+        first, last = self.launch(MCP + [ENABLE, FLAG, "restrict_active_guest_to_internet"],
+                                  call("preview_router_setting", self.change), approval())
+        self.assertNotIn("applied_readback_verified", str((first, last)))
+        self.assertFalse(self.writes)
+
+    def test_unexpected_isolation_loss(self):
+        changed = dict(self.expected, APIsolate=False)
+        self.after.update({PATH: [MAIN, changed], TARGET: changed})
+        _, last, replay = self.perform()
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", TARGET, self.expected)])

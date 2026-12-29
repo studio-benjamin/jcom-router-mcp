@@ -226,7 +226,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作188件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計205件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作189件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計206件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -620,8 +620,9 @@ python3 jcom_router.py preview-setting set_guest_internet_only --router 192.168.
 | `isolate_active_guest` | 端末間分離だけをオンにする |
 | `disable_active_guest_isolation` | 端末間分離だけを解除する。インターネット専用設定と管理画面へのアクセス（`webUIAccess`）が両方とも無効と確認できる場合に限ります。認証なしのゲストに接続した第三者が他の端末と通信できる可能性があります |
 | `restrict_active_guest_to_internet` | インターネット専用と端末間分離を両方オンにする |
+| `disable_active_guest_internet_only` | インターネット専用設定だけを解除する。端末間分離が有効で管理画面へのアクセスが無効の場合に限ります。分離は維持しますが、第三者がLAN内の機器にアクセスできる可能性があります |
 
-MCPの `preview_router_setting` には `kind`、`interface_id`（0か1）、`ssid_index`（正の番号）を渡します。`set_active_guest_hidden` のみ `active` も必要です。名前変更、有効なゲストの表示切替、端末間分離の解除は全帯域の一覧を照合します。有効なゲストのインターネット専用設定の解除は未対応です。実際の遮断効果は未検証です。CLIでの確認例は次のとおりです。
+MCPの `preview_router_setting` には `kind`、`interface_id`（0か1）、`ssid_index`（正の番号）を渡します。`set_active_guest_hidden` のみ `active` も必要です。名前変更、有効なゲストの表示切替、端末間分離またはインターネット専用設定の解除は全帯域の一覧を照合します。ゲストのSSID更新形式と共通の設定項目はコードで確認しました。ゲスト画面でのインターネット専用スイッチの表示と実際の通信への影響は未確認です。CLIでの確認例は次のとおりです。
 
 ```sh
 python3 jcom_router.py preview-setting rename_active_guest_wifi --router 192.168.1.1 --interface-id 0 --ssid-index 1
@@ -629,6 +630,7 @@ python3 jcom_router.py preview-setting set_active_guest_hidden --router 192.168.
 python3 jcom_router.py preview-setting isolate_active_guest --router 192.168.1.1 --interface-id 0 --ssid-index 1
 python3 jcom_router.py preview-setting disable_active_guest_isolation --router 192.168.1.1 --interface-id 0 --ssid-index 1
 python3 jcom_router.py preview-setting restrict_active_guest_to_internet --router 192.168.1.1 --interface-id 0 --ssid-index 1
+python3 jcom_router.py preview-setting disable_active_guest_internet_only --router 192.168.1.1 --interface-id 0 --ssid-index 1
 ```
 
 既定はdry-runです。HTTPSで `--enable-experimental-changes` と `--enable-device-action` に対象の操作名を指定し、CLIは `apply-setting` と `--confirm`、対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。再照合後に設定全体をPUTで1回送信し、ゲスト画面の各帯域の一覧・対象の詳細・アクセス制御を読み戻します。通信失敗や想定外の差分があれば再送せず管理画面で確認してください。

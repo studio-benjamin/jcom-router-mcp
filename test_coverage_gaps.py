@@ -179,6 +179,21 @@ class Tests(MockRouterCase):
         self.assertEqual(by_name["change_password"]["mapped_ui_call_sites"], 1)
         self.assertFalse(by_name["printer_remove"]["candidate_screens"])
 
+    def test_offline_navigation(self):
+        code, cli = self.launch(["coverage", "--screen", "all"])
+        reply, = self.launch(["mcp"], call("get_router_coverage", {"screen": "all"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        self.assertFalse(self.calls or self.writes)
+        for menu, count in (("A", 43), ("B", 35)):
+            row = cli["navigation"][menu]
+            self.assertEqual(row["route_count"], count)
+            self.assertEqual(row["menu_screens"] + len(row["parent_redirects"]) + len(row["outside_menu"]), count)
+            self.assertEqual(row["outside_menu"], {"LOGIN": "login", "NOT_FOUND": "HOMEPAGE"})
+            self.assertIsNone(row["parent_redirects"]["SECURITY"]["child_screen"])
+            self.assertEqual(row["parent_redirects"]["LAN"]["child_screen"], "LANSETTING")
+        self.assertNotIn("navigation", coverage(screen="LANSETTING"))
+
     def test_menu_conditions_by_role_and_mode(self):
         for gaps in (False, True):
             args = ["coverage", "--screen", "all"] + (["--unverified-only"] if gaps else [])

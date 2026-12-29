@@ -323,6 +323,7 @@ FRONTEND = json.loads(Path(__file__).with_name("frontend_catalog.json").read_tex
 SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(encoding="utf-8"))
 
 
+NAVIGATION = json.loads(Path(__file__).with_name("frontend_navigation.json").read_text(encoding="utf-8"))
 FRONTEND_FORMS = json.loads(Path(__file__).with_name("frontend_forms.json").read_text(encoding="utf-8"))
 FRONTEND_BINDINGS = json.loads(Path(__file__).with_name("frontend_bindings.json").read_text(encoding="utf-8"))
 DISPATCH_SUMMARY = json.loads(Path(__file__).with_name("frontend_dispatch.json").read_text(encoding="utf-8"))
@@ -346,6 +347,7 @@ def coverage(section=None, screen=None, *, unverified_only=False, evidence=None)
         if unverified_only:
             return _screen_gaps(screen, evidence)
         return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
+                **({"navigation": deepcopy(NAVIGATION)} if screen == "all" else {}),
                 "changes_applied": False,
                 "note": "menusはADMINの表示候補、menu_conditionsは画面と親メニューの動作モード・権限・WAN指定です。空のmodesは指定なし。実機の表示や操作権限は未確認です。"}
     if section is not None and (not isinstance(section, str) or section not in FRONTEND):

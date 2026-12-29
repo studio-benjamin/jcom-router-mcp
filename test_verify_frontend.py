@@ -196,6 +196,27 @@ class MenuTests(unittest.TestCase):
     catalog = {"HOME": {"menus": ["A"], "menu_conditions": {
         "A": {"modes": ["ROUTER", "BRIDGE"], "roles": ["ADMIN"]}}}}
 
+    def test_navigation_requires_complete_route_classification(self):
+        from verify_frontend import inspect_menus, verify_menus
+        source = "".join(
+            'uNAMESPACE=NAMESPACE["ub"].ADMIN,{path:NAMESPACE["b"].LOGIN.url,name:"login",component:x,activeMode:[],roles:[],show:!1},'
+            '{path:NAMESPACE["b"].HOMEPAGE.url,name:"vhome",component:x,activeMode:[],roles:[uNAMESPACE],show:!0},'
+            '{path:NAMESPACE["b"].LAN.url,show:!0,activeMode:[],roles:[uNAMESPACE],redirect:{name:"lan"},children:['
+            '{path:NAMESPACE["b"].LANSETTING.url,name:"lan",component:x,show:!0,activeMode:[],roles:[uNAMESPACE]}]},'
+            '{path:NAMESPACE["b"].NOT_FOUND.url,name:"notfound",redirect:{name:"vhome"},show:!1}'.replace("NAMESPACE", ns)
+            for ns in ("fe", "pe"))
+        nav = {}
+        pages = inspect_menus(source, navigation=nav)
+        catalog = {k: {"menus": ["A", "B"], "menu_conditions": v} for k, v in pages.items()}
+        self.assertEqual(verify_menus(source, catalog, nav), 2)
+        self.assertEqual(nav["A"]["parent_redirects"]["LAN"]["child_screen"], "LANSETTING")
+        for changed in (source.replace('name:"lan"', 'name:"other"', 1),
+                        source.replace('name:"vhome"', 'name:"other"', 1),
+                        source.replace("LOGIN.url", "OTHER.url", 1),
+                        source + '{path:fe["b"].EXTRA.url,show:!1}'):
+            with self.assertRaises(ValueError):
+                verify_menus(changed, catalog, nav)
+
     def test_literal_menu(self):
         from verify_frontend import verify_menus
         self.assertEqual(verify_menus(self.source, self.catalog), 1)

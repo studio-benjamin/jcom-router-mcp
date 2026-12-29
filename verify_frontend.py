@@ -359,7 +359,7 @@ def verify_account_forms(source, forms):
             raise ValueError(error)
 
 
-def inspect_menus(source):
+def inspect_menus(source, *, navigation=None):
     """Read literal menu and leaf declarations. Never infer runtime access from a route."""
     screens = {}
     for menu, namespace in (("A", "fe"), ("B", "pe")):
@@ -397,15 +397,30 @@ def inspect_menus(source):
         # The two saved route tables use one flat array of leaves per parent.
         parent = prefix + r'((?:[^{}]|\{name:"\w+"\})+?),children:\['
         parents = {}
+        redirects = {}
         for match in re.finditer(parent, source):
             if "show:!0" not in match[2]:
                 raise ValueError("親メニューの表示条件が不明です。")
             group = dict(name=match[1], **parse_conditions(match[2]))
+            if navigation is not None:
+                target = re.findall(r'redirect:\{name:"(\w+)"\}', match[2])
+                if len(target) != 1 or match[1] in redirects:
+                    raise ValueError("親メニューの遷移先が不明です。")
+                redirects[match[1]] = {"target_name": target[0], "child_screen": None}
             pos = match.end()
             while True:
                 child = leaf.match(source, pos)
                 if not child or child[1] in parents:
                     raise ValueError("親メニューの子画面が不明または重複しています。")
+                if navigation is not None:
+                    names = re.findall(r'(?:^|,)name:"(\w+)"', child[2])
+                    route = redirects[match[1]]
+                    if len(names) != 1 or "show:!0" not in child[2]:
+                        raise ValueError("子画面の名前が不明です。")
+                    if names[0] == route["target_name"]:
+                        if route["child_screen"] is not None:
+                            raise ValueError("遷移先の子画面が重複しています。")
+                        route["child_screen"] = child[1]
                 parents[child[1]] = group
                 pos = child.end()
                 if source.startswith("]}", pos):
@@ -424,13 +439,33 @@ def inspect_menus(source):
             if menu in page:
                 raise ValueError("画面定義が重複しています。")
             page[menu] = conditions
+        if navigation is not None:
+            visible = [key for key, entries in screens.items() if menu in entries]
+            paths = re.findall(prefix, source)
+            expected = visible + list(redirects) + ["LOGIN", "NOT_FOUND"]
+            if Counter(paths) != Counter(expected):
+                raise ValueError("画面経路に未分類または重複があります。")
+            leaves = dict(leaf.findall(source))
+            login = leaves.get("LOGIN", "")
+            fallback = ('{path:' + namespace + '["b"].NOT_FOUND.url,name:"notfound",'
+                        'redirect:{name:"vhome"},show:!1}')
+            if (not login.startswith('name:"login",') or "component:" not in login
+                    or not login.endswith(",activeMode:[],roles:[],show:!1")
+                    or fallback not in source or not leaves.get("HOMEPAGE", "").startswith('name:"vhome",')):
+                raise ValueError("ログイン画面または未定義経路の処理が一致しません。")
+            navigation[menu] = {"route_count": len(paths), "menu_screens": len(visible),
+                                "outside_menu": {"LOGIN": "login", "NOT_FOUND": "HOMEPAGE"},
+                                "parent_redirects": redirects}
     if not screens:
         raise ValueError("画面定義がありません。")
     return screens
 
 
-def verify_menus(source, catalog):
-    screens = inspect_menus(source)
+def verify_menus(source, catalog, expected_navigation=None):
+    navigation = {} if expected_navigation is not None else None
+    screens = inspect_menus(source, navigation=navigation)
+    if navigation != expected_navigation:
+        raise ValueError("メニューの遷移先が一致しません。")
     if screens != {name: page.get("menu_conditions") for name, page in catalog.items()}:
         raise ValueError("画面の表示条件が一致しません。")
     for name, definitions in screens.items():
@@ -464,7 +499,9 @@ def main():
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return
         verify_account_forms(source, load("frontend_forms.json"))
-        screen_count = verify_menus(source, load("screen_catalog.json"))
+        navigation = load("frontend_navigation.json")
+        screen_count = verify_menus(source, load("screen_catalog.json"), navigation)
+        http["ui_routes"] = sum(row["route_count"] for row in navigation.values())
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")
         all_calls = inspect_ui_calls(source, {}, catalog=catalog)

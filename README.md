@@ -257,7 +257,11 @@ MCPでは `read_router_configuration` に `{"operation":"staticroute_list","rule
 | 初期スキャン | ADMINを含む | TECHNICIAN・ROOT・DEVELOPERのみ |
 | ファームウェア更新・動作モード | ADMINを含む | DEVELOPERのみ |
 
-保存済みの画面コードを使う `verify_frontend.py` は、35画面の条件と管理者向け一覧を照合します。
+CLIの `coverage --screen all` とMCPの `get_router_coverage` による `{"screen":"all"}` の結果には、[画面遷移の一覧](frontend_navigation.json)が `navigation` として含まれます。Aは画面32・親メニュー9・メニュー外2の計43定義、Bは画面27・親メニュー6・メニュー外2の計35定義です。メニュー外はログイン画面と未定義の経路からホームへの転送です。これらは追加の操作APIには数えません。
+
+`parent_redirects` の `target_name` は親メニューを開いたときの遷移先名です。同じ親の子画面名と一致するときだけ `child_screen` に画面IDを示します。Aの `SECURITY`、`ADVANCED`、`TROUBLESHOOTING` とBの `SECURITY` は一致せず `null` です。実際の遷移は未確認です。
+
+保存済みの画面コードを使う `verify_frontend.py` は、35画面の条件と管理者向け一覧に加えて、両メニューの経路定義78件（`ui_routes`）を照合します。
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 

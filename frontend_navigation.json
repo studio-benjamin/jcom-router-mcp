@@ -1,0 +1,82 @@
+{
+  "A": {
+    "route_count": 43,
+    "menu_screens": 32,
+    "outside_menu": {
+      "LOGIN": "login",
+      "NOT_FOUND": "HOMEPAGE"
+    },
+    "parent_redirects": {
+      "INTERNET": {
+        "target_name": "internetsetting",
+        "child_screen": "INTERNET_SETTING"
+      },
+      "WIRELESS": {
+        "target_name": "primarywireless",
+        "child_screen": "PRIMARYWIRELESS"
+      },
+      "LAN": {
+        "target_name": "lansetting",
+        "child_screen": "LANSETTING"
+      },
+      "PARENTAL": {
+        "target_name": "managedsites",
+        "child_screen": "MANAGED_SITES"
+      },
+      "SECURITY": {
+        "target_name": "filtering",
+        "child_screen": null
+      },
+      "SERVICE": {
+        "target_name": "ddns",
+        "child_screen": "DDNS"
+      },
+      "ADVANCED": {
+        "target_name": "vnetwork",
+        "child_screen": null
+      },
+      "TROUBLESHOOTING": {
+        "target_name": "vinitialscan",
+        "child_screen": null
+      },
+      "MANAGEMENT": {
+        "target_name": "firmwareupdate",
+        "child_screen": "FIRMWARE_UPDATE"
+      }
+    }
+  },
+  "B": {
+    "route_count": 35,
+    "menu_screens": 27,
+    "outside_menu": {
+      "LOGIN": "login",
+      "NOT_FOUND": "HOMEPAGE"
+    },
+    "parent_redirects": {
+      "INTERNET": {
+        "target_name": "internetsetting",
+        "child_screen": "INTERNET_SETTING"
+      },
+      "WIRELESS": {
+        "target_name": "primarywireless",
+        "child_screen": "PRIMARYWIRELESS"
+      },
+      "LAN": {
+        "target_name": "lansetting",
+        "child_screen": "LANSETTING"
+      },
+      "SECURITY": {
+        "target_name": "vfirewall",
+        "child_screen": null
+      },
+      "ADVANCED": {
+        "target_name": "network",
+        "child_screen": "NETWORK"
+      },
+      "MANAGEMENT": {
+        "target_name": "initialscan",
+        "child_screen": "INITIAL_SCAN"
+      }
+    }
+  }
+}

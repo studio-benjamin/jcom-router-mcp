@@ -25,6 +25,7 @@ import wan_settings
 import wireless
 import remote_rules
 import supplemental_reads
+import scoped_reads
 import admin_language
 import ddns
 import ssid_access
@@ -149,6 +150,8 @@ class Router:
         return value
 
     def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None):
+        if operation in scoped_reads.READS:
+            scoped_reads.path_for(operation, https=self.base.startswith("https://"))
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -853,6 +856,8 @@ def main():
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
             def live(name, audit=None):
+                if name == "read_router_configuration" and audit["operation"] in scoped_reads.READS:
+                    scoped_reads.path_for(audit["operation"], https=not args.http)
                 if name == "read_router_configuration" and audit["operation"] == supplemental_reads.USER_LIST and args.http:
                     raise ValueError("利用者件数の照会にはHTTPSが必要です。")
                 if changes is not None and name in (RULE_PREVIEW["name"], SETTING_PREVIEW["name"]):
@@ -921,6 +926,8 @@ def main():
         else:
             if args.command == "get":
                 supplemental_reads.validate_scope(args.operation, args.account_type)
+                if args.operation in scoped_reads.READS:
+                    scoped_reads.path_for(args.operation, https=not args.http)
                 if args.operation == supplemental_reads.USER_LIST and args.http:
                     raise ValueError("利用者件数の照会にはHTTPSが必要です。")
             if args.command in ("preview", "prepare", "apply") and args.kind == "reserve_ip" and any(

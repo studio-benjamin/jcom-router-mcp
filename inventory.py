@@ -7,6 +7,7 @@ from pathlib import Path
 import audit
 import anonymous_sharing
 import supplemental_reads
+import scoped_reads
 import admin_language
 import ddns
 import dmz
@@ -34,7 +35,7 @@ from parental import TABLES, summarize_table
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
-OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS, admin_language.READ, supplemental_reads.USER_LIST)
+OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS, *scoped_reads.READS, admin_language.READ, supplemental_reads.USER_LIST)
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
 PRIVATE=re.compile(r"password|passwd|passphrase|secret|token|credential|macaddress|username|pre.?shared|\bpin\b|wifikey|privatekey|publickey|psk|ssid(?:name)?$|host(?:name)?$|url|linklocal|e.?mail|serial|phone",re.I)
 SAFE_KEY=re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,45}$")
@@ -46,6 +47,9 @@ def list_reads(category=None):
     operations = [{"name": n, "category": x["category"], "status": "read"} for n, x in CATALOG.items()]
     operations.extend({"name": n, "category": group, "status": "experimental_read"}
                       for n, (group, _) in supplemental_reads.READS.items())
+    operations.extend({"name": n, "category": "system", "status": "experimental_read",
+                       "device_verified": False, "required_environment": key, "https_required": True}
+                      for n, (_, key) in scoped_reads.READS.items())
     operations.append({"name": admin_language.READ, "category": "system", "status": "experimental_read",
                        "experimental_change_kind": admin_language.CHANGE})
     operations.append({"name": supplemental_reads.USER_LIST, "category": "security", "status": "experimental_read",
@@ -70,6 +74,8 @@ def summarize_value(v,depth=0):
 
 def read_panel(request, operation, *, firmware=None, username=None, account_type=None):
     supplemental_reads.validate_scope(operation, account_type)
+    if operation in scoped_reads.READS:
+        return scoped_reads.read(request, operation, firmware)
     if operation == supplemental_reads.USER_LIST:
         return supplemental_reads.account_count(request, account_type, firmware)
     if operation == admin_language.READ:
@@ -235,7 +241,7 @@ def coverage(section=None, screen=None, *, unverified_only=False):
                 status = "unverified"
                 if method == "DELETE" and name in supplemental_reads.DELETE_APIS:
                     status = "experimental_change"
-                elif method == "GET" and name in supplemental_reads.READS:
+                elif method == "GET" and name in (*supplemental_reads.READS, *scoped_reads.READS):
                     status = "experimental_read"
                 elif method == "GET" and name in CATALOG:
                     status = "read"

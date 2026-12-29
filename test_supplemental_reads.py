@@ -1,5 +1,7 @@
 import json
-from unittest.mock import Mock
+import os
+from unittest.mock import Mock, patch
+import scoped_reads
 
 from inventory import CATALOG, coverage, list_reads, read_panel
 from supplemental_reads import READS
@@ -26,13 +28,26 @@ PATHS = {
 
 
 class Tests(MockRouterCase):
+    def transport(self, req, timeout):
+        response = super().transport(req, timeout)
+        response.status = 202 if req.full_url.endswith("logName=Pending") else 200
+        return response
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Pending")
+    def test_pending_log_is_unavailable(self):
+        path = "/service/log?logName=Pending"
+        self.data[path] = {"log": []}
+        _, result = self.launch(["get", "log_get_type", *ROUTER])
+        self.assertEqual(result["unavailable"], ["log_get_type"])
+        self.assertEqual(self.calls.count(("GET", path)), 1)
+
     def test_catalog_and_coverage(self):
         self.assertEqual(set(READS), set(PATHS))
         catalog = list_reads()
-        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS) + 2)
+        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS) + len(scoped_reads.READS) + 2)
         statuses = {row["name"]: row["status"] for row in catalog["operations"]}
         self.assertEqual({k for k, v in statuses.items() if v == "read"}, set(CATALOG))
-        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, {*PATHS, "language_get", "user_list"})
+        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, {*PATHS, *scoped_reads.READS, "language_get", "user_list"})
         ops = {row["name"]: row for row in coverage()["operations"]}
         for name in PATHS:
             self.assertEqual(ops[name]["method"], "GET")
@@ -178,11 +193,57 @@ class Tests(MockRouterCase):
             read_panel(request, "user_list", firmware="2.1.6", account_type="vpn")
         request.assert_not_called()
 
-    def test_unresolved_gets_are_documented_and_not_executable(self):
+    @patch.dict(os.environ, {}, clear=True)
+    def test_scoped_gets_require_local_configuration(self):
         pending = {row["name"]: row["reason"] for row in coverage()["operations"]
                    if row["method"] == "GET" and row["status"] == "unverified"}
-        self.assertEqual(set(pending), {"log_get_type", "legaldoc_privacy_get", "legaldoc_terms_get"})
-        for name in pending:
+        self.assertFalse(pending)
+        for name in scoped_reads.READS:
             reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
             self.assertTrue(reply["isError"])
         self.assertFalse(self.calls)
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Test_Log-1", JCOM_UI_COUNTRY_CODE="Xx")
+    def test_local_scopes_cli_mcp(self):
+        for name, path in (("log_get_type", "/service/log?logName=Test_Log-1"),
+                           ("legaldoc_privacy_get", "/cpe/legaldoc/privacy/Xx"),
+                           ("legaldoc_terms_get", "/cpe/legaldoc/terms/Xx")):
+            with self.subTest(name=name):
+                self.calls.clear()
+                self.data[path] = {"log": ["hidden"], "hidden": "hidden"}
+                code, cli = self.launch(["get", name, *ROUTER])
+                self.assertEqual(code, 0)
+                reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
+                self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+                self.assertEqual(cli["settings"], {"log_count": 1} if name == "log_get_type"
+                                 else {"json_field_count": 2})
+                for secret in ("hidden", "Test_Log-1", "Xx"):
+                    self.assertNotIn(secret, str(cli))
+                self.assertEqual(self.calls.count(("GET", path)), 2)
+                self.assertFalse(self.writes)
+
+    def test_invalid_local_and_remote_selectors(self):
+        for name, (_, key) in scoped_reads.READS.items():
+            for value in ("../", "abc?", "X&", "1", "a"*33, "Xx\n", "あい"):
+                with patch.dict(os.environ, {key: value}):
+                    self.assertNotEqual(self.launch(["get", name, *ROUTER])[0], 0)
+            with patch.dict(os.environ, {key: "XX"}):
+                self.assertNotEqual(self.launch(["get", name, *ROUTER, "--http"])[0], 0)
+                for args, opts in [({"operation": name}, ["--http"]), ({"operation": name, "type": "XX"}, [])]:
+                    reply, = self.launch(MCP + opts, call("read_router_configuration", args))
+                    self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
+    @patch.dict(os.environ, JCOM_UI_LOG_NAME="Test", JCOM_UI_COUNTRY_CODE="XX")
+    def test_scoped_failures_no_retry(self):
+        for name in scoped_reads.READS:
+            request = Mock()
+            with self.assertRaises(ValueError):
+                read_panel(request, name, firmware="2.1.6")
+            request.assert_not_called()
+            for data in ({}, {"success": True}, {"error": "hidden"}, RuntimeError("hidden")):
+                request = Mock(side_effect=[data])
+                result = read_panel(request, name, firmware="2.1.5")
+                self.assertEqual(result["unavailable"], [name])
+                self.assertNotIn("hidden", str(result))
+                request.assert_called_once()

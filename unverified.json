@@ -35,7 +35,6 @@
     "webaccess_update": "無線側からの管理画面アクセスを変更する項目と対象範囲が未確認"
   },
   "service": {
-    "log_get_type": "ログ名の指定値が未確認。ログ抽出条件の分類番号とは区別が必要",
     "portforwarding_active": "転送機能の有効切替の送信項目と既存の転送ルールへの影響が未確認",
     "porttriggering_active": "ポートトリガーの有効切替の送信項目と既存の動的転送への影響が未確認",
     "staticroute_create": "IPv4経路の宛先・ネットマスク・次ホップの送信形式が未確認",
@@ -68,10 +67,6 @@
     "parentalcontrol_filter_delete": "一覧から分類番号と削除対象のフィルター番号を一意に対応付ける方法が未確認",
     "managed_sites_trust_computer_delete": "サイト制限の除外登録を削除するIDと一覧のdeviceIdとの対応が未確認",
     "managed_services_trust_computer_delete": "サービス制限の除外登録を削除する呼び出し元と対象IDの対応が未確認"
-  },
-  "cpe": {
-    "legaldoc_privacy_get": "プライバシー文書の国コードの指定値が未確認",
-    "legaldoc_terms_get": "利用規約の国コードの指定値が未確認"
   },
   "mediashare": {
     "printer_remove": "取り外すプリンターの識別項目と印刷中の判定方法が未確認"

@@ -43,7 +43,7 @@ def guests(rows):
     return result
 
 
-def _primary(data):
+def _ssid_summary(data):
     state = _state(data)
     security = data.get("security")
     state["security"] = _security(security.get("type")) if isinstance(security, dict) else None
@@ -195,6 +195,53 @@ def _radio(data):
     return state
 
 
+def _access_summary(data):
+    if (not isinstance(data, dict) or type(data.get("active")) is not bool
+            or type(data.get("allow")) is not bool or type(data.get("maxRules")) is not int
+            or not isinstance(data.get("rules"), list) or len(data["rules"]) > data["maxRules"]
+            or any(not isinstance(row, dict) for row in data["rules"])
+            or data.get("error") or data.get("success", True) is not True):
+        raise ValueError("SSIDのアクセス制御を確認できません。")
+    return {"active": data["active"], "allow": data["allow"],
+            "rule_count": len(data["rules"]), "max_rules": data["maxRules"]}
+
+
+def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
+    """Only follow a primary or guest entry already resolved on the current screen."""
+    guest = screen == "GUESTWIRELESS"
+    entries = panels.get(SCREENS[screen], [])
+    entry = next((row for row in entries if row["interface_id"] == interface_id), None)
+    selected = entry
+    if guest and entry:
+        selected = next((row for row in entry["guests"] if row["ssid_index"] == ssid_index), None)
+    if selected is None:
+        if guest:
+            unavailable.append("ssid_get")
+        unavailable.append("ssid_accesscontrol_get")
+        return
+    path = f"/wifi/{interface_id}/ssid/{ssid_index}"
+    scope = {"interface_id": interface_id, "band": entry["band"], "ssid_index": ssid_index}
+    if guest:
+        try:
+            detail = request(path, auth=True)
+            if (not isinstance(detail, dict) or detail.get("type") != "guest"
+                    or type(detail.get("index")) is not int or detail["index"] != ssid_index
+                    or detail.get("active") is not selected["active"] or detail.get("error")
+                    or detail.get("success", True) is not True):
+                raise ValueError
+            summary = _ssid_summary(detail)
+            if selected["security"] is not None and summary["security"] != selected["security"]:
+                raise ValueError
+            panels["ssid_get"] = dict(scope, **summary)
+        except (ValueError, RuntimeError):
+            unavailable.extend(("ssid_get", "ssid_accesscontrol_get"))
+            return
+    try:
+        panels["ssid_accesscontrol_get"] = dict(scope, **_access_summary(request(path + "/accessControl", auth=True)))
+    except (ValueError, RuntimeError):
+        unavailable.append("ssid_accesscontrol_get")
+
+
 def read_details(request, screen, bands, unavailable):
     details = []
     for index, band in enumerate(bands):
@@ -205,7 +252,12 @@ def read_details(request, screen, bands, unavailable):
             if screen == "GUESTWIRELESS":
                 value = {"guests": guests(request(base + "/ssid", auth=True, allow_list=True))}
             elif screen == "PRIMARYWIRELESS":
-                value = _primary(request(base + "/ssid/0", auth=True))
+                detail = request(base + "/ssid/0", auth=True)
+                if (not isinstance(detail, dict) or detail.get("error") or detail.get("success", True) is not True
+                        or detail.get("type") == "guest" or type(detail.get("index", 0)) is not int
+                        or detail.get("index", 0) != 0):
+                    raise ValueError("メインSSIDを確認できません。")
+                value = _ssid_summary(detail)
             elif screen == "ADVANCED_SETTING":
                 value = _radio(request(base + "/radio", auth=True))
             else:

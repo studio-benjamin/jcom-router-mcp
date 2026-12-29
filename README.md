@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り15、認証処理3、実験的な新規追加10、実験的な既存設定変更44、実験的な操作8（端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認138です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り16、認証処理3、実験的な新規追加10、実験的な既存設定変更44、実験的な操作8（端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認137です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -244,14 +244,20 @@ CLIの `screen` とMCPの `read_router_screen` で確認できます。下記の
 
 | 画面 | 追加照会 | 表示対象 |
 |---|---|---|
-| PRIMARYWIRELESS | ssid_get | メインの有効状態、認証方式、非公開・端末分離設定 |
-| GUESTWIRELESS | ssid_list_all | 先頭2インターフェースのゲスト番号、有効状態、認証方式 |
+| PRIMARYWIRELESS | ssid_get、ssid_accesscontrol_get | メインの有効状態、認証方式、非公開・端末分離設定、指定時のみアクセス制御 |
+| GUESTWIRELESS | ssid_list_all、ssid_get、ssid_accesscontrol_get | 先頭2インターフェースのゲスト番号、有効状態、認証方式。指定時のみ非公開・端末分離・インターネット限定設定とアクセス制御 |
 | ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・候補一覧・帯域幅・出力・無線規格・拡張方向・802.11n保護、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
 
 ```sh
 python3 jcom_router.py screen GUESTWIRELESS --router 192.168.1.1
+python3 jcom_router.py screen GUESTWIRELESS --router 192.168.1.1 --interface-id 0 --ssid-index 1
+python3 jcom_router.py screen PRIMARYWIRELESS --router 192.168.1.1 --interface-id 0 --ssid-index 0
 python3 jcom_router.py preview-setting set_guest_wifi --router 192.168.1.1 --interface-id 0 --ssid-index 1 --active off
 ```
+
+MCPの `read_router_screen` では、例えば `{"screen":"GUESTWIRELESS","interface_id":0,"ssid_index":1}` で対象を指定します。メインは番号0、ゲストはそのインターフェースの一覧にある正の番号を使います。番号を両方省略するとアクセス制御は照会しません。
+
+`ssid_accesscontrol_get` は有効状態（`active`）、許可リスト方式かどうか（`allow`）、登録件数（`rule_count`）と上限（`max_rules`）だけを対象番号・帯域とともに返します。個別の登録内容は表示しません。ゲスト詳細では取得できた場合に限り `hiddenSSID`、`APIsolate`、`internetOnly` を返します。項目の欠落や `unavailable` は無効や0件を意味しません。アクセス制御の変更は未対応です。
 
 MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`、`ssid_index`、`active`（真偽値）を指定します。番号は例です。SSID名やパスワードは表示しません。管理画面で対象を照合し、有効化によるゲスト接続の許可や無効化による切断を確認してください。メインの番号0は指定できません。有効化は WPA2-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSK に限定します。承認後に有効状態だけを1回送信し、同じインターフェースの一覧全体を照合します。実機書き込みは未検証です。
 
@@ -661,7 +667,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | CPU・メモリ使用率と稼働時間の照会、再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更、更新状況・更新有無の照会、自動更新設定は実験対応。即時再起動、更新開始、初期化、管理アカウント変更など未実装 |
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | 接続端末の個別照合・表示名変更、WAN側IPv4接続方式・DNS・MACクローン、LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・WAN側IPv6・端末種別・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
-| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会、チャネル測定と共有結果の集計、ゲストと無線の有効切替、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。SSID名・パスワード変更、WPSのPIN方式など未実装 |
+| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・SSID別アクセス制御・無線詳細の照会、チャネル測定と共有結果の集計、ゲストと無線の有効切替、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。SSID名・パスワード変更、WPSのPIN方式など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |

@@ -25,7 +25,7 @@ class Tests(MockRouterCase):
     def test_metadata(self):
         apis = {r["name"]: r["status"] for r in coverage("wifi")["operations"]}
         self.assertEqual({k for k, v in apis.items() if v == "experimental_read"},
-                         {"ssid_get", "ssid_list_all", "radio_get", "scan_result"})
+                         {"ssid_get", "ssid_list_all", "radio_get", "scan_result", "ssid_accesscontrol_get"})
         self.assertEqual(apis["ssid_active"], "experimental_change")
 
     def test_guest_mcp(self):
@@ -36,6 +36,78 @@ class Tests(MockRouterCase):
         self.assertEqual(second["guests"], [])
         self.assertNotIn(("GET", "/wifi/2/ssid"), self.calls)
         self.assertFalse(self.writes)
+
+    def selected_guest(self, index=1):
+        args = dict(screen="GUESTWIRELESS", interface_id=0, ssid_index=index)
+        result, = self.launch(MCP, call("read_router_screen", args))
+        self.assertFalse(result.get("isError"))
+        self.assertFalse(self.writes)
+        return json.loads(result["content"][0]["text"])
+
+    def test_guest_detail_mcp_redacted(self):
+        self.data[PATH + "/1"] = dict(GUEST, hiddenSSID=True, APIsolate=True, internetOnly=False,
+                                      security={"type": "WPA2-PSK", "personal": {"password": "private-label"}})
+        self.data[PATH + "/1/accessControl"] = dict(active=True, allow=False, maxRules=10,
+                                                    rules=[{"id": 1, "macAddress": "private-label"}])
+        result = self.selected_guest()
+        self.assertEqual(result["unavailable"], [])
+        scope = dict(interface_id=0, band="2.4g", ssid_index=1)
+        self.assertEqual(result["panels"]["ssid_get"], dict(scope, active=False, security="WPA2-PSK",
+                                                            hiddenSSID=True, APIsolate=True, internetOnly=False))
+        self.assertEqual(result["panels"]["ssid_accesscontrol_get"],
+                         dict(scope, active=True, allow=False, max_rules=10, rule_count=1))
+        self.assertEqual(self.calls.count(("GET", PATH + "/1/accessControl")), 1)
+
+    def test_primary_access_cli(self):
+        self.data["/wifi"] = {"interfaces": ["2.4g"]}
+        self.data["/wifi/wps"] = {}
+        self.data["/wifi/bandsteering"] = {}
+        self.data[PATH + "/0"] = MAIN
+        self.data[PATH + "/0/accessControl"] = dict(active=False, allow=True, maxRules=8, rules=[])
+        _, result = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER, "--interface-id", "0", "--ssid-index", "0"])
+        self.assertEqual(result["panels"]["ssid_accesscontrol_get"],
+                         dict(interface_id=0, ssid_index=0, band="2.4g", active=False, allow=True,
+                              max_rules=8, rule_count=0))
+        self.assertEqual(self.calls.count(("GET", PATH + "/0")), 1)
+        self.assertFalse(self.writes)
+
+    def test_guest_absent_or_changed_never_follows_access_path(self):
+        self.assertIn("ssid_get", self.selected_guest(99)["unavailable"])
+        self.assertNotIn(("GET", PATH + "/99"), self.calls)
+        for detail in (MAIN, dict(GUEST, index=True), dict(GUEST, active=True),
+                       dict(GUEST, security={"type": "NONE"})):
+            self.data[PATH + "/1"] = detail
+            self.assertIn("ssid_accesscontrol_get", self.selected_guest()["unavailable"])
+        self.assertNotIn(("GET", PATH + "/1/accessControl"), self.calls)
+
+    def test_guest_bad_access_data_keeps_ssid_detail(self):
+        self.data[PATH + "/1"] = dict(GUEST, security={"type": "WPA2-PSK"})
+        for changes in ({"active": 1}, {"allow": 1}, {"maxRules": True}, {"rules": ["private-label"]},
+                        {"rules": [{}, {}]}, {"success": False}):
+            acl = dict(active=True, allow=False, maxRules=1, rules=[])
+            acl.update(changes)
+            self.data[PATH + "/1/accessControl"] = acl
+            result = self.selected_guest()
+            self.assertEqual(result["unavailable"], ["ssid_accesscontrol_get"])
+            self.assertIn("ssid_get", result["panels"])
+
+    def test_reject_invalid_selectors_before_login(self):
+        for args in (dict(screen="GUESTWIRELESS", interface_id=2, ssid_index=1),
+                     dict(screen="GUESTWIRELESS", interface_id=0, ssid_index=True),
+                     dict(screen="GUESTWIRELESS", interface_id=0, ssid_index=0),
+                     dict(screen="PRIMARYWIRELESS", interface_id=0, ssid_index=1),
+                     dict(screen="PRIMARYWIRELESS", ssid_index=0),
+                     dict(screen="GUESTWIRELESS", interface_id=0),
+                     dict(screen="REPORTS", ssid_index=1)):
+            result, = self.launch(MCP, call("read_router_screen", args))
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.calls)
+
+    def test_guest_detail_wrong_firmware(self):
+        request = Mock(return_value=BANDS)
+        result = read_screen(request, "GUESTWIRELESS", firmware="2.1.6", interface_id=0, ssid_index=1)
+        self.assertIn("ssid_accesscontrol_get", result["unavailable"])
+        request.assert_called_once_with("/wifi", auth=True, allow_list=True)
 
     def test_primary_cli(self):
         self.data["/wifi/wps"] = {}

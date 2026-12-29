@@ -187,7 +187,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "wifi" and name in ("scan", "wps_activate", "wps_cancel"):
                     status = "experimental_action"
-                elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result"):
+                elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result", "ssid_accesscontrol_get"):
                     status = "experimental_read"
                 elif group == "wifi" and name in ("ssid_active", "radio_active", "radio_change"):
                     status = "experimental_change"
@@ -304,6 +304,8 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             panels[operation] = wireless.read_details(request, screen, bands, unavailable)
         else:
             unavailable.append(operation)
+    if screen in ("PRIMARYWIRELESS", "GUESTWIRELESS") and options:
+        wireless.read_ssid(request, screen, panels, unavailable, **options)
     if screen == "ADVANCED_SETTING" and "interface_id" in options:
         index = options["interface_id"]
         try:

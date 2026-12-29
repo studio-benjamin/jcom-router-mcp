@@ -35,6 +35,15 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen in ("PRIMARYWIRELESS", "GUESTWIRELESS") and options:
+        if not isinstance(options, dict) or set(options) != {"interface_id", "ssid_index"}:
+            raise ValueError("無線インターフェース番号とSSID番号を併せて指定してください。")
+        interface, index = options["interface_id"], options["ssid_index"]
+        guest = screen == "GUESTWIRELESS"
+        if (type(interface) is not int or type(index) is not int
+                or interface not in range(2 if guest else 3) or (index < 1 if guest else index != 0)):
+            raise ValueError("メインはSSID番号0、ゲストは一覧の正の番号を指定してください。")
+        return
     if screen == "DIAGNOSTICS" and isinstance(options, dict) and set(options) == {"route_checks"}:
         if type(options["route_checks"]) is not int or not 1 <= options["route_checks"] <= POLL_LIMIT:
             raise ValueError(f"経路結果の照会回数は1〜{POLL_LIMIT}の整数で指定してください。")

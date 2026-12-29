@@ -367,14 +367,19 @@ for _kind, _fields in ADD_FIELDS.items():
 SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。HOMEPAGEはCPU・メモリ使用率と稼働時間を含みます。FIRMWARE_UPDATE・DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
           "lan_ipv4": {"type": "string", "format": "ipv4", "description": "HOMEPAGEで接続端末1台を照合"},
-          "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "ADVANCED_SETTINGのみ。共有測定結果の照会。新規測定なし"},
+          "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "無線詳細で共有測定結果を照会。メイン・ゲストではSSID番号と併用"},
+          "ssid_index": {"type": "integer", "minimum": 0, "description": "メインは0、ゲストは一覧の正の番号"},
           "route_checks": {"type": "integer", "minimum": 1, "maximum": link_diagnostics.POLL_LIMIT,
                            "description": "DIAGNOSTICSのみ。経路共有結果の最大照会回数。既定1回"},
           "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
           "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])
 SCREEN_TOOL["inputSchema"]["oneOf"] = [
+    {"properties": {"screen": {"const": "PRIMARYWIRELESS"}, "ssid_index": {"const": 0}},
+     "required": ["interface_id", "ssid_index"], "maxProperties": 3},
+    {"properties": {"screen": {"const": "GUESTWIRELESS"}, "interface_id": {"enum": [0, 1]},
+                    "ssid_index": {"minimum": 1}}, "required": ["interface_id", "ssid_index"], "maxProperties": 3},
     {"properties": {"screen": {"const": "DIAGNOSTICS"}}, "required": ["route_checks"], "maxProperties": 2},
-    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}]}},
+    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["ssid_index"]}]}},
     {"properties": {"screen": {"const": "HOMEPAGE"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "ADVANCED_SETTING"}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
@@ -615,7 +620,8 @@ def main():
     screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
     screen.add_argument("screen", choices=READABLE_SCREENS)
     screen.add_argument("--target", dest="lan_ipv4", help="ホームで照合する接続端末のIPv4")
-    screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細で共有測定結果を照会")
+    screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細の測定結果またはSSID別照会の対象")
+    screen.add_argument("--ssid-index", type=int, help="メインは0、ゲストは一覧の正の番号")
     screen.add_argument("--route-checks", type=int, choices=range(1, link_diagnostics.POLL_LIMIT + 1),
                         help="診断の共有経路結果を照会する最大回数（既定1）")
     screen.add_argument("--report-type", choices=screen_queries.TYPES)
@@ -744,7 +750,7 @@ def main():
             return mcp(live,writers)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "lan_ipv4", "route_checks") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         update_enabled = (args.command in ("apply-rule", "apply-setting")

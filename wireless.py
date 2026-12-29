@@ -44,6 +44,27 @@ def guests(rows):
     return result
 
 
+def profile_switch(row, key, value):
+    """Return the coupled Wi-Fi fields shown by the editor, never the SSID active flag."""
+    if key not in ("hiddenSSID", "APIsolate", "internetOnly") or type(value) is not bool:
+        raise ValueError("変更するスイッチの真偽値を指定してください。")
+    if row[key] is value or (key == "APIsolate" and row["internetOnly"] and not value):
+        raise ValueError("変更がないか、インターネット専用設定と競合します。")
+    edits = {key: value}
+    if key == "internetOnly":
+        if row["internetOnly"] and not row["APIsolate"]:
+            raise ValueError("インターネット専用と端末間分離の状態が一致しません。")
+        edits["APIsolate"] = True
+        warning = ("インターネット専用と端末間分離を有効にします。" if value else
+                   "専用設定の解除後は次回有効化時にLANへ接続できる可能性があります。端末間分離は維持します。")
+    elif key == "APIsolate":
+        warning = ("端末間の通信を制限します。" if value else
+                   "分離を解除すると、次回有効化時に端末間で通信できる可能性があります。")
+    else:
+        warning = "SSID非表示は認証の代わりにはなりません。"
+    return edits, warning
+
+
 def _ssid_summary(data):
     state = _state(data)
     security = data.get("security")

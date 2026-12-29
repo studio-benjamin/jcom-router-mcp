@@ -6,11 +6,12 @@ from copy import deepcopy
 from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
 from state_snapshot import snapshot
-from wireless import access_summary, guests, interfaces
+from wireless import access_summary, guests, interfaces, profile_switch
 import wps
 
 RENAME = "rename_primary_wifi"
-FLAGS = {"set_primary_hidden": "hiddenSSID", "set_primary_isolation": "APIsolate"}
+FLAGS = {"set_primary_hidden": "hiddenSSID", "set_primary_isolation": "APIsolate",
+         "set_primary_internet_only": "internetOnly"}
 FIELDS = {RENAME: ("interface_id",), **dict.fromkeys(FLAGS, ("interface_id", "active"))}
 
 
@@ -64,7 +65,7 @@ def preview(request, catalog, change, capture):
     before = dict(interface_id=index, band=state["bands"][index], ssid_index=0, active=False)
     after = dict(active=False)
     if kind == RENAME:
-        key, value = "name", os.environ.get("JCOM_PRIMARY_SSID", "")
+        value = os.environ.get("JCOM_PRIMARY_SSID", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value):
             raise ValueError("JCOM_PRIMARY_SSID に英数字・ハイフン・下線で1〜32文字を指定してください。")
         for rows in state["lists"]:
@@ -72,24 +73,23 @@ def preview(request, catalog, change, capture):
                 name = row.get("name")
                 if not isinstance(name, str) or not name.strip() or name.strip().casefold() == value.casefold():
                     raise ValueError("既存SSIDと重複するか、名前を照合できません。")
+        edits = {"name": value}
         after["name_changed"] = True
+        warning = "新しいSSID名はローカル環境で確認してください。"
     else:
-        key, value = FLAGS[kind], change["active"]
-        if (type(value) is not bool or state["detail"][key] is value
-                or (key == "APIsolate" and not value and state["detail"]["internetOnly"])):
-            raise ValueError("変更内容が不正、変更なし、またはインターネット専用設定と競合します。")
-        before[key], after[key] = state["detail"][key], value
+        edits, warning = profile_switch(state["detail"], FLAGS[kind], change["active"])
+        before.update({field: state["detail"][field] for field in edits})
+        after.update(edits)
     if capture is not None:
         expected = deepcopy(state)
-        expected["detail"][key] = value
+        expected["detail"].update(edits)
         summary = next(row for row in expected["lists"][index] if row["index"] == 0)
-        if key in summary:
-            summary[key] = value
+        summary.update({field: value for field, value in edits.items() if field in summary})
         capture.update(endpoint=f"/wifi/{index}/ssid/0", method="PUT", primary_payload=expected["detail"],
                        original=snapshot(state), expected=snapshot(expected))
     return dict(kind=kind, status="preview_only", before=before, after_proposed=after,
                 changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
-                warnings=["メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。",
+                warnings=[warning, "メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。",
                           "Wi-Fi再起動要求は送りません。読み戻しが一致しても運用時の反映は未確認です。"])
 
 

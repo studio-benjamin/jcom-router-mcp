@@ -104,3 +104,49 @@ class Tests(MockRouterCase):
         self.fail_write = True
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
+
+    def test_internet_only_coupled_put(self):
+        change = dict(HIDDEN, kind="set_primary_internet_only")
+        body = self.expect(internetOnly=True, APIsolate=True)
+        first, last = self.perform(change)
+        preview = json.loads(first["content"][0]["text"])
+        self.assertFalse(preview["before"]["internetOnly"])
+        self.assertFalse(preview["before"]["APIsolate"])
+        self.assertEqual(preview["after_proposed"], dict(active=False, internetOnly=True, APIsolate=True))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+
+    def test_internet_only_release_cli(self):
+        kind = "set_primary_internet_only"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", "--active", "off"]
+        row = dict(MAIN, internetOnly=True, APIsolate=True)
+        summary = dict(type="primary", index=0, active=False, name=row["name"], internetOnly=True)
+        self.data.update({TARGET: row, PATH: [summary]})
+        body = self.expect(APIsolate=True)
+        self.after[PATH] = [dict(summary, internetOnly=False)]
+        preview = self.launch(args)[1]
+        self.assertEqual(preview["after_proposed"], dict(active=False, internetOnly=False, APIsolate=True))
+        self.assertIn("LAN", str(preview["warnings"]))
+        self.assertNotEqual(self.launch(args + [ENABLE, FLAG, "set_primary_isolation", "--confirm"])[0], 0)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+
+    def test_internet_only_refuses_conflicts(self):
+        for isolated, kind in ((True, "set_primary_isolation"), (False, "set_primary_internet_only")):
+            row = dict(MAIN, APIsolate=isolated, internetOnly=True)
+            self.data.update({TARGET: row, PATH: [row]})
+            self.assertTrue(self.perform(dict(HIDDEN, kind=kind, active=False))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_internet_only_drift_before_approval(self):
+        row = dict(MAIN, APIsolate=True)
+        self.stale.update({TARGET: row, PATH: [row]})
+        self.assertTrue(self.perform(dict(HIDDEN, kind="set_primary_internet_only"))[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_internet_only_partial_apply(self):
+        self.expect(internetOnly=True)
+        _, last = self.perform(dict(HIDDEN, kind="set_primary_internet_only"))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)

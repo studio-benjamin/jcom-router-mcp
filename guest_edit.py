@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from guest_delete import _check, _lists, inactive_guest
 from state_snapshot import snapshot
+from wireless import profile_switch
 
 INTERNET_ONLY = "set_guest_internet_only"
 FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", INTERNET_ONLY: "internetOnly"}
@@ -50,34 +51,17 @@ def preview(request, path, change, capture):
         raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
     before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=False)
     after = {"active": False}
-    edits = {}
     if kind == RENAME:
-        key, value = "name", _new_name(lists)
+        edits = {"name": _new_name(lists)}
         after["name_changed"] = True
         warning = "ゲストは無効のままです。新しい名前は送信前にローカル環境で確認してください。"
     else:
-        key, value = FLAGS[kind], change["active"]
-        if type(value) is not bool:
-            raise ValueError("変更するスイッチの真偽値を指定してください。")
-        if row[key] is value or (key == "APIsolate" and row["internetOnly"] and not value):
-            raise ValueError("変更がないか、インターネット専用設定と競合します。")
-        before[key], after[key] = row[key], value
-        if kind == INTERNET_ONLY:
-            if row["internetOnly"] and not row["APIsolate"]:
-                raise ValueError("インターネット専用と端末間分離の状態が一致しません。")
-            # The shared Wi-Fi editor forces isolation on and never clears it on release.
-            before["APIsolate"] = row["APIsolate"]
-            edits["APIsolate"] = after["APIsolate"] = True
-            warning = ("インターネット専用を有効にし、端末間分離も有効にします。" if value else
-                       "インターネット専用を解除すると、次回有効化時にLANへ接続できる可能性があります。端末間分離は維持します。")
-            warning += "ゲストは無効のままです。共通画面の処理に基づき、実機での効果は未検証です。"
-        elif key == "APIsolate":
-            warning = "ゲストは無効のままです。分離を解除すると、次回有効化時に端末間で通信できる可能性があります。"
-        else:
-            warning = "ゲストは無効のままです。SSID非表示は認証の代わりにはなりません。"
+        edits, warning = profile_switch(row, FLAGS[kind], change["active"])
+        before.update({field: row[field] for field in edits})
+        after.update(edits)
+        warning += "ゲストは無効のままです。実機での効果は未検証です。"
     if capture is not None:
         expected = deepcopy(lists)
-        edits[key] = value
         body = dict(row, **edits)
         expected_row = expected[interface][lists[interface].index(summary)]
         expected_row.update({field: v for field, v in edits.items() if field in summary})

@@ -25,6 +25,13 @@ class Tests(MockRouterCase):
             self.assertNotIn(private, json.dumps(results))
         return results[:2]
 
+    def test_management_port_client_parity(self):
+        self.check_setting_parity(CHANGE, PATH, UPDATED, device_action=True)
+        self.writes.clear()
+        self.data[PATH] = ON
+        self.check_setting_parity(dict(kind=REMOTE, management_port=49151), PATH,
+                                  dict(ON, remoteAccess=dict(active=True, port=49151)), device_action=True)
+
     def test_only_secure_port(self):
         first, reply = self.perform()
         plan = json.loads(first["content"][0]["text"])

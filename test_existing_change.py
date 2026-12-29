@@ -91,6 +91,19 @@ class MockRouterCase(unittest.TestCase):
             return [json.loads(line)["result"] for line in stdout.getvalue().splitlines()]
         return code, json.loads(stdout.getvalue() or "null")
 
+    def check_setting_parity(self, change, path, expected, *, device_action=False):
+        """Require one identical PUT and verified readback through each client."""
+        args = MCP + [ENABLE]
+        if device_action:
+            args.extend(["--enable-device-action", change["kind"]])
+        self.after[path] = expected
+        first, last, replay = self.launch(args, call("preview_router_setting", change), approval(), approval())
+        self.assertEqual(json.loads(first["content"][0]["text"])["status"], "preview_only")
+        self.assertEqual(json.loads(last["content"][0]["text"])["status"], "applied_readback_verified")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", path, expected)])
+        self.check_cli(change, device_action=device_action)
+
     def check_cli(self, change, *, device_action=False, status="applied_readback_verified"):
         """Replay one successful MCP fixture through the CLI with fresh transport logs."""
         expected = self.writes

@@ -32,6 +32,8 @@ class Tests(MockRouterCase):
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", path, body)])
         self.assertEqual(self.calls.count(("GET", path)), 3)
+        if path == TIME:
+            self.check_cli(change)
 
     def test_zone_catalog(self):
         from system_settings import ZONES
@@ -128,6 +130,10 @@ class Tests(MockRouterCase):
 
     def test_add(self):
         self.check_change(ADD, TIME, dict(DATA, ntp=dict(active=True, server=[HOST, "other.test"])))
+
+    def test_edit_ntp_client_parity(self):
+        self.check_setting_parity(dict(kind="edit_ntp_server", server_number=1, ntp_host="other.test"),
+                                  TIME, dict(DATA, ntp=dict(active=True, server=["other.test"])))
 
     def test_edit_cli_dry_run(self):
         args = ["apply-setting", "edit_ntp_server", *ROUTER, "--server-number", "1", "--ntp-host", "other.test"]

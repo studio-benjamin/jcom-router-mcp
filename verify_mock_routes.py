@@ -59,6 +59,9 @@ def body_matches(contract, data):
 
 def run(index):
     observed = {"cli": set(), "mcp": set()}
+    kinds = {entry: set() for entry in observed}
+    write_routes = {(row["section"], row["name"]) for row in inventory.coverage()["operations"]
+                    if row["status"] in ("experimental_change", "experimental_create", "experimental_action")}
     checked = {entry: set() for entry in observed}
     mismatches = {entry: set() for entry in observed}
     original = urllib.request.Request.__init__
@@ -69,12 +72,20 @@ def run(index):
         frame = sys._getframe(1)
         if frame.f_code is not request_code:
             return
+        kind = None
         while frame and frame.f_code not in (jcom_router.main.__code__, jcom_router.mcp.__code__):
+            if frame.f_code is jcom_router.Router.diagnostics.__code__:
+                state = frame.f_locals
+                if state["approved"] is not None or state["apply_change"]:
+                    change = state["setting"] or state["change"]
+                    kind = change.get("kind") if isinstance(change, dict) else None
             frame = frame.f_back
         if frame:
             entry = "mcp" if frame.f_code is jcom_router.mcp.__code__ else "cli"
             key, contract = match_route(index, req.get_method(), req.selector.removeprefix("/api/v1"))
             observed[entry].add(key)
+            if kind and key in write_routes:
+                kinds[entry].add(kind)
             if contract:
                 checked[entry].add(key)
                 if not body_matches(contract, req.data):
@@ -86,7 +97,7 @@ def run(index):
         result = unittest.TextTestRunner(verbosity=0).run(suite)
     if not result.wasSuccessful():
         raise SystemExit(1)
-    return observed, checked, mismatches
+    return observed, checked, mismatches, kinds
 
 
 def run_with_schemas(index):
@@ -137,12 +148,15 @@ def main():
         results, schema_report = run_with_schemas(index)
     else:
         results = run(index)
-    observed, checked, mismatches = results
+    observed, checked, mismatches, kinds = results
+    expected_kinds = set(jcom_router.READS) | set(jcom_router.METHODS) | set(jcom_router.KINDS)
     expected = {(r["section"], r["name"]) for r in inventory.coverage()["operations"] if r["status"] != "unverified"}
     report = {}
     for entry, keys in observed.items():
         report[entry] = {
             "matched": len(keys & expected),
+            "observed_change_kinds": len(kinds[entry] & expected_kinds),
+            "missing_change_kinds": sorted(expected_kinds - kinds[entry]),
             "body_checked": len(checked[entry]),
             "body_mismatches": [".".join(k) for k in sorted(mismatches[entry])],
             "missing": [".".join(k) for k in sorted(expected - keys)],

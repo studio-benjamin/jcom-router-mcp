@@ -150,6 +150,14 @@ class Tests(MockRouterCase):
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
 
+    def test_network_switch_client_parity(self):
+        for kind, field, active in (("set_wan_ping_blocking", "wanBlocking", False),
+                                    ("set_icmpv6_blocking", "icmpv6Blocking", True),
+                                    ("set_multicast", "multicast", True)):
+            with self.subTest(kind=kind):
+                self.writes.clear()
+                self.check_setting_parity(dict(kind=kind, active=active), PATH, dict(OPTIONS, **{field: active}))
+
     def test_wan_ping_only(self):
         expected = dict(OPTIONS, wanBlocking=False)
         self.verify(dict(kind="set_wan_ping_blocking", active=False), "PUT", PATH, expected, PATH, expected)

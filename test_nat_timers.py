@@ -23,6 +23,17 @@ class Tests(MockRouterCase):
         self.assertNotIn("8443", str((first, reply)))
         return first, reply
 
+    def test_timer_client_parity(self):
+        for kind, field, seconds in ((TCP, "natTcpTimer", 1500), (UDP, "natUdpTimer", 1500),
+                                     ("set_nat_tcp_timer", "natTcpTimer", 432000),
+                                     ("set_nat_udp_timer", "natUdpTimer", 30)):
+            with self.subTest(kind=kind):
+                self.writes.clear()
+                change = {"kind": kind}
+                if kind not in (TCP, UDP):
+                    change["timer_seconds"] = seconds
+                self.check_setting_parity(change, PATH, dict(CURRENT, **{field: seconds}), device_action=True)
+
     def test_cli_tcp(self):
         args = ["apply-setting", TCP, *ROUTER]
         self.assertEqual(self.launch(args)[1]["status"], "preview_only")

@@ -8,6 +8,7 @@ import guest_delete
 import guest_edit
 import primary_edit
 import ddns
+import dhcp
 import firewall
 import usb_eject
 import private_export
@@ -24,7 +25,7 @@ REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 NO_ARGUMENTS = (*FIXED, ddns.HOSTNAME, ddns.TOKEN, ddns.CREDENTIALS, ddns.SWITCH, ddns.INITIAL, *primary_edit.SHARED, *parental.ACTIVE_MODES, *network_options.FIXED_TIMERS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.NAMED_LOG, private_export.BACKUP, private_export.OPENVPN)
-ACTIONS = (*NO_ARGUMENTS, *network_options.TIMER_LIMITS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, *primary_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
+ACTIONS = (*NO_ARGUMENTS, dhcp.ADDRESS, *network_options.TIMER_LIMITS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, *primary_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
 def identity(about):
@@ -59,6 +60,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
         fields = {"kind", "report_type", "period"}
     if kind == ipv6_settings.ACTIVE:
         fields = {"kind", "active"}
+    if kind == dhcp.ADDRESS:
+        fields = {"kind", "router_ipv4"}
     if kind in network_options.TIMER_LIMITS:
         fields = {"kind", "timer_seconds"}
     if kind in network_options.PORT_ACTIONS:
@@ -68,6 +71,10 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind == dhcp.ADDRESS:
+        if capture is not None:
+            capture["lan_device"] = device
+        return dhcp.preview_address(request, catalog, change, capture)
     if kind == ddns.INITIAL:
         return ddns.preview_initial(request, catalog[ddns.READ]["path"], capture, selected_account)
     if kind == ddns.SWITCH:
@@ -129,6 +136,9 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
+    if result["kind"] == dhcp.ADDRESS:
+        return dhcp.execute_address(request, catalog, plan, result, captured["lan_payload"],
+                                    lambda about: identity(about) == captured["lan_device"])
     if result["kind"] in (ddns.HOSTNAME, ddns.TOKEN, ddns.CREDENTIALS, ddns.SWITCH, ddns.INITIAL):
         return ddns.execute(request, plan, result, captured["ddns_payload"])
     if result["kind"] in parental.ACTIVE_MODES:

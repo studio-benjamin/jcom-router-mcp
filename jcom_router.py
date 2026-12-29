@@ -363,6 +363,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "end_byte": {"type": "string", "pattern": "^[0-9a-fA-F]{2}$"},
                         "pool_start": {"type": "string", "format": "ipv4"},
                         "pool_end": {"type": "string", "format": "ipv4"},
+                        "router_ipv4": {"type": "string", "format": "ipv4", "description": "同一LAN内の新しいルーターIPv4"},
                         "lan_prefix": {"type": "integer", "enum": [8, 16, 24]},
                         "lease_minutes": {"type": "integer", "minimum": 5, "maximum": 1440},
                         "facility": {"enum": list(system_settings.FACILITIES)},
@@ -413,6 +414,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     *[{"properties": {"kind": {"const": kind}, "timer_seconds": {"minimum": low, "maximum": high}},
        "required": ["timer_seconds"], "maxProperties": 2}
       for kind, (low, high) in network_options.TIMER_LIMITS.items()],
+    {"properties": {"kind": {"const": dhcp.ADDRESS}}, "required": ["router_ipv4"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(device_actions.NO_ARGUMENTS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": wifi_restart.ALL}}, "maxProperties": 1},
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
@@ -868,6 +870,7 @@ def main():
     sp.add_argument("--pool-start")
     sp.add_argument("--pool-end")
     sp.add_argument("--lease-minutes", type=int)
+    sp.add_argument("--router-ipv4", help="同一LAN内の新しいルーターIPv4")
     sp.add_argument("--lan-prefix", type=int, choices=(8, 16, 24), help="LAN縮小は16か24、拡大は8か16")
     sp.add_argument("--facility", choices=system_settings.FACILITIES)
     sp.add_argument("--report-type", choices=screen_queries.TYPES)
@@ -1141,7 +1144,7 @@ def main():
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "language", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "device_name", "rule_name", "site_type", "protocol", "start_port", "end_port",
-                            *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes", "lan_prefix",
+                            *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes", "lan_prefix", "router_ipv4",
                             "timer_seconds", "management_port", "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
                             "interface_id", "ssid_index", *wireless.INTERVALS, *wireless.BASIC_OPTIONS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:

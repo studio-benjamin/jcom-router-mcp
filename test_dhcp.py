@@ -35,8 +35,8 @@ class Tests(MockRouterCase):
 
     def test_metadata(self):
         actions = coverage(screen="LANSETTING")["screens"]["LANSETTING"]["experimental_change"]
-        self.assertEqual(set(actions), set(dhcp.FIELDS))
-        for kind, fields in dhcp.FIELDS.items():
+        self.assertEqual(set(actions), {*dhcp.FIELDS, dhcp.ADDRESS})
+        for kind, fields in {**dhcp.FIELDS, dhcp.ADDRESS: ("router_ipv4",)}.items():
             item, = [s for s in SETTING_PREVIEW["inputSchema"]["oneOf"]
                      if s["properties"]["kind"].get("const") == kind]
             if kind == "set_dhcp_pool":
@@ -418,3 +418,79 @@ class ExpansionTests(MockRouterCase):
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.calls.count(("GET", LAN)), 3)
+
+
+class RouterAddressTests(MockRouterCase):
+    change = dict(kind=dhcp.ADDRESS, router_ipv4="10.2.3.2")
+    flag = "--enable-device-action"
+
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        state = table(startIP="10.2.3.10", endIP="10.2.3.200")
+        state["ipv4"].update(ipAddress="10.2.3.1")
+        self.data.update({LAN: state, "/network/qmode": {"operation": "router"},
+                          DEVICES: [dict(ipAddress="10.2.3.17", connected=True)],
+                          R: {"rules": [dict(ipAddress="10.2.3.17")]}})
+        self.after[LAN] = deepcopy(state)
+        self.after[LAN]["ipv4"]["ipAddress"] = self.change["router_ipv4"]
+
+    def perform(self, **extra):
+        first, last, replay = self.launch(MCP + [ENABLE, self.flag, dhcp.ADDRESS],
+            call("preview_router_setting", dict(self.change, **extra)), approval(), approval())
+        self.assertTrue(replay["isError"])
+        self.assertNotIn("10.2.3.", str((first, last, replay)))
+        return first, last
+
+    def test_mcp_address_only(self):
+        first, last = self.perform()
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertEqual(preview["before"]["router_offset"], 1)
+        self.assertEqual(preview["after_proposed"]["router_offset"], 2)
+        result = json.loads(last["content"][0]["text"])
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertFalse(result["restart_requested"])
+        self.assertFalse(result["new_address_verified"])
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (R, DEVICES, F, UPNP, LAN):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli_gates(self):
+        args = ["apply-setting", dhcp.ADDRESS, *ROUTER, "--router-ipv4", self.change["router_ipv4"]]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE, "--confirm"], [ENABLE, self.flag, dhcp.ADDRESS],
+                      [ENABLE, self.flag, dhcp.ADDRESS, "--http", "--confirm"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, self.flag, dhcp.ADDRESS, "--confirm"])[0], 0)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_reject_invalid_and_conflicting(self):
+        for target in (None, 2, "10.2.3.1", "10.2.3.0", "10.2.3.255", "10.2.3.10", "10.2.4.2"):
+            self.assertTrue(self.perform(router_ipv4=target)[0]["isError"])
+        self.assertTrue(self.perform(lan_prefix=16)[0]["isError"])
+        for path in (R, DEVICES, F, UPNP):
+            original = self.data[path]
+            rows = [dict(ipAddress="10.2.3.2", connected=False)]
+            self.data[path] = {"rules": rows} if path in (R, F) else rows
+            self.assertTrue(self.perform()[0]["isError"])
+            self.data[path] = original
+        self.assertFalse(self.writes)
+
+    def test_stale_device_list(self):
+        self.stale[DEVICES] = []
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_new_device_at_old_address(self):
+        self.after["/gateway/about"] = dict(self.data["/gateway/about"], serialNo="other")
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(self.calls.count(("GET", LAN)), 2)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_lost_response(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(self.calls.count(("GET", LAN)), 3)
+        self.assertEqual(len(self.writes), 1)

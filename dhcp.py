@@ -1,4 +1,4 @@
-"""HGJ310V4 LAN form. Preserve the router address and never request a reboot."""
+"""HGJ310V4 LAN form. Never request a reboot or follow an address change."""
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
@@ -9,6 +9,7 @@ import wan_settings
 from state_snapshot import snapshot
 
 READ = "lan_get"
+ADDRESS = "change_lan_router_address"
 NARROW = "narrow_lan_subnet"
 EXPAND = "expand_lan_subnet"
 NARROW_POOL = "narrow_lan_subnet_and_pool"
@@ -157,13 +158,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
     return snapshot(records)
 
 
-def preview(request, catalog, change, capture):
-    kind = change["kind"]
-    if kind == "set_dhcp_pool":
-        if not {"kind"} < change.keys() <= {"kind", *FIELDS[kind]}:
-            raise ValueError("配布範囲の開始・終了の少なくとも一方を指定してください。")
-    elif set(change) != {"kind", *FIELDS[kind]}:
-        raise ValueError("DHCP操作に対応する引数だけを指定してください。")
+def _lan_form(request, catalog):
     path = catalog[READ]["path"]
     original = request(path, auth=True)
     if not _valid_object(original):
@@ -174,6 +169,65 @@ def preview(request, catalog, change, capture):
             or set(ipv4["dhcp"]) != {"active", "startIP", "endIP", "leaseTime"}
             or before["lease_minutes"] is None):
         raise ValueError("IPv4の送信形式またはリース時間が不明です。")
+    return path, original, before
+
+
+def preview_address(request, catalog, change, capture):
+    path, original, before = _lan_form(request, catalog)
+    network, start, end = _pool(original)
+    old = _ip(original["ipv4"]["ipAddress"])
+    target = _ip(change["router_ipv4"])
+    if (not before["active"] or target == old or target not in network or target.packed[-1] in (0, 255)
+            or start <= target <= end):
+        raise ValueError("DHCP有効時に同一LAN内で配布範囲外の別の端末用アドレスを指定してください。")
+    expected = deepcopy(original)
+    expected["ipv4"]["ipAddress"] = str(target)
+    bindings = subnet_bindings(request, catalog, expected, ADDRESS, original)
+    if capture is not None:
+        capture.update(endpoint=path, method="PUT", original=snapshot([original, bindings]),
+                       expected=snapshot([expected, bindings]), lan_payload={"ipv4": expected["ipv4"], "ipv6": None})
+    before["router_offset"] = int(old) - int(network.network_address)
+    return dict(kind=ADDRESS, status="preview_only", before=before,
+                after_proposed=dict(before, router_offset=int(target) - int(network.network_address)),
+                write_attempted=False, changes_applied=False, can_apply=False, write_verified_on_device=False,
+                warnings=["管理接続が切れる可能性があります。一覧外の固定IPとの重複と現地での復旧手段を確認してください。",
+                          "管理画面では保存後に再起動を要求します。この操作は再起動も新アドレスへの接続も行いません。"])
+
+
+def execute_address(request, catalog, plan, result, payload, same_device):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None, restart_requested=False,
+                  new_address_verified=False)
+    accepted = False
+    try:
+        reply = request(plan.path, payload, auth=True, method="PUT")
+        result["write_response_received"] = True
+        accepted = _valid_object(reply) and not {"errorCode", "failure"}.intersection(reply)
+    except (RuntimeError, ValueError):
+        pass
+    try:
+        if same_device(request(catalog["about"]["path"], auth=True)):
+            actual = request(plan.path, auth=True)
+            bindings = subnet_bindings(request, catalog, actual, ADDRESS, None)
+            result["settings_match"] = snapshot([actual, bindings]) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("保存結果は不明です。再送せず現地で管理画面を確認してください。")
+    return result
+
+
+def preview(request, catalog, change, capture):
+    kind = change["kind"]
+    if kind == "set_dhcp_pool":
+        if not {"kind"} < change.keys() <= {"kind", *FIELDS[kind]}:
+            raise ValueError("配布範囲の開始・終了の少なくとも一方を指定してください。")
+    elif set(change) != {"kind", *FIELDS[kind]}:
+        raise ValueError("DHCP操作に対応する引数だけを指定してください。")
+    path, original, before = _lan_form(request, catalog)
+    ipv4 = original["ipv4"]
     expected = deepcopy(original)
     config = expected["ipv4"]["dhcp"]
     warnings = ["端末の再接続やリース更新時に通信が切れる可能性があります。"]

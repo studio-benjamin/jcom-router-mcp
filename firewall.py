@@ -116,12 +116,7 @@ def describe(data, family):
     return summary
 
 
-def port_matches(data, family, port, protocol):
-    """Filter only the selected level's public rows, without inferring packet policy."""
-    summary = describe(data, family)
-    rows = summary["selected_rules"]
-    if rows is None:
-        raise ValueError("選択中のルール一覧を確認できません。")
+def _filter_ports(rows, port, protocol):
     matches = []
     unknown = 0
     for row in rows:
@@ -134,8 +129,27 @@ def port_matches(data, family, port, protocol):
             unknown += 1
             continue
         matches.append(row)
-    return dict(active=summary["active"], level=summary["level"], matches=matches,
-                unknown_count=unknown)
+    return dict(matches=matches, unknown_count=unknown)
+
+
+def port_matches(data, family, port, protocol):
+    """Compare saved rules locally. Only the selected table can carry deletion IDs."""
+    summary = describe_panel(data, family)
+    rows = summary["selected_rules"]
+    result = dict(active=summary["active"], level=summary["level"])
+    comparison = {}
+    if family == "ipv4":
+        for level, entry in summary["level_comparison"].items():
+            rules = entry["rules"]
+            comparison[level] = None if rules is None else _filter_ports(rules, port, protocol)
+        result["level_comparison"] = comparison
+    if rows is None:
+        if all(value is None for value in comparison.values()):
+            raise ValueError("ルール一覧を確認できません。")
+        result.update(matches=None, unknown_count=None)
+    else:
+        result.update(_filter_ports(rows, port, protocol))
+    return result
 
 
 def preview(request, catalog, change, capture):

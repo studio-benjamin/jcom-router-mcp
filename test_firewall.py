@@ -42,11 +42,45 @@ class Tests(MockRouterCase):
         v4, v6 = cli["panels"]["ipv4"], cli["panels"]["ipv6"]
         self.assertEqual(v4["matches"], [dict(protocol="TCP/UDP", ports=[80, 90], rule_id=7)])
         self.assertEqual(v4["unknown_count"], 1)
+        public = dict(protocol="TCP/UDP", ports=[80, 90])
+        self.assertEqual(v4["level_comparison"], {
+            "high": dict(matches=[public], unknown_count=0), "medium": None, "low": None,
+            "advanced": dict(matches=[public], unknown_count=1)})
+        self.assertNotIn("level_comparison", v6)
+        for path in (V4, V6):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
         self.assertFalse(v6["active"])
         self.assertEqual(v6["matches"], [dict(protocol="TCP", ports=[80, 90])])
         self.assertEqual(v6["unknown_count"], 1)
         self.assertNotIn("private-label", str(cli))
         self.assertNotIn(("GET", "/security/firewall"), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_port_comparison_without_selected_table(self):
+        rule = dict(RULE, id=7, protocol="udp", startPort=53, endPort=53)
+        self.data[V4] = dict(TABLE4, active=False, level="low",
+                             rules={"advanced": [rule], "medium": [], "high": [RULE]})
+        args = dict(screen="FIREWALL", port=53, protocol="UDP")
+        reply, = self.launch(MCP + [ENABLE], call("read_router_screen", args))
+        report = json.loads(reply["content"][0]["text"])
+        self.assertEqual(report["unavailable"], ["firewall_ipv4_get"])
+        v4 = report["panels"]["ipv4"]
+        self.assertIsNone(v4["matches"])
+        self.assertIsNone(v4["unknown_count"])
+        self.assertFalse(v4["active"])
+        self.assertEqual(v4["level_comparison"], {
+            "low": None, "medium": dict(matches=[], unknown_count=0),
+            "high": dict(matches=[], unknown_count=1),
+            "advanced": dict(matches=[dict(protocol="UDP", ports=[53, 53])], unknown_count=0)})
+        self.assertNotIn("rule_id", str(v4))
+        self.assertNotIn("private-label", str(report))
+        self.assertFalse(self.writes)
+
+    def test_port_comparison_rejects_failed_unselected_rule(self):
+        self.data[V4]["rules"]["high"] = [dict(RULE, errorCode=1)]
+        _, report = self.launch(["screen", "FIREWALL", *ROUTER, "--port", "80", "--protocol", "TCP"])
+        self.assertNotIn("ipv4", report["panels"])
+        self.assertEqual(report["unavailable"], ["firewall_ipv4_get"])
         self.assertFalse(self.writes)
 
     def test_lookup_missing_rules_is_not_empty(self):

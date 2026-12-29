@@ -1073,6 +1073,11 @@ MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wi
 
 `panels.ipv4` と `panels.ipv6` に保存された有効状態（`active`）、選択中の保護レベル（`level`）、そのレベルの一致行（`matches`）を返します。無効な場合も登録内容を照合します。`TCP/UDP` は両方に一致します。ポートが 0/0 の行や `BOTH` など、一致を確定できない候補は `unknown_count` に数えます。一覧自体を確認できない場合は `unavailable` に取得操作名を記載します。共通設定や個別遮断を含めた通信可否は判定できません。
 
+ポート指定時は `panels.ipv4.level_comparison` で、保護レベルを切り替えずに `high`、`medium`、`low`、`advanced` の登録内容を比較できます。例えば `level_comparison.high.matches` は高レベルで一致した行です。各レベルの `unknown_count` は判定できない候補の件数です。比較欄に削除用のIDは表示しません。IPv6は共通のルール一覧を使います。
+
+- レベルの値が `null` なら一覧が不明です。`matches: []` かつ `unknown_count: 0` なら登録内容に該当行はありません。
+- 選択中のIPv4一覧が欠けていても他のレベルを取得できた場合、比較欄は残し、選択中の `matches` と `unknown_count` を `null` にして `unavailable` に `firewall_ipv4_get` を記載します。
+
 CLI の `screen FIREWALL` または MCP の `read_router_screen`（`screen=FIREWALL`）で、`panels.firewall_ipv4_get` と `panels.firewall_ipv6_get` を確認できます。
 
 `level_policy` は選択レベルに対する管理画面の説明です。`lan_to_wan` は外向き、`wan_to_lan` は内向きです。`active=false` でも表示されます。実際の通信可否は検証していません。

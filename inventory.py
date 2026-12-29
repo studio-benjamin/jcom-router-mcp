@@ -513,10 +513,12 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                     raise ValueError
                 table = request(CATALOG[operation]["path"], auth=True)
                 panels[family] = firewall.port_matches(table, family, **options)
+                if panels[family]["matches"] is None:
+                    unavailable.append(operation)
             except (RuntimeError, ValueError):
                 unavailable.append(operation)
         return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
-                "changes_applied": False, "note": "選択中のレベルの登録ルールだけを照合します。通信可否は判定しません。"}
+                "changes_applied": False, "note": "IPv4はレベル別、IPv6は共通の登録ルールを照合します。通信可否は判定しません。"}
     if screen == "ADVANCED_SETTING" and "restart_interfaces" in options:
         panels, unavailable = {}, []
         try:

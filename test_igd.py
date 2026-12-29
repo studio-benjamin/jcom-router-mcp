@@ -7,13 +7,18 @@ from igd import ENV, SERVICES, IGD, parse
 from jcom_router import apply_temporary
 
 def mapping(lease, description="jcom-router-mcp-UDP-55000"):
-    return fromstring(f"<m><NewInternalClient>192.168.1.2</NewInternalClient><NewInternalPort>55000</NewInternalPort><NewPortMappingDescription>{description}</NewPortMappingDescription><NewLeaseDuration>{lease}</NewLeaseDuration></m>")
+    return fromstring(f'<s:Envelope xmlns:s="{ENV}"><s:Body><u:GetSpecificPortMappingEntryResponse xmlns:u="{SERVICES[0]}">'
+                      f"<NewEnabled>1</NewEnabled><NewInternalClient>192.168.1.2</NewInternalClient><NewInternalPort>55000</NewInternalPort><NewPortMappingDescription>{description}</NewPortMappingDescription><NewLeaseDuration>{lease}</NewLeaseDuration>"
+                      "</u:GetSpecificPortMappingEntryResponse></s:Body></s:Envelope>")
 
 def router(state):
     x=IGD.__new__(IGD)
     x.local="192.168.1.2"
+    x.service = SERVICES[0]
     x.get=Mock(side_effect=state)
-    x.send=Mock()
+    x.send = Mock(side_effect=lambda action, args: fromstring(
+        f'<s:Envelope xmlns:s="{ENV}"><s:Body><u:{action}Response xmlns:u="{SERVICES[0]}"/>'
+        '</s:Body></s:Envelope>'))
     return x
 
 class Tests(unittest.TestCase):
@@ -54,6 +59,39 @@ class Tests(unittest.TestCase):
         x=router([mapping(300),None])
         self.assertTrue(x.remove_own_mapping(55000,"UDP")["verified"])
         x.send.assert_called_once()
+    def test_ambiguous_identity_blocks_delete_and_rollback(self):
+        for tag in ("NewInternalClient", "NewInternalPort", "NewPortMappingDescription", "NewLeaseDuration"):
+            entry = mapping(0)
+            entry[0][0].append(fromstring(f"<{tag}>other</{tag}>"))
+            x = router([entry])
+            with self.assertRaises(RuntimeError):
+                x.remove_own_mapping(55000, "UDP")
+            x.send.assert_not_called()
+            x = router([None, entry])
+            with self.assertRaises(RuntimeError):
+                x.add_mapping(55000, "UDP", 55000, 300)
+            x.send.assert_called_once()
+
+    def test_wrong_ack_cannot_verify_change(self):
+        x = router([None, mapping(298)])
+        x.send.side_effect = [mapping(298)]
+        with self.assertRaisesRegex(RuntimeError, "再送せず"):
+            x.add_mapping(55000, "UDP", 55000, 300)
+        self.assertEqual(x.get.call_count, 2)
+        x.send.assert_called_once()
+
+    def test_lost_response_reads_once_without_retry(self):
+        for add in (True, False):
+            x = router([None, mapping(290)] if add else [mapping(290), None])
+            x.send.side_effect = RuntimeError("private-label")
+            with self.assertRaisesRegex(RuntimeError, "再送せず"):
+                if add:
+                    x.add_mapping(55000, "UDP", 55000, 300)
+                else:
+                    x.remove_own_mapping(55000, "UDP")
+            self.assertEqual(x.get.call_count, 2)
+            x.send.assert_called_once()
+
     def test_protected_calls(self):
         with self.assertRaises(ValueError): apply_temporary(None,port=55000,protocol="UDP",internal_port=55000,seconds=300,confirm=False)
         with self.assertRaises(RuntimeError): parse(b"<!DOCTYPE lol [ <!ENTITY d 'bad'> ]><doc>&d;</doc>")

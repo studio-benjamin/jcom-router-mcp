@@ -137,14 +137,17 @@ class IGD:
         if entry is None:
             return dict(result, mapping_exists=False)
         response = soap_payload(entry, f"{{{self.service}}}GetSpecificPortMappingEntryResponse")
-        invalid = "UPnP転送の応答形式を確認できません。"
+        invalid = "UPnP転送の応答形式を確認できません。再送せず管理画面で確認してください。"
+        if any(len(child) for child in response):
+            raise RuntimeError(invalid)
 
         def field(name):
             fields = [x for x in response if x.tag.rsplit("}", 1)[-1] == name]
-            if len(fields) != 1 or len(fields[0]):
+            if len(fields) != 1 or fields[0].tag not in (name, f"{{{self.service}}}{name}"):
                 raise RuntimeError(invalid)
-            return (fields[0].text or "").strip()
+            return fields[0].text or ""
 
+        description = field("NewPortMappingDescription")
         client = field("NewInternalClient")
         internal = field("NewInternalPort")
         lease = field("NewLeaseDuration")
@@ -158,6 +161,7 @@ class IGD:
                 or enabled not in ("0", "1", "true", "false")):
             raise RuntimeError(invalid)
         return dict(result, mapping_exists=True, internal_port=int(internal),
+                    matches_tool_label=description == f"jcom-router-mcp-{protocol}-{port}",
                     enabled=enabled in ("1", "true"), targets_this_host=client == self.local,
                     reported_lease_seconds=int(lease), reports_permanent=int(lease) == 0)
 
@@ -169,32 +173,47 @@ class IGD:
         args = self.fields(port,protocol)
         args.update({"NewInternalPort":internal_port,"NewInternalClient":self.local,"NewEnabled":1,
                      "NewPortMappingDescription":f"jcom-router-mcp-{protocol}-{port}","NewLeaseDuration":seconds})
-        self.send("AddPortMapping",args)
-        current=self.get(port,protocol)
-        if (current is None or node(current,"NewInternalClient")!=self.local or
-            node(current,"NewInternalPort")!=str(internal_port) or
-            node(current,"NewPortMappingDescription") != args["NewPortMappingDescription"]):
+        current = self._send_and_read("AddPortMapping", args, port, protocol)
+        if (not current["mapping_exists"] or not current["targets_this_host"]
+                or current["internal_port"] != internal_port or not current["matches_tool_label"]):
             raise RuntimeError("追加後のルールを確認できません。再実行せず設定をご確認ください。")
-        try:
-            lease=int(node(current,"NewLeaseDuration"))
-        except ValueError:
-            lease=-1
+        lease = current["reported_lease_seconds"]
         if not 0 < lease <= seconds:
-            self.send("DeletePortMapping",self.fields(port,protocol))
-            if self.get(port,protocol) is not None:
-                raise RuntimeError("期限を確認できず、ロールバックも確認できません。ルーターを確認してください。")
+            self._delete_and_check(port, protocol)
             raise RuntimeError("この機器では期限付きポート転送を確認できないため、追加は取り消しました。")
+        if not current["enabled"]:
+            raise RuntimeError("追加後のルールが無効です。再送せず管理画面で確認してください。")
         return {"changes_applied":True,"external_port":port,"internal_port":internal_port,
                 "protocol":protocol,"remaining_seconds":lease,"verified":True}
 
-    def remove_own_mapping(self,port,protocol):
-        current=self.get(port,protocol)
-        if current is None:
-            return {"changes_applied":False,"mapping_exists":False}
-        if (node(current,"NewInternalClient")!=self.local or
-            node(current,"NewPortMappingDescription")!=f"jcom-router-mcp-{protocol}-{port}"):
-            raise RuntimeError("この端末の当ツールが追加したルールではないため、削除しません。")
-        self.send("DeletePortMapping",self.fields(port,protocol))
-        if self.get(port,protocol) is not None:
+    def _send_and_read(self, action, args, port, protocol):
+        failed = False
+        try:
+            reply = self.send(action, args)
+            ack = soap_payload(reply, f"{{{self.service}}}{action}Response")
+            if len(ack) or (ack.text or "").strip():
+                failed = True
+        except RuntimeError:
+            failed = True
+        try:
+            current = self.inspect_mapping(port, protocol)
+        except RuntimeError:
+            raise RuntimeError("UPnP変更後の照合に失敗しました。再送せず管理画面で確認してください。") from None
+        if failed:
+            raise RuntimeError("UPnP変更の応答が不明です。再送せず管理画面で確認してください。")
+        return current
+
+    def _delete_and_check(self, port, protocol):
+        current = self._send_and_read("DeletePortMapping", self.fields(port, protocol), port, protocol)
+        if current["mapping_exists"]:
             raise RuntimeError("削除を確認できません。再実行せず設定を確認してください。")
-        return {"changes_applied":True,"mapping_exists":False,"verified":True}
+
+    def remove_own_mapping(self, port, protocol):
+        current = self.inspect_mapping(port, protocol)
+        if not current["mapping_exists"]:
+            return {"changes_applied": False, "mapping_exists": False}
+        if (not current["targets_this_host"] or not current["matches_tool_label"]
+                or current["internal_port"] < 1024):
+            raise RuntimeError("転送先または当ツールの識別名を確認できないため、削除しません。")
+        self._delete_and_check(port, protocol)
+        return {"changes_applied": True, "mapping_exists": False, "verified": True}

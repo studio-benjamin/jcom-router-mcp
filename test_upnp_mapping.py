@@ -38,6 +38,7 @@ class MappingTests(MockRouterCase):
         self.assertTrue(tools[TOOL]["annotations"]["readOnlyHint"])
         self.assertNotIn("apply_temporary_port_forward", tools)
         self.assertEqual(json.loads(reply["content"][0]["text"]), result)
+        self.assertFalse(result["matches_tool_label"])
         self.assertEqual(result["reported_lease_seconds"], 240)
         self.assertTrue(result["enabled"] and result["targets_this_host"])
         self.assertFalse(result["reports_permanent"] or result["changes_applied"])
@@ -48,6 +49,18 @@ class MappingTests(MockRouterCase):
             self.assertEqual(invocation.args, ("GetSpecificPortMappingEntry",
                              {"NewRemoteHost": "", "NewExternalPort": 55000, "NewProtocol": "TCP"}))
         self.assertFalse(self.calls)
+
+    def test_label_match_is_independent_of_client(self):
+        self.discovery.return_value = ("192.168.1.3", SERVICES[0], "mock")
+        entry = response()
+        entry[0][0].find("NewPortMappingDescription").text = "jcom-router-mcp-TCP-55000"
+        self.send.return_value = entry
+        _, result = self.launch(CLI)
+        reply, = self.launch(MCP, call(TOOL, ARGS))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), result)
+        self.assertTrue(result["matches_tool_label"])
+        self.assertFalse(result["targets_this_host"])
+        self.assertNotIn("jcom-router-mcp-TCP", str(result))
 
     def test_permanent_disabled_other_device(self):
         self.discovery.return_value = ("192.168.1.3", SERVICES[0], "mock")

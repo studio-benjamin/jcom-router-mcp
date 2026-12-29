@@ -10,6 +10,7 @@ RANGES = {"trigger": "triggered", "forward": "forwarded"}
 FIELDS = tuple(prefix + "_" + suffix for prefix in RANGES for suffix in ("start", "end", "protocol"))
 OPERATIONS = {
     "add_port_trigger": ("rule_name", *FIELDS),
+    "rename_port_trigger": ("rule_id", "rule_name"),
     "edit_port_trigger": ("rule_id", *FIELDS),
     "set_port_trigger": ("rule_id", "active"),
     "delete_port_trigger": ("rule_id",),
@@ -39,7 +40,8 @@ def _public(row):
 
 
 def describe(data):
-    if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
+    if (not isinstance(data, dict) or "error" in data or data.get("errors")
+            or data.get("success", True) is not True or not isinstance(data.get("rules"), list)):
         raise ValueError("ポートトリガー一覧を取得できません。")
     if "active" in data and type(data["active"]) is not bool:
         raise ValueError("ポートトリガー全体の状態が不明です。")
@@ -98,14 +100,16 @@ def preview_trigger(request, catalog, change, capture):
     expected = deepcopy(table)
     rows = expected["rules"]
     before = None
-    if kind == "add_port_trigger":
+    if kind in ("add_port_trigger", "rename_port_trigger"):
         label = change["rule_name"]
         if not isinstance(label, str) or not re.fullmatch("[A-Za-z0-9_-]{1,16}", label):
             raise ValueError("ルール名は半角英数字・下線・ハイフンの1〜16文字です。")
+        if any(r["description"].casefold() == label.casefold() and r["id"] != change.get("rule_id")
+               for r in rows):
+            raise ValueError("同一のルール名があります。")
+    if kind == "add_port_trigger":
         if type(table.get("maxRules")) is not int or len(rows) >= table["maxRules"]:
             raise ValueError("上限不明または登録枠がありません。")
-        if any(r["description"].casefold() == label.casefold() for r in rows):
-            raise ValueError("同一のルール名があります。")
         method, endpoint = "POST", path
         body = dict(ranges, active=True, description=label)
     else:
@@ -120,6 +124,9 @@ def preview_trigger(request, catalog, change, capture):
         else:
             if set(row) != {"id", "description", "active", "triggered", "forwarded"}:
                 raise ValueError("未対応のルール項目があるため編集できません。")
+            if kind == "rename_port_trigger":
+                before["name_matches"] = row["description"] == label
+                row["description"] = label
             row.update(ranges)
             if kind == "set_port_trigger":
                 row["active"] = change["active"]
@@ -131,7 +138,9 @@ def preview_trigger(request, catalog, change, capture):
                     for field in ("startRange", "endRange"):
                         body[key][field] = str(body[key][field])
     after = _public(body) if body else None
-    if after and before != after and (kind != "set_port_trigger" or after["active"]):
+    if kind == "rename_port_trigger":
+        after["name_matches"] = True
+    elif after and before != after and (kind != "set_port_trigger" or after["active"]):
         if after["active"] and info["active"] is not True:
             raise ValueError("ポートトリガー全体が有効と確認できません。")
         for item in info["entries"]:

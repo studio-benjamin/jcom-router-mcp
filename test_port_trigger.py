@@ -75,6 +75,44 @@ class Tests(MockRouterCase):
             forwarded=dict(startRange="50000", endRange="50010", protocol="udp")))])
         self.assertNotIn(("GET", STATIC), self.calls)
 
+    def test_rename_preserves_disabled_rule_and_hides_names(self):
+        row = dict(ROW, active=False, triggered=dict(ROW["triggered"], startRange="3040"))
+        self.data[PATH] = dict(TABLE, rules=[row], maxRules=1)
+        updated = dict(row, description="new-label")
+        self.after[PATH] = dict(self.data[PATH], rules=[updated])
+        first, last = self.perform(dict(kind="rename_port_trigger", rule_id=7, rule_name="new-label"))
+        for label in ("private-label", "new-label"):
+            self.assertNotIn(label, json.dumps([first, last]))
+        preview = json.loads(first["content"][0]["text"])
+        self.assertFalse(preview["before"]["name_matches"])
+        self.assertTrue(preview["after_proposed"]["name_matches"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", updated)])
+        self.assertEqual(self.calls[-2], ("GET", PATH))
+
+    def test_cli_rename_dry_run_and_unexpected_readback(self):
+        self.data[PATH]["rules"] = [ROW]
+        args = ["apply-setting", "rename_port_trigger", *ROUTER, "--rule-id", "7", "--rule-name", "demo"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, description="demo", active=False)])
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", dict(ROW, description="demo"))])
+
+    def test_rename_rejects_duplicates_invalid_names_and_stale_row(self):
+        self.data[PATH]["rules"] = [ROW, dict(ROW, id=8, description="Other")]
+        change = dict(kind="rename_port_trigger", rule_id=7, rule_name="demo")
+        for name in ("OTHER", "bad/name", "", "x"*17):
+            self.assertTrue(self.perform(dict(change, rule_name=name))[0]["isError"])
+        first, last = self.perform(dict(change, rule_name=ROW["description"]))
+        self.assertEqual(json.loads(first["content"][0]["text"])["status"], "already_configured")
+        self.assertTrue(last["isError"])
+        self.calls.clear()
+        self.stale[PATH] = dict(TABLE, rules=[dict(ROW, description="changed"), self.data[PATH]["rules"][1]])
+        self.assertTrue(self.perform(change)[1]["isError"])
+        self.assertFalse(self.writes)
+
     def test_delete(self):
         self.data[PATH]["rules"] = [ROW]
         self.after[PATH] = TABLE

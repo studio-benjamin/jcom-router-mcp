@@ -79,7 +79,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `REMOTE_ACCESS` の `allow_any` は「すべての接続を許可」。管理自体の有効状態と区別する。管理が無効な場合に限り、`restrict_remote_access` で全端末許可を解除できる。制限中は `add_remote_allow_rule`、`edit_remote_allow_rule`、`delete_remote_allow_rule` を使える。追加・編集には `remote_start` と任意の `remote_end`、編集・削除には `rule_id` が必要。許可元IPを出力せず、将来の接続範囲への影響を説明して個別承認を得る。実機書込未検証。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。
-- ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。
+- ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`rename_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。説明だけの変更には `rename_port_trigger` で `rule_id` と `rule_name` を指定し、名前の一致は `name_matches` で確認する。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。
 - 分類全体の有効切替は `set_managed_sites_active`、`set_managed_services_active`、`set_managed_devices_active`。端末制限の `effect` は現在の既定動作を指定する。許可や拒否の範囲と除外件数を確認し、制限解除・通信遮断のリスクを伝える。
 - 端末制限が有効で例外0件の場合、既定許可は `allow_all_managed_devices`、既定拒否は `block_all_managed_devices`。全端末の拒否解除または操作端末を含む通信断の可能性を説明し、現地復旧手段を確認する。HTTPS、実験機能、操作名の個別許可、30秒以内の個別承認が必要。例外削除や再送は禁止。
 - `change_managed_device_mode` の `effect` は切替先。端末制限が無効で例外0件の場合に限る。モード変更のために例外削除や制限解除を自動実行しない。実機書き込みは未検証。

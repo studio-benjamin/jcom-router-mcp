@@ -255,6 +255,10 @@ MCPでは `read_router_configuration` に `{"operation":"staticroute_list","rule
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
+画面別の照会方法は、接続不要の `python3 jcom_router.py coverage --reads` またはMCPの `get_router_coverage` に `{"reads":true}` を渡して調べます。`cli_options` はMCPの引数名とCLIオプションの対応です。例えばDMZの端末照合では `lan_ipv4` が `--target` に対応します。
+
+1画面に絞るには `python3 jcom_router.py coverage --reads --screen DMZ` または `{"reads":true,"screen":"DMZ"}` を使います。`input_schema` は `read_router_screen` の該当画面の入力定義です。`oneOf` のうち1つだけを満たす必要があります。DMZの指定端末照合と現在の転送先照合は同時に指定できません。`remaining` には未対応の機能や実機確認が残る項目を示します。
+
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 操作ごとの比較用MCP引数は、一覧の `kind`（UPnPは各行の `mcp_apply`）で検索できます。例えば `python3 jcom_router.py coverage --changes --kind set_dhcpv6_pool` または `get_router_coverage` の `{"changes":true,"kind":"set_dhcpv6_pool"}` で、該当行の `preview_input_schema` を確認します。共通の必須項目と `oneOf` 内のいずれか1組の条件が適用されます。この例では `kind` に加え、開始値 `start_byte` と終了値 `end_byte` の少なくとも一方を16進数2桁で指定します。検索は実機に接続せず、現在の設定との整合性は比較時に確認します。

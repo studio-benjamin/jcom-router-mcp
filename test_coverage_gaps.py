@@ -5,6 +5,54 @@ from test_existing_change import MockRouterCase, call
 
 
 class Tests(MockRouterCase):
+    def test_screen_read_directory_offline(self):
+        from jcom_router import READABLE_SCREENS, SCREEN_TOOL
+        code, result = self.launch(["coverage", "--reads"])
+        reply, = self.launch(["mcp"], call("get_router_coverage", {"reads": True, "screen": "all"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(result, json.loads(reply["content"][0]["text"]))
+        self.assertFalse(result["router_contacted"] or result["changes_applied"])
+        self.assertEqual(result["count"], len(READABLE_SCREENS))
+        self.assertEqual([row["screen"] for row in result["entries"]], list(READABLE_SCREENS))
+        for entry in result["entries"]:
+            page = entry["screen"]
+            self.assertNotIn("input_schema", entry)
+            code, detail = self.launch(["coverage", "--reads", "--screen", page])
+            reply, = self.launch(["mcp"], call("get_router_coverage", {"reads": True, "screen": page}))
+            self.assertEqual(code, 0)
+            self.assertEqual(detail, json.loads(reply["content"][0]["text"]))
+            row, = detail["entries"]
+            schema = row.pop("input_schema")
+            self.assertEqual(row, entry)
+            self.assertEqual(schema["properties"]["screen"], {"const": page})
+            self.assertEqual(set(schema["properties"]), {"screen", *entry["cli_options"]})
+            expected = [branch for branch in SCREEN_TOOL["inputSchema"]["oneOf"]
+                        if page in branch["properties"]["screen"].get("enum", [branch["properties"]["screen"].get("const")])]
+            self.assertEqual(len(schema["oneOf"]), len(expected))
+            self.assertTrue(expected)
+        self.assertFalse(self.calls or self.writes)
+
+    def test_read_options_and_constraints(self):
+        from jcom_router import router_coverage
+        def detail(page):
+            return router_coverage(reads=True, screen=page)["entries"][0]
+        self.assertEqual(detail("DMZ")["cli_options"]["lan_ipv4"], "--target")
+        self.assertEqual(set(detail("REPORTS")["cli_options"]), {"report_type", "period"})
+        self.assertFalse(detail("CABLEMODEM")["cli_options"])
+        guest = detail("GUESTWIRELESS")["input_schema"]
+        ssid, = [b for b in guest["oneOf"] if "ssid_index" in b.get("required", [])]
+        self.assertEqual(ssid["properties"]["ssid_index"]["minimum"], 1)
+        self.assertEqual(ssid["properties"]["interface_id"]["enum"], [0, 1])
+        self.assertNotIn("wps_readiness", guest["properties"])
+
+    def test_invalid_read_filters(self):
+        for extra in (dict(changes=True), dict(kind="reserve_ip"), dict(section="wifi"),
+                      dict(unverified_only=True), dict(screen=[]), dict(reads=1)):
+            reply, = self.launch(["mcp"], call("get_router_coverage", {"reads": True, **extra}))
+            self.assertTrue(reply["isError"])
+        self.assertEqual(self.launch(["coverage", "--reads", "--changes"])[0], 1)
+        self.assertFalse(self.calls or self.writes)
+
     def test_all_ui_evidence_offline(self):
         code, data = self.launch(["coverage"])
         reply, = self.launch(["mcp"], call("get_router_coverage", {}))

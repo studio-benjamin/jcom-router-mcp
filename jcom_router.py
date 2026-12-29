@@ -392,6 +392,7 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "kind": {"type": "string", "description": "changes=trueで操作名（UPnPはmcp_apply名）を指定し、比較用の入力形式を表示。"},
+                 "reads": {"type": "boolean", "description": "画面別の照会方法を表示。screen指定で入力形式も表示。"},
                  "changes": {"type": "boolean", "description": "実装済み操作と許可条件を表示。screenで絞り込み可。"},
                  "unverified_only": {"type": "boolean", "description": "未対応APIをsectionまたはscreenで絞り込み。screenでは画面別の残作業も表示。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・同じ端末の現在IPへの変更・削除を照合。送信不可。",
@@ -719,6 +720,10 @@ def apply_existing(router, session, username, password, **approval):
 def _preview_schema(tool_name, kind, operation):
     schema = next(t["inputSchema"] for t in LIVE if t["name"] == tool_name)
     key, value = ("operation", operation) if operation else ("kind", kind)
+    return _selected_schema(schema, key, value)
+
+
+def _selected_schema(schema, key, value):
     fields = set(schema["required"])
     branches = []
     for branch in schema["oneOf"]:
@@ -733,7 +738,35 @@ def _preview_schema(tool_name, kind, operation):
     return dict(schema, properties=properties, oneOf=branches)
 
 
-def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False, kind=None):
+def _screen_reads(screen):
+    if screen not in (None, "all") and screen not in READABLE_SCREENS:
+        raise ValueError("照会できる画面名を指定してください。")
+    entries = []
+    for name in READABLE_SCREENS:
+        if screen not in (None, "all", name):
+            continue
+        schema = _selected_schema(SCREEN_TOOL["inputSchema"], "screen", name)
+        flags = {key: "--target" if key == "lan_ipv4" else "--" + key.replace("_", "-")
+                 for key in schema["properties"] if key != "screen"}
+        page = SCREENS[name]
+        entry = dict(screen=name, title=page["title"], cli_options=flags,
+                     related_reads=page["related_reads"], experimental_reads=page.get("experimental_reads", []),
+                     remaining=page["remaining"])
+        if screen == name:
+            entry["input_schema"] = schema
+        entries.append(entry)
+    return dict(cli="screen", mcp=SCREEN_TOOL["name"], count=len(entries), entries=entries,
+                router_contacted=False, changes_applied=False,
+                note="照会方法の一覧です。各画面の引数の組み合わせは画面名を指定して確認してください。実機での利用可否は未確認です。")
+
+
+def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False, kind=None, reads=False):
+    if type(reads) is not bool:
+        raise ValueError("readsには真偽値を指定してください。")
+    if reads:
+        if changes is not False or section is not None or unverified_only is not False or kind is not None:
+            raise ValueError("画面別の照会方法はscreenだけで絞り込めます。")
+        return _screen_reads(screen)
     selected = kind
     if selected is not None and (not changes or not isinstance(selected, str) or not selected):
         raise ValueError("kindはchanges=trueで操作名を指定してください。")
@@ -864,7 +897,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
                         value=list_reads(**args)
                     elif name == COVERAGE["name"]:
                         if set(args) - COVERAGE["inputSchema"]["properties"].keys():
-                            raise ValueError("section、screen、unverified_only、changes、kind以外は指定できません。")
+                            raise ValueError("section、screen、unverified_only、reads、changes、kind以外は指定できません。")
                         value = router_coverage(**args)
                     elif name == CANDIDATE["name"] and candidate_summary is not None:
                         if args:
@@ -1136,6 +1169,7 @@ def main():
     zones.add_argument("--query", default="", help="都市名・GMT表記の一部または地域番号")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
     cov.add_argument("--kind", help="--changesの操作名で比較用MCP入力形式を表示（UPnPはmcp_apply名）")
+    cov.add_argument("--reads", action="store_true", help="画面別の照会方法を表示（--screenで入力形式も表示）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
@@ -1356,7 +1390,7 @@ def main():
         elif args.command == "time-zones":
             value = system_settings.list_time_zones(args.query)
         elif args.command == "coverage":
-            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes, kind=args.kind)
+            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes, kind=args.kind, reads=args.reads)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:

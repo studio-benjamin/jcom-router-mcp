@@ -22,15 +22,50 @@ def read(request, catalog):
             "lan": request(catalog["lan_get"]["path"], auth=True)}
 
 
-def describe(wan, clone):
+def _valid_response(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "errorCode", "failure"}.intersection(data))
+
+
+def ipv4_summary(wan):
     v4 = wan.get("ipv4") if isinstance(wan, dict) else None
-    if (not isinstance(v4, dict) or type(wan.get("id")) is not int or wan["id"] != 0
+    if (not _valid_response(wan) or not _valid_response(v4)
+            or type(wan.get("id")) is not int or wan["id"] != 0
             or wan.get("switchMode") != "router" or wan.get("connectionType") not in ("static", "dynamic")
-            or type(v4.get("active")) is not bool or type(v4.get("dnsAuto")) is not bool
-            or not isinstance(clone, dict) or type(clone.get("active")) is not bool):
+            or type(v4.get("active")) is not bool or type(v4.get("dnsAuto")) is not bool):
         raise ValueError("WAN 0のルーターモードまたは設定形式を確認できません。")
-    return {"connection_type": wan["connectionType"], "ipv4_active": v4["active"],
-            "automatic_dns": v4["dnsAuto"], "mac_clone_active": clone["active"]}
+    summary = {"connection_type": wan["connectionType"], "ipv4_active": v4["active"],
+               "automatic_dns": v4["dnsAuto"]}
+    # Dynamic mode may retain stale static values. Never interpret these as a lease.
+    if wan["connectionType"] == "static":
+        summary.update(static_prefix_length=None, gateway_in_subnet=None)
+        try:
+            address = _address(v4.get("address"))
+            network = _network(address, v4.get("subnet"))
+            summary["static_prefix_length"] = network.prefixlen
+            gateway = _address(v4.get("gateway"))
+            summary["gateway_in_subnet"] = gateway in network
+        except ValueError:
+            pass
+    if not v4["dnsAuto"]:
+        try:
+            servers = {_address(v4.get("dnsServer1"))}
+            if v4.get("dnsServer2") not in ("", "0.0.0.0"):
+                servers.add(_address(v4.get("dnsServer2")))
+            summary["manual_dns_count"] = len(servers)
+        except ValueError:
+            summary["manual_dns_count"] = None
+    return summary
+
+
+def clone_summary(clone):
+    if not _valid_response(clone) or type(clone.get("active")) is not bool:
+        raise ValueError("MACクローンの状態を確認できません。")
+    return {"mac_clone_active": clone["active"]}
+
+
+def describe(wan, clone):
+    return {**ipv4_summary(wan), **clone_summary(clone)}
 
 
 def _address(value):

@@ -26,6 +26,7 @@ import screen_queries
 import network_options
 import ipv6_settings
 import wan_settings
+import wan_connection
 import dhcp
 import link_diagnostics
 import system_settings
@@ -86,6 +87,16 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "wan_get":
+        settings = summarize_value(data) if isinstance(data, dict) else {}
+        settings.pop("wan0_connectivity", None)
+        try:
+            status, _ = wan_connection.state(data)
+            settings["wan0_connectivity"] = status
+        except ValueError:
+            pass
+        return {"operation": operation, "category": "network", "settings": settings,
+                "changes_applied": False, "note": "単一WANの接続表示です。外部への疎通は未確認です。"}
     if operation == supplemental_reads.PARENTAL_RULES:
         return {"operation": operation, "category": "security", "settings": supplemental_reads.parental_rules(data),
                 "changes_applied": False, "note": "共通ルールの番号です。サイト・サービス・端末別の番号とは異なります。"}
@@ -468,12 +479,17 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             except (RuntimeError, ValueError):
                 unavailable.append("devices_getOne")
     if screen == "INTERNET_SETTING":
-        try:
-            if firmware != "2.1.5":
-                raise ValueError
-            panels["wan_summary"] = wan_settings.describe(request(wan_settings.WAN, auth=True),
-                                                          request(wan_settings.CLONE, auth=True))
-        except (ValueError, RuntimeError):
+        summary = {}
+        if firmware == "2.1.5":
+            for key, path, describe_wan in (("wan_get_one", wan_settings.WAN, wan_settings.ipv4_summary),
+                                            ("macclone_get", wan_settings.CLONE, wan_settings.clone_summary)):
+                try:
+                    summary.update(describe_wan(request(path, auth=True)))
+                except (ValueError, RuntimeError):
+                    unavailable.append(key)
+        if summary:
+            panels["wan_summary"] = summary
+        else:
             unavailable.append("wan_summary")
     if screen == "IPV6" and not unavailable:
         try:

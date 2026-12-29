@@ -36,6 +36,50 @@ class Tests(MockRouterCase):
         self.assertNotIn("private-label", json.dumps(result))
         self.assertNotIn("198.51", json.dumps(result))
 
+    def test_screen_cli_mcp_connectivity_and_static_details(self):
+        self.data["/network/wan"] = {"interfaces": [
+            dict(id=0, switchMode="router", connectivity="connected", ipv6Connectivity="disconnected")]}
+        self.data["/gateway/connectivity"] = {}
+        self.data[WAN].update(connectionType="static", ipv4=MANUAL)
+        code, result = self.launch(["screen", "INTERNET_SETTING", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="INTERNET_SETTING")))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), result)
+        panels = result["panels"]
+        self.assertEqual(panels["wan_get"]["wan0_connectivity"], dict(ipv4="connected", ipv6="disconnected"))
+        self.assertEqual(panels["wan_summary"], dict(connection_type="static", ipv4_active=True,
+                         automatic_dns=False, static_prefix_length=24, gateway_in_subnet=True,
+                         manual_dns_count=1, mac_clone_active=False))
+        for secret in ("198.51.", "192.0.2.", "private-label"):
+            self.assertNotIn(secret, str(reply))
+        for path in (WAN, CLONE, "/network/wan"):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_partial_screen_does_not_claim_dynamic_lease(self):
+        request = Mock(side_effect=[{}, {}, self.data[WAN], RuntimeError()])
+        result = read_screen(request, "INTERNET_SETTING", firmware="2.1.5")
+        self.assertEqual(result["unavailable"], ["macclone_get"])
+        self.assertEqual(result["panels"]["wan_summary"],
+                         dict(connection_type="dynamic", ipv4_active=True, automatic_dns=True))
+        request = Mock(side_effect=[{}, {}, dict(self.data[WAN], success=False), self.data[CLONE]])
+        result = read_screen(request, "INTERNET_SETTING", firmware="2.1.5")
+        self.assertEqual(result["unavailable"], ["wan_get_one"])
+        self.assertEqual(result["panels"]["wan_summary"], {"mac_clone_active": False})
+
+    def test_bad_dns_and_off_subnet_gateway(self):
+        wan = dict(self.data[WAN], connectionType="static",
+                   ipv4=dict(MANUAL, gateway="192.0.2.5", dnsServer2="private-label"))
+        request = Mock(side_effect=[{}, {}, wan, self.data[CLONE]])
+        summary = read_screen(request, "INTERNET_SETTING", firmware="2.1.5")["panels"]["wan_summary"]
+        self.assertFalse(summary["gateway_in_subnet"])
+        self.assertIsNone(summary["manual_dns_count"])
+
+    def test_clone_error_blocks_wan_change(self):
+        self.data[CLONE]["success"] = False
+        self.assertTrue(self.perform(STATIC)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_static(self):
         self.after[WAN] = dict(self.data[WAN], connectionType="static", ipv4=MANUAL)
         first, last = self.perform(STATIC)

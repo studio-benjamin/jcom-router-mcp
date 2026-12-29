@@ -884,7 +884,13 @@ python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule
 
 ### WAN側のIPv4、DNS、MACクローン
 
+CLI の `screen INTERNET_SETTING` と MCP の `read_router_screen` では、ルーターモードの単一WANで接続状態を確認できる場合に `panels.wan_get.wan0_connectivity` を表示します。IPv6の接続情報がない場合は `ipv6` が `null` になります。外部への疎通は検査しません。
+
 `read_router_screen` の `INTERNET_SETTING` で `panels.wan_summary` にWAN 0の接続方式、IPv4の有効状態、DNS自動取得とMACクローンの有効状態を表示します。ルーターモードのみが対象です。プレビューではIPやMACの値を伏せ、変更項目を `changed_fields` に表示します。
+
+- 固定IPでは `static_prefix_length` と `gateway_in_subnet` で、プレフィックス長とゲートウェイが同じサブネットに属するかを確認できます。動的IPでは保存済みの固定値を表示しません。
+- 手動DNSでは `manual_dns_count` が重複を除いた設定数です。判定できない項目は `null` です。
+- WAN詳細またはMACクローンの片方だけ取得できた場合、取得できた項目を表示し、失敗した操作を `unavailable` に記載します。変更前の照合には両方が必要です。
 
 | `preview_router_setting` の kind | 引数と動作 |
 |---|---|

@@ -4,7 +4,7 @@ from ipaddress import IPv4Address
 from audit import ip_address, ports
 from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
-METHODS = {"edit_forward": "PUT", "retarget_forward": "PUT", "delete_forward": "POST",
+METHODS = {"edit_forward": "PUT", "retarget_forward": "PUT", "resize_forward": "PUT", "delete_forward": "POST",
            "edit_reservation": "PUT", "delete_reservation": "DELETE"}
 
 BASE = ("kind", "lan_ipv4")
@@ -12,6 +12,7 @@ FORWARD = (*BASE, "external_port", "protocol")
 RULE_FIELDS = {
     "edit_forward": (*FORWARD, "new_internal_port"),
     "retarget_forward": (*FORWARD, "new_lan_ipv4"),
+    "resize_forward": (*FORWARD, "external_port_end", "new_range_start", "new_range_end"),
     "delete_forward": FORWARD,
     "edit_reservation": (*BASE, "new_lan_ipv4"),
     "delete_reservation": BASE,
@@ -26,7 +27,7 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
         raise ValueError("対応する編集・削除操作を指定してください。")
     forward = kind.endswith("_forward")
     expected = set(RULE_FIELDS[kind])
-    if kind == "delete_forward" and "external_port_end" in change:
+    if kind in ("delete_forward", "retarget_forward") and "external_port_end" in change:
         expected.add("external_port_end")
     if set(change) != expected:
         raise ValueError("操作に必要な引数だけ指定してください。")
@@ -76,8 +77,9 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             if local != [port, end]:
                 return stop("管理画面と同じ内部・外部の範囲を確認できません。")
             before.update(external_port_end=end, internal_port_end=local[1])
-            result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
-        if kind in ("edit_forward", "retarget_forward"):
+            if kind == "delete_forward":
+                result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
+        if kind in ("edit_forward", "retarget_forward", "resize_forward"):
             new_port = change.get("new_internal_port", local[0])
             destination = change.get("new_lan_ipv4", ip)
             if kind == "retarget_forward":
@@ -90,6 +92,17 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                 result["warnings"].append("同じ外部ポートへの通信が変更先端末に届きます。公開先を確認してください。")
             candidate = dict(kind="add_static_forward", lan_ipv4=destination, external_port=port,
                              internal_port=new_port, protocol=protocol)
+            if kind == "retarget_forward" and end != port:
+                candidate["external_port_end"] = end
+            if kind == "resize_forward":
+                start, last = change["new_range_start"], change["new_range_end"]
+                if (type(start) is not int or type(last) is not int or not 1 <= start <= last <= 65535
+                        or (end == port and start == last) or local != [port, end]):
+                    raise ValueError("内外が同じ転送で、変更前後の少なくとも一方に複数ポートを指定してください。")
+                if "triggers" not in snapshot:
+                    return stop("ポートトリガーの着信範囲を確認できません。")
+                candidate.update(external_port=start, internal_port=start, external_port_end=last)
+                result["warnings"].append("範囲全体を置き換えます。外部から接続できるポートが変わる場合があります。")
             # Reuse creation checks with only the selected row removed.
             reduced = dict(snapshot, forwarded=dict(snapshot["forwarded"],
                            rules=[r for r in forwards if r is not row]))
@@ -97,6 +110,10 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             if checked["status"] != "request_draft_only":
                 return stop("変更後の転送先、予約、ポート競合を確認してください。")
             after = dict(before, internal_port=new_port, lan_ipv4=destination)
+            if kind == "resize_forward":
+                before.update(external_port_end=end, internal_port_end=end, port_count=end - port + 1)
+                after.update(checked["after_proposed"], external_port_end=last, internal_port_end=last,
+                             port_count=last - start + 1)
     else:
         mac = _mac(row.get("macAddress"))
         if not mac or sum(_mac(r.get("macAddress")) == mac for r in reservations) != 1:

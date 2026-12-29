@@ -338,7 +338,8 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
 | `preview_existing_rule` | `edit_forward` | lan_ipv4, external_port, protocol, new_internal_port |
-| `preview_existing_rule` | `retarget_forward` | lan_ipv4, external_port, protocol, new_lan_ipv4 |
+| `preview_existing_rule` | `retarget_forward` | lan_ipv4, external_port, protocol, new_lan_ipv4（範囲の場合は external_port_end も必須） |
+| `preview_existing_rule` | `resize_forward` | lan_ipv4, external_port, external_port_end, protocol, new_range_start, new_range_end |
 | `preview_existing_rule` | `delete_forward` | lan_ipv4, external_port, protocol（範囲削除時は external_port_end も必須） |
 | `preview_existing_rule` | `edit_reservation` | lan_ipv4, new_lan_ipv4 |
 | `preview_existing_rule` | `delete_reservation` | lan_ipv4 |
@@ -353,6 +354,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 ```sh
 python3 jcom_router.py preview-rule edit_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-internal-port 55001
 python3 jcom_router.py preview-rule retarget_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-lan-ipv4 192.168.1.21
+python3 jcom_router.py preview-rule resize_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --external-port-end 55010 --protocol UDP --new-range-start 55000 --new-range-end 55005
 python3 jcom_router.py preview-rule delete_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --external-port-end 55010 --protocol UDP
 python3 jcom_router.py preview-rule delete_reservation --router 192.168.1.1 --target 192.168.1.20
 python3 jcom_router.py preview-setting reboot_schedule --router 192.168.1.1 --active on --day mon --start-time 04:00
@@ -362,8 +364,9 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 
 `preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
 
-- `retarget_forward` は単一ポートの既存ルールの宛先IPだけを変更します。変更先は同じLANで管理画面が指定できる末尾1〜254のアドレスに限定し、上位3オクテットとルーターのサブネットを確認します。接続中の端末とIP予約の一致、常設転送・UPnP・トリガーとの競合を再照合します。有効な転送では外部からの通信が別の端末に届くため、公開先を確認してください。
-- `delete_forward` で終了ポートを省略すると単一ポートだけが対象です。範囲削除は内外の開始・終了が同じ既存ルール1件に完全一致する場合に限ります。範囲の一部削除、新規の範囲転送、範囲編集には未対応です。実機書き込みは未検証です。
+- `retarget_forward` は単一ポートまたは範囲転送の既存ルールの宛先IPだけを変更します。変更先は同じLANで管理画面が指定できる末尾1〜254のアドレスに限定し、上位3オクテットとルーターのサブネットを確認します。接続中の端末とIP予約の一致、常設転送・UPnP・トリガーとの競合を再照合します。有効な転送では外部からの通信が別の端末に届くため、公開先を確認してください。
+- `resize_forward` は既存の内外同一ポートの転送を1件だけ変更します。現在の開始・終了を完全一致で指定し、新しい内外共通の範囲を `new_range_start` と `new_range_end` で指定します。単一から範囲への拡張と、範囲から単一への縮小では、単一側の開始と終了を同じ番号にします。端末・プロトコル・有効状態は変わりません。範囲拡大で意図しないサービスが公開されないよう、変更前後のポート数と範囲を確認してください。
+- `delete_forward` で終了ポートを省略すると単一ポートだけが対象です。範囲削除は内外の開始・終了が同じ既存ルール1件に完全一致する場合に限ります。範囲の中間だけを抜き取る分割削除はできません。実機書き込みは未検証です。
 
 初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。
 
@@ -832,7 +835,7 @@ python3 jcom_router.py preview-setting add_port_trigger --router 192.168.1.1 --r
 python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --rule-id 3 --active off
 ```
 
-追加・範囲編集・有効化の前に、送信側同士、着信側同士の範囲とプロトコルを比較します。着信側は常設転送・UPnPとも比較します。常設転送の追加・内部ポート編集・転送先変更でもトリガーの着信範囲を照合します。無効な行でも範囲を予約済みとして扱います。トリガー全体の有効切替は送信内容を確認できていないため未対応です。
+追加・範囲編集・有効化の前に、送信側同士、着信側同士の範囲とプロトコルを比較します。着信側は常設転送・UPnPとも比較します。常設転送の追加・内部ポート編集・範囲変更・転送先変更でもトリガーの着信範囲を照合します。無効な行でも範囲を予約済みとして扱います。トリガー全体の有効切替は送信内容を確認できていないため未対応です。
 
 ### 保護者向け制限の確認と変更
 
@@ -968,6 +971,7 @@ python3 jcom_router.py preview-setting add_mac_passthrough --router 192.168.1.1 
 
 ```sh
 python3 jcom_router.py prepare add_static_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --internal-port 55000 --protocol UDP
+python3 jcom_router.py prepare add_static_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --internal-port 55000 --external-port-end 55010 --protocol UDP
 python3 jcom_router.py prepare reserve_ip --router 192.168.1.1 --target 192.168.1.20
 ```
 
@@ -998,6 +1002,8 @@ python3 jcom_router.py apply add_static_forward --router 192.168.1.1 --target 19
 |---|---|
 | `reserve_ip` | `kind`, `lan_ipv4` |
 | `add_static_forward` | `kind`, `lan_ipv4`, `external_port`, `internal_port`, `protocol`（TCPかUDP）, `rule_label` |
+
+範囲を追加する場合は、プレビュー・下書き・承認後の追加で同じ `external_port_end`（CLIは `--external-port-end`）を指定します。`external_port` と `internal_port` を同じ開始番号にし、終了番号は内外共通です。たとえば55000〜55010は両端を含む11ポートです。省略時は従来どおり単一ポートです。常設転送・UPnP・トリガーの着信範囲と重なる場合は同じプロトコルでの追加を拒否します。範囲全体が公開対象になるため、必要なポートを確認してください。
 
 ### 送信結果の見方
 

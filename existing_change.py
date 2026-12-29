@@ -69,7 +69,10 @@ def _rule_plan(snapshot, change, row):
                 or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
                        for k in ("localPort", "externalPort"))):
             raise ValueError("転送ルールの編集形式を確認できません。")
-        if kind == "retarget_forward":
+        if kind == "resize_forward":
+            for field in ("localPort", "externalPort"):
+                target[field] = {"start": change["new_range_start"], "end": change["new_range_end"]}
+        elif kind == "retarget_forward":
             destination = change["new_lan_ipv4"]
             target["ipAddress"] = destination
             identity.append(state_snapshot([

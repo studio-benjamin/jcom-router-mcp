@@ -64,7 +64,7 @@ class Tests(MockRouterCase):
     def test_range_requires_exact_match(self):
         self.data[F]["rules"] = [GROUP]
         for change in (DELETE_F, dict(DELETE, external_port_end=50009), dict(DELETE, external_port_end=True),
-                       dict(DELETE, external_port_end=49999), dict(CHANGE, external_port_end=50010)):
+                       dict(DELETE, external_port_end=49999), dict(CHANGE, external_port_end=50009)):
             _, last = self.launch(MCP + [ENABLE], preview(change), approval())
             self.assertTrue(last["isError"])
         self.assertFalse(self.writes)

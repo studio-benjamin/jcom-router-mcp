@@ -213,7 +213,7 @@ class Router:
                         raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
                     snapshot={"devices":datasets["devices"],"upnp":datasets["upnp"],
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
-                    if isinstance(change, dict) and change.get("kind") in ("add_static_forward", "edit_forward", "retarget_forward"):
+                    if isinstance(change, dict) and change.get("kind") in ("add_static_forward", "edit_forward", "retarget_forward", "resize_forward"):
                         snapshot["triggers"] = self._request(CATALOG[port_trigger.READ]["path"], auth=True)
                     if prepare_change or apply_change or rule_preview:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
@@ -302,14 +302,16 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
-RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内部ポート変更・転送先変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
+RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内部ポート変更、単一・範囲転送の転送先変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
-                     "external_port_end": PORT, "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
+                     "external_port_end": PORT, "new_range_start": PORT, "new_range_end": PORT,
+                     "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
 RULE_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": kind}}, "required": list(fields), "maxProperties": len(fields)}
     for kind, fields in [*RULE_FIELDS.items(),
+                         ("retarget_forward", (*RULE_FIELDS["retarget_forward"], "external_port_end")),
                          ("delete_forward", (*RULE_FIELDS["delete_forward"], "external_port_end"))]
 ]
 SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
@@ -483,10 +485,10 @@ LIVE = (
     RULE_PREVIEW,
     tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
-          "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
+          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
     tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
-          "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
+          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
     CONFIGURATION_READ,
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
@@ -527,7 +529,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
     "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
     "inputSchema":{"type":"object","additionalProperties":False,
        "properties":{"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},
-                     "external_port":PORT,"internal_port":PORT,"protocol":{"enum":["TCP","UDP"]},
+                     "external_port":PORT,"internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]},
                      "rule_label":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,32}$"},
                      "confirm":{"type":"boolean","const":True}},
        "required":["kind","lan_ipv4","confirm"],
@@ -735,9 +737,11 @@ def main():
     rp.add_argument("--http", action="store_true")
     rp.add_argument("--target", required=True)
     rp.add_argument("--external-port", type=int)
-    rp.add_argument("--external-port-end", type=int, help="範囲転送を削除する場合の終了ポート")
+    rp.add_argument("--external-port-end", type=int, help="既存の範囲転送の終了ポート")
     rp.add_argument("--protocol", choices=("TCP", "UDP"))
     rp.add_argument("--new-internal-port", type=int)
+    rp.add_argument("--new-range-start", type=int)
+    rp.add_argument("--new-range-end", type=int)
     rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
     g.add_argument("operation",choices=OPERATION_NAMES)
@@ -754,6 +758,7 @@ def main():
         ch.add_argument("--http",action="store_true")
         ch.add_argument("--external-port",type=int)
         ch.add_argument("--internal-port",type=int)
+        ch.add_argument("--external-port-end",type=int,help="範囲転送の内外共通の終了ポート")
         ch.add_argument("--protocol",choices=("TCP","UDP"))
         if name == "apply":
             ch.add_argument("--enable-experimental-creation", action="store_true", help="--confirm 併用時のみ設定を送信（実機書込未検証）")
@@ -886,8 +891,8 @@ def main():
                 supplemental_reads.validate_scope(args.operation, args.account_type)
                 if args.operation == supplemental_reads.USER_LIST and args.http:
                     raise ValueError("利用者件数の照会にはHTTPSが必要です。")
-            if args.command == "apply" and args.kind == "reserve_ip" and any(
-                    value is not None for value in (args.external_port, args.internal_port, args.protocol, args.rule_label)):
+            if args.command in ("preview", "prepare", "apply") and args.kind == "reserve_ip" and any(
+                    value is not None for value in (args.external_port, args.external_port_end, args.internal_port, args.protocol, getattr(args, "rule_label", None))):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             if not sys.stdin.isatty():
@@ -915,13 +920,15 @@ def main():
             change=None
             if args.command in ("preview-rule", "apply-rule"):
                 change = {"kind": args.kind, "lan_ipv4": args.target}
-                for key in ("external_port", "external_port_end", "protocol", "new_internal_port", "new_lan_ipv4"):
+                for key in ("external_port", "external_port_end", "new_range_start", "new_range_end", "protocol", "new_internal_port", "new_lan_ipv4"):
                     if getattr(args, key) is not None:
                         change[key] = getattr(args, key)
             if args.command in ("preview","prepare","apply"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
+                    if args.external_port_end is not None:
+                        change["external_port_end"] = args.external_port_end
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if update_enabled else None
             value = router.diagnostics(username, password, changes=changes,
                                        line_report=args.command if args.command in ("docsis", "mta") else None,

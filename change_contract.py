@@ -132,10 +132,11 @@ def prepare(res, change, firmware):
             "macAddress": "<locally resolved, withheld>", "ipAddress": ip,
             "deviceId": "<locally resolved, withheld>", "deviceName": "<locally resolved, withheld>"}}
     else:
+        proposed = result["after_proposed"]
         result["request_body_preview"] = {
             "active": True, "serviceType": "<operator-defined rule label>",
-            "localPort": {"start": change["internal_port"], "end": change["internal_port"]},
-            "externalPort": {"start": change["external_port"], "end": change["external_port"]},
+            "localPort": {"start": change["internal_port"], "end": proposed.get("internal_port_end", change["internal_port"])},
+            "externalPort": {"start": change["external_port"], "end": proposed.get("external_port_end", change["external_port"])},
             "ipAddress": ip, "protocol": change["protocol"]}
     return result
 

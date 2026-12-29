@@ -6,7 +6,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 未対応の確認には `get_router_coverage` の `unverified_only=true` を使う。必要に応じて `section` で絞り、`reason` にある未確認事項を説明する。API候補数を実機で動作する機能数として扱わない。
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
-- `preview_existing_rule` で常設転送の内部ポート変更・転送先変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。単一転送の `retarget_forward` は変更先 `new_lan_ipv4` の予約と接続を照合し、公開先が変わることを伝える。範囲削除は `delete_forward` に開始 `external_port` と終了 `external_port_end` を指定し、対象範囲全体を確認する。
+- `preview_existing_rule` で常設転送の内部ポート変更・転送先変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。単一・範囲転送の `retarget_forward` は変更先 `new_lan_ipv4` の予約と接続を照合し、公開先が変わることを伝える。範囲削除は `delete_forward` に開始 `external_port` と終了 `external_port_end` を指定し、対象範囲全体を確認する。
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
 - 共有用・VPN用利用者の追加は実機書込未検証。`create_mediashare_user` は `JCOM_CREATE_MEDIASHARE_USER` とキーチェーンの `jcom-router-new-mediashare`、`create_vpn_user` は `JCOM_CREATE_VPN_USER` と `jcom-router-new-vpn` を使う。所有者が対象名と専用パスワードをローカルで設定し、チャットでは求めない。権限と公開範囲を確認する。HTTPS、実験的変更の許可、該当操作の `--enable-device-action`、30秒以内のプレビューと個別承認が必要。再送やログイン試行をせず、登録件数と照合結果だけを報告する。
 - 共有用・VPN用利用者の削除は実機書込未検証。所有者が起動時にローカルで `delete_mediashare_user` には `JCOM_DELETE_MEDIASHARE_USER`、`delete_vpn_user` には `JCOM_DELETE_VPN_USER` を指定する。チャットで対象名や認証情報を求めない。対象と利用終了を管理画面で確認し、切断・復元不能の危険を説明する。HTTPS、通常の変更許可、該当操作の `--enable-device-action`、30秒以内のプレビューと個別承認が必要。再送禁止。
@@ -73,6 +73,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの1件削除は `list_router_operations` の `experimental_delete_kind` と照会結果の `rule_ids` を使う。管理画面で対象と番号を照合し、接続断・許可範囲変更・停止予定解除の影響を説明する。`delete_parental_rule` は `parentalcontrol_rule_get` で確認した共通ルール番号に限定し、制限が解除され得ることを説明する。サイト・サービス・端末別の番号を流用しない。`preview_router_setting` に `kind` と `rule_id` を渡し、1件ごとに承認を得る。実機書込未検証。
 - 管理画面の表示言語は `read_router_configuration` の `language_get` で本人分だけ確認する。切替は `preview_router_setting` に `kind=set_admin_language` と `language=ja` または `en` を渡し、個別承認を得る。別アカウントを指定しない。実機未検証。
 - `list_router_operations` で個別照会の一覧を確認し、`read_router_configuration` で必要な1件を照会する。`experimental_read` は2.1.5の共通画面コードで送信先を確認した実機未検証のGET。対象機種で使えると断定しない。取得失敗や形式不明を示す `unavailable` は無効・0件と区別する。
+- 範囲転送の追加は `external_port` と `internal_port` に同じ開始番号、`external_port_end` に共通の終了番号を指定する。既存範囲の変更は `resize_forward` で現在の両端を指定し、`new_range_start` と `new_range_end` に変更先を指定する。転送先変更・削除でも範囲なら終了番号が必須。端を含む全ポートの公開範囲を明示し、範囲全体への承認を確認する。単一ポートの承認で範囲を開放しない。
 - IP予約・常設ルールの追加前は `preview_router_change` で差分と競合を確認する。プレビューの成功は設定保存ではない。
 - `prepare_router_change` は2.1.5の管理画面で確認したリクエスト形式を実機状態（LAN・端末識別・重複・上限）と照合する。送信はできない。
 - 実機接続が設定されている場合は `get_router_status` と `get_router_settings` で現在の状態を読む。IP予約と転送は有効状態・件数・上限を確認できる。認証情報や公開IPをチャットに求めない。

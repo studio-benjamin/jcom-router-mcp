@@ -794,7 +794,13 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 
 認証付きのPersonal・Enterpriseでも、バンドステアリングが無効なときに `enable_band_steering` で有効化の変更案を確認できます。共通設定と両帯域の名前・認証方式・暗号化・非表示・端末間分離・インターネット専用設定の一致が必要です。EnterpriseではRADIUSサーバーとポートも照合します。両帯域で管理画面アクセスとアクセス制御が無効で、アクセス制御ルールがないことも確認します。パスワードや共有鍵は比較しません。**認証付きの場合は比較専用**で、明示承認を指定しても `status: review` を返し、承認IDの発行や設定送信は行いません。
 
-有効化の比較にはCLIで `preview-setting enable_band_steering`、MCPで `{"kind":"enable_band_steering"}` を使います。送信後は共通設定が有効になり、帯域別設定やアクセス制御が変化していないことを照合します。実際の帯域選択は未検証です。無効化は画面側で帯域ごとの追加書き込みを伴うため未対応です。
+有効化の比較にはCLIで `preview-setting enable_band_steering`、MCPで `{"kind":"enable_band_steering"}` を使います。送信後は共通設定が有効になり、帯域別設定やアクセス制御が変化していないことを照合します。実際の帯域選択は未検証です。無効化は影響の確認だけに対応しています。
+
+バンドステアリングが有効な場合は、CLIの `screen PRIMARYWIRELESS` またはMCPの `read_router_screen` に `{"screen":"PRIMARYWIRELESS"}` を指定すると、`panels.steering_disable_impact` に無効化の影響を表示します。追加の通信はありません。
+
+- 管理画面コードでは共通設定に加えて各帯域のメインSSIDも更新します。`ui_settings_write_count` は2帯域なら3回、3帯域なら4回です。続くWi-Fi再起動要求（`ui_requests_wifi_restart`）はこの件数に含みません。実機での実行回数は未確認です。
+- `primary_ssid_updates` には帯域別に、現在の共通設定と異なる項目（`different_fields`）と照合できない項目（`unknown_fields`）を表示します。詳細取得に失敗した帯域も `detail_available: false` として残します。変更後のSSID名や認証情報は判定しません。
+- 複数回の設定送信が必要なため `can_apply: false` です。CLI・MCPから無効化や再起動は行いません。
 
 分離やインターネット専用設定の解除時は両帯域のメインSSIDで管理画面アクセスとアクセス制御が無効で、ルールがなく、分離とインターネット専用設定が共通設定と一致する必要があります。操作ごとに個別の許可が必要です。共通設定以外の帯域別設定やアクセス制御の変化は結果不明として扱います。
 

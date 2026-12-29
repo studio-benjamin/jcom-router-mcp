@@ -636,6 +636,13 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             panels[operation] = wireless.read_details(request, screen, bands, unavailable, steering=steering)
         else:
             unavailable.append(operation)
+    if (screen == "PRIMARYWIRELESS" and firmware == "2.1.5"
+            and panels.get("ssid_bandsteering_get", {}).get("active") is True):
+        if bands and len(bands) in (2, 3):
+            panels["steering_disable_impact"] = wireless.steering_disable_impact(
+                bands, panels["ssid_bandsteering_get"], panels["ssid_get"])
+        else:
+            unavailable.append("steering_disable_impact")
     if screen == "PRIMARYWIRELESS" and options.get("wps_readiness"):
         if bands and firmware == "2.1.5":
             panels["wps_readiness"] = wps.readiness(request, bands, panels["ssid_get"], panels.get("wps_get", {}))

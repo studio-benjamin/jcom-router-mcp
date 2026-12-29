@@ -363,8 +363,7 @@ def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
 
 
 def steering_summary(data):
-    if (not isinstance(data, dict) or "error" in data or data.get("errors")
-            or data.get("success", True) is not True or type(data.get("active")) is not bool):
+    if not valid_record(data) or type(data.get("active")) is not bool:
         return {"format_unavailable": True}
     return _ssid_summary(data)
 
@@ -390,6 +389,29 @@ def _compare_steering(profile, detail, value):
         common, band = _radius_endpoint(profile), _radius_endpoint(detail)
         for key, left, right in zip(("radius_server", "radius_port"), common, band):
             value["steering_match"][key] = left == right if left is not None and right is not None else None
+
+
+def steering_disable_impact(bands, shared, details):
+    """Describe the UI's multi-request disable path using redacted read panels only."""
+    if len(bands) not in (2, 3) or shared.get("active") is not True:
+        raise ValueError("有効な共通設定と対象帯域を確認できません。")
+    rows = {row["interface_id"]: row for row in details}
+    targets = []
+    for index, band in enumerate(bands):
+        row = rows.get(index, {})
+        match = row.get("steering_match", {})
+        fields = ["ssid_name", "security_type", "hiddenSSID", "APIsolate", "internetOnly"]
+        modes = (shared.get("security"), row.get("security"))
+        if any(mode in SECURITY and mode != "NONE" for mode in modes):
+            fields.append("encryption")
+        if any(mode and mode.endswith("-ENTERPRISE") for mode in modes):
+            fields.extend(("radius_server", "radius_port"))
+        targets.append({"interface_id": index, "band": band, "detail_available": index in rows,
+                        "different_fields": [field for field in fields if match.get(field) is False],
+                        "unknown_fields": [field for field in fields if match.get(field) is None]})
+    return {"band_steering_after": False, "primary_ssid_updates": targets,
+            "ui_settings_write_count": 1 + len(targets), "ui_requests_wifi_restart": True,
+            "credentials_compared": False, "can_apply": False, "blocked_by": "multiple_settings_writes"}
 
 
 def primary_summary(detail):

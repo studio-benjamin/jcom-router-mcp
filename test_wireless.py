@@ -291,11 +291,57 @@ class SteeringTests(MockRouterCase):
         self.assertIsNone(match["internetOnly"])
         self.assertFalse(self.writes)
 
+    def test_disable_impact_two_bands_cli_mcp(self):
+        self.data["/wifi"] = {"interfaces": ["2.4g", "5g"]}
+        self.data["/wifi/bandsteering"].update(APIsolate=True, internetOnly=False)
+        self.data["/wifi/0/ssid/0"].update(hiddenSSID=False, APIsolate=True, internetOnly=True)
+        code, cli = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        impact = cli["panels"]["steering_disable_impact"]
+        self.assertEqual(impact["ui_settings_write_count"], 3)
+        self.assertTrue(impact["ui_requests_wifi_restart"])
+        self.assertFalse(impact["can_apply"] or impact["credentials_compared"])
+        first, second = impact["primary_ssid_updates"]
+        self.assertEqual(first["different_fields"], ["internetOnly"])
+        self.assertEqual(first["unknown_fields"], ["encryption"])
+        self.assertEqual(second["different_fields"], ["ssid_name", "security_type"])
+        for secret in ("private-label", "PRIVATE-LABEL", "secret-value", "preview_id"):
+            self.assertNotIn(secret, str(cli))
+        self.assertEqual(self.calls.count(("GET", "/wifi/bandsteering")), 2)
+        self.assertFalse(self.writes)
+
+    def test_disable_impact_missing_third_band_details(self):
+        self.data["/wifi/2/ssid/0"] = dict(MAIN, errorCode=1)
+        self.data["/wifi/bandsteering"]["security"] = dict(type="WPA2-Enterprise")
+        _, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        impact = report["panels"]["steering_disable_impact"]
+        self.assertEqual(impact["ui_settings_write_count"], 4)
+        third = impact["primary_ssid_updates"][2]
+        self.assertEqual(third["band"], "6g")
+        self.assertFalse(third["detail_available"])
+        self.assertEqual(third["different_fields"], [])
+        self.assertIn("radius_server", third["unknown_fields"])
+        self.assertIn("ssid_get[2]", report["unavailable"])
+        self.assertFalse(self.writes)
+
+    def test_disable_impact_unsupported_or_failed_profile(self):
+        self.data["/wifi"] = {"interfaces": ["2.4g"]}
+        _, single = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        self.assertIn("steering_disable_impact", single["unavailable"])
+        self.data["/wifi/bandsteering"]["failure"] = True
+        _, failed = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        self.assertNotIn("steering_disable_impact", failed["panels"])
+        self.assertIn("ssid_bandsteering_get", failed["unavailable"])
+        self.assertFalse(self.writes)
+
     def test_disabled_profile_mcp(self):
         self.data["/wifi/bandsteering"]["active"] = False
         reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
         panels = json.loads(reply["content"][0]["text"])["panels"]
         self.assertFalse(panels["ssid_bandsteering_get"]["active"])
+        self.assertNotIn("steering_disable_impact", panels)
         self.assertFalse(panels["ssid_get"][1]["steering_match"]["ssid_name"])
         self.assertNotIn("secret-value", str(reply))
         self.assertFalse(self.writes)

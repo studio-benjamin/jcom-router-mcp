@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import alg
+import ip_filter
 import port_trigger
 from parental import TABLES, summarize_table
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
@@ -45,6 +46,13 @@ def read_panel(request, operation):
             states = {"format_unavailable": True}
         return {"operation": operation, "category": "rules", "settings": states, "changes_applied": False,
                 "note": "対応サービスの有効状態のみ表示します。"}
+    if operation == ip_filter.READ:
+        try:
+            settings = ip_filter.describe(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "rules", "settings": settings, "changes_applied": False,
+                "note": "名前とIPは非表示。管理画面とIDを照合してください。"}
     if operation == port_trigger.READ:
         try:
             settings = port_trigger.describe(data)
@@ -110,7 +118,7 @@ def coverage(section=None, screen=None):
                     status = "session"
                 elif group == "service" and name in DEVICE_STATUS:
                     status = DEVICE_STATUS[name]
-                elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create"):
+                elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
                     status = "experimental_create"
                 elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "frequency_update")):
@@ -123,6 +131,7 @@ def coverage(section=None, screen=None):
                         op[:-3] + action for op in TABLES for action in ("update", "delete")}:
                     status = "experimental_change"
                 elif group == "service" and name in (
+                        "port_ipfiltering_patch", "port_ipfiltering_delete_one",
                         "porttriggering_patch", "porttriggering_delete_one",
                         "portforwarding_patch", "portforwarding_delete_one",
                         "reservedip_patch", "reservedip_delete_one"):

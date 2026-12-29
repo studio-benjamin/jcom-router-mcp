@@ -482,7 +482,14 @@ CAPTCHAは照会用POSTで画像認証の有効状態だけを取得し、画像
 - CLIは端末で `python3 jcom_router.py check-admin-candidate` を実行し、候補を非表示で入力します。標準入力のパイプは使えません。
 - macOSのMCPでは、本人がキーチェーンにサービス名 `jcom-router-admin-candidate`、アカウント名 `candidate` の専用項目を用意した場合だけ、`python3 jcom_router.py mcp --check-admin-candidate` で起動します。`check_admin_password_candidate` を引数なしで呼び出します。起動時に1回判定し、その結果を返します。候補を変えたらMCPを起動し直してください。実機接続モードとは併用できません。キーチェーン項目は自動削除されません。
 
-対象は空白を含む印字可能なASCII文字で1〜32文字です。`ui_level` は4文字以下で `weak`、5〜7文字で `medium`、8文字以上でも同じ文字の繰り返し・英字のみ・数字のみなら `medium`、それ以外は `strong` です。**画面上の区分だけでは安全性を判断できません。** 現在値との一致や確認入力の照合、機器での受理は判定しません。ログイン、本人確認、変更要求は行いません。
+再入力との一致も確認する場合だけ、次の方法で `--compare-entry` を付けます。
+
+- CLIでは `python3 jcom_router.py check-admin-candidate --compare-entry` を実行し、候補を2回、非表示で入力します。候補を保存せずに確認できます。
+- オフラインMCPでは、上記と同じ専用サービスに本人がアカウント名 `confirmation` で再入力用の項目も用意し、`python3 jcom_router.py mcp --check-admin-candidate --compare-entry` で起動します。引数なしの `check_admin_password_candidate` は起動時の判定結果を返します。不要になった専用項目は本人が削除してください。
+
+`confirmation_matches` が `true` なら大文字・小文字と前後の空白を含めて一致、`false` なら不一致です。照合を指定しないとこの項目は返りません。現在の管理パスワードは入力しないでください。
+
+対象は空白を含む印字可能なASCII文字で1〜32文字です。`ui_level` は4文字以下で `weak`、5〜7文字で `medium`、8文字以上でも同じ文字の繰り返し・英字のみ・数字のみなら `medium`、それ以外は `strong` です。**画面上の区分だけでは安全性を判断できません。** 現在値との一致や機器での受理は判定しません。ログイン、本人確認、変更要求は行いません。
 
 画像認証の切替は実験的機能で、実機書込未検証です。CLIの `python3 jcom_router.py preview-setting set_login_captcha --active on --router 192.168.1.1` は有効化の差分だけを確認します。無効化の確認には `off` を使います。MCPでは `preview_router_setting` に `{"kind":"set_login_captcha","active":true}` を渡します。有効化するとCLI・MCPで再ログインできなくなる可能性があり、無効化するとログイン保護が弱まります。管理画面からログインできることを確認してください。明示承認後のapplyでは状態を再照合し、変更用PUTを1回だけ送って有効状態を読み戻します。再ログインの成否は検証しません。
 

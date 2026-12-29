@@ -3,6 +3,7 @@ import argparse
 import base64
 import getpass
 import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
@@ -134,6 +135,9 @@ def keychain_password(account, service):
         raise RuntimeError("キーチェーンを参照できません。") from None
     if p.returncode or not p.stdout.strip():
         raise RuntimeError("指定のキーチェーン項目を読み取れません。")
+    if service == "jcom-router-admin-candidate":
+        # Remove only the security CLI terminator. Reject embedded extra lines.
+        return p.stdout.removesuffix("\n")
     return p.stdout.rstrip("\r\n")
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -380,7 +384,7 @@ PLAN["inputSchema"]["oneOf"] = [
     {"required": ["port", "protocol"], "not": {"required": ["service_preset"]}},
     {"required": ["service_preset"], "maxProperties": 1},
 ]
-CANDIDATE = tool("check_admin_password_candidate", "起動時にローカルで判定した管理パスワード候補の画面上の強度区分を返します。引数・ルーター通信なし。")
+CANDIDATE = tool("check_admin_password_candidate", "起動時にローカルで判定した管理パスワード候補の画面上の強度区分と、指定時のみ再入力との一致を返します。引数・ルーター通信なし。")
 TIME_ZONES = tool("list_router_time_zones", "HGJ310V4 2.1.5の地域番号・代表都市・夏時間対応をオフラインで検索。",
                   {"query": {"type": "string", "maxLength": 80, "description": "都市名・GMT表記の一部または地域番号"}})
 CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
@@ -786,19 +790,34 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
                     "device_actionは追加の--enable-device-action指定値です。機能別の前提条件も確認してください。"}
 
 
-def candidate_report(candidate):
+def candidate_report(candidate, confirmation=None):
     """Mirror the 2.1.5 ChangePassword level display for printable ASCII only."""
-    if not candidate or len(candidate) > 32 or not candidate.isascii() or not candidate.isprintable():
-        raise ValueError("管理画面の判定対象は1〜32文字の印字可能な半角英数字・記号・空白です。")
+    entries = (candidate,) if confirmation is None else (candidate, confirmation)
+    for value in entries:
+        if not isinstance(value, str) or not 1 <= len(value) <= 32 or not value.isascii() or not value.isprintable():
+            raise ValueError("管理画面の判定対象は1〜32文字の印字可能な半角英数字・記号・空白です。")
     if len(candidate) <= 4:
         level = "weak"
     elif len(candidate) <= 7 or candidate.isalpha() or candidate.isdigit() or len(set(candidate)) == 1:
         level = "medium"
     else:
         level = "strong"
-    return {"screen": "CHANGE_PASSWORD", "ui_level": level, "weak_warning": level == "weak",
-            "changes_applied": False, "router_contacted": False,
-            "note": "画面の表示区分です。安全性、現在値との一致、機器での受理は判定しません。"}
+    report = {"screen": "CHANGE_PASSWORD", "ui_level": level, "weak_warning": level == "weak",
+              "changes_applied": False, "router_contacted": False,
+              "note": "画面の表示区分です。安全性、現在値との一致、機器での受理は判定しません。"}
+    if confirmation is not None:
+        report["confirmation_matches"] = hmac.compare_digest(candidate, confirmation)
+    return report
+
+
+def offline_candidate(compare_entry, *, keychain):
+    if keychain:
+        candidate = keychain_password("candidate", "jcom-router-admin-candidate")
+        confirmation = keychain_password("confirmation", "jcom-router-admin-candidate") if compare_entry else None
+    else:
+        candidate = getpass.getpass("新しい管理パスワード候補（端末内で判定）: ")
+        confirmation = getpass.getpass("候補を再入力してください: ") if compare_entry else None
+    return candidate_report(candidate, confirmation)
 
 
 def mcp(live=None, writers=None, candidate_summary=None):
@@ -1112,7 +1131,7 @@ def main():
     screen.add_argument("--period", choices=screen_queries.PERIODS)
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
-    sub.add_parser("check-admin-candidate", help="管理パスワード候補の画面上の強度を非表示入力で確認（オフライン）")
+    candidate_cli = sub.add_parser("check-admin-candidate", allow_abbrev=False, help="管理パスワード候補の画面上の強度を非表示入力で確認（オフライン）")
     zones = sub.add_parser("time-zones", help="地域番号と夏時間対応を検索（オフライン）", allow_abbrev=False)
     zones.add_argument("--query", default="", help="都市名・GMT表記の一部または地域番号")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
@@ -1165,6 +1184,8 @@ def main():
     m = sub.add_parser("mcp", allow_abbrev=False, help="ローカルのstdio MCPを開始")
     m.add_argument("--router", help="実機読み取りを使う場合のみ、ルーターのLAN IPv4")
     m.add_argument("--http", action="store_true")
+    for parser in (candidate_cli, m):
+        parser.add_argument("--compare-entry", action="store_true", help="管理パスワード候補と再入力の一致をオフラインで照合")
     m.add_argument("--check-admin-candidate", action="store_true", help="専用キーチェーン項目の候補を起動時に判定（オフライン専用）")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
@@ -1199,7 +1220,7 @@ def main():
                 raise ValueError("非表示入力できる端末で実行してください。")
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
-                summary = candidate_report(getpass.getpass("新しい管理パスワード候補（端末内で判定）: "))
+                summary = offline_candidate(args.compare_entry, keychain=False)
             print(json.dumps(summary, ensure_ascii=False))
             return 0
         if args.command == "setup-keychain":
@@ -1230,9 +1251,11 @@ def main():
             diagnostic_target = link_diagnostics.configured_target(
                 args.diagnostic_target, None if args.command == "mcp" else args.kind, **options)
         if args.command == "mcp":
+            if args.compare_entry and not args.check_admin_candidate:
+                raise ValueError("再入力との照合には --check-admin-candidate が必要です。")
             if not any((diagnostic_target, args.router, args.keychain_account, args.keychain_service, args.http,args.enable_device_action,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
                 if args.check_admin_candidate:
-                    summary = candidate_report(keychain_password("candidate", "jcom-router-admin-candidate"))
+                    summary = offline_candidate(args.compare_entry, keychain=True)
                     return mcp(candidate_summary=summary)
                 return mcp()
             if args.check_admin_candidate:

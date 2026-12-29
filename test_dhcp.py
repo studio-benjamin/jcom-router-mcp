@@ -35,8 +35,8 @@ class Tests(MockRouterCase):
 
     def test_metadata(self):
         actions = coverage(screen="LANSETTING")["screens"]["LANSETTING"]["experimental_change"]
-        self.assertEqual(set(actions), {*dhcp.FIELDS, dhcp.ADDRESS})
-        for kind, fields in {**dhcp.FIELDS, dhcp.ADDRESS: ("router_ipv4",)}.items():
+        self.assertEqual(set(actions), {*dhcp.FIELDS, *dhcp.ADDRESS_FIELDS})
+        for kind, fields in {**dhcp.FIELDS, **dhcp.ADDRESS_FIELDS}.items():
             item, = [s for s in SETTING_PREVIEW["inputSchema"]["oneOf"]
                      if s["properties"]["kind"].get("const") == kind]
             if kind == "set_dhcp_pool":
@@ -418,6 +418,78 @@ class ExpansionTests(MockRouterCase):
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.calls.count(("GET", LAN)), 3)
+
+
+    def prepare_migration(self):
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.change = dict(kind=dhcp.MIGRATE, router_ipv4="172.20.3.1", lan_prefix=16,
+                           pool_start="172.20.3.10", pool_end="172.20.3.110")
+        self.data[DEVICES] = [dict(ipAddress="10.2.3.15", connected=True)]
+        self.after[LAN]["ipv4"].update(ipAddress="172.20.3.1")
+        self.after[LAN]["ipv4"]["dhcp"].update(startIP="172.20.3.10", endIP="172.20.3.110")
+
+    def migrate(self, **extra):
+        first, last, replay = self.launch(MCP + [ENABLE, "--enable-device-action", dhcp.MIGRATE],
+            call("preview_router_setting", dict(self.change, **extra)), approval(), approval())
+        self.assertTrue(replay["isError"])
+        for hidden in ("198.51.100.", "192.0.2.", "10.2.3.", "172.20.", "private-label"):
+            self.assertNotIn(hidden, str((first, last, replay)))
+        return first, last
+
+    def test_migration_mcp(self):
+        self.prepare_migration()
+        first, last = self.migrate()
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["expires_in_seconds"], 30)
+        self.assertTrue(plan["after_proposed"]["subnet_changed"])
+        self.assertEqual(plan["after_proposed"]["address_count"], 101)
+        result = json.loads(last["content"][0]["text"])
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertFalse(result["new_address_verified"])
+        self.assertFalse(result["restart_requested"])
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (LAN, DEVICES, self.wan, self.routes, R, F, UPNP):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_migration_cli(self):
+        self.prepare_migration()
+        args = ["apply-setting", dhcp.MIGRATE, *ROUTER, "--router-ipv4", "172.20.3.1",
+                "--lan-prefix", "16", "--pool-start", "172.20.3.10", "--pool-end", "172.20.3.110"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        flags = [ENABLE, "--confirm", "--enable-device-action"]
+        self.launch(args + flags + [dhcp.ADDRESS])
+        self.launch(args + flags + [dhcp.MIGRATE, "--http"])
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + flags + [dhcp.MIGRATE])[0], 0)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_migration_rejects_conflicts(self):
+        self.prepare_migration()
+        for extra in (dict(lan_prefix=8), dict(lan_prefix=True), dict(pool_end="172.20.3.32"),
+                      dict(pool_start="10.2.3.10"), dict(router_ipv4="172.20.3.15"),
+                      dict(router_ipv4="10.2.3.2", pool_start="10.2.3.10", pool_end="10.2.3.110")):
+            self.assertTrue(self.migrate(**extra)[0]["isError"])
+        for path, value in ((R, {"rules": [{"ipAddress": "10.2.3.20"}]}),
+                            (F, {"rules": [{"ipAddress": "10.2.3.20"}]}),
+                            (UPNP, [{"ipAddress": "10.2.3.20"}]), (DEVICES, [{"ipAddress": "10.2.3.240"}]),
+                            (self.wan, dict(self.data[self.wan], connectionType="dynamic"))):
+            previous = self.data[path]
+            self.data[path] = value
+            self.assertTrue(self.migrate()[0]["isError"])
+            self.data[path] = previous
+        self.data[self.wan]["ipv4"]["dnsServer1"] = "172.20.1.2"
+        self.assertTrue(self.migrate()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_migration_drift_and_partial_readback(self):
+        self.prepare_migration()
+        self.stale[DEVICES] = []
+        self.assertTrue(self.migrate()[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[LAN]["ipv4"]["dhcp"]["endIP"] = "172.20.3.120"
+        self.assertIn("write_outcome_uncertain", str(self.migrate()[1]))
+        self.assertEqual(len(self.writes), 1)
 
 
 class RouterAddressTests(MockRouterCase):

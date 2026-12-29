@@ -79,7 +79,7 @@ READS.update(dict.fromkeys(ssid_access.FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wireless.RADIO_FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wan_settings.FIELDS, "wan_get_one"))
 READS.update(dict.fromkeys((ipv6_settings.ACTIVE, *ipv6_settings.FIELDS), "lan_get"))
-READS.update(dict.fromkeys((*dhcp.FIELDS, dhcp.ADDRESS), dhcp.READ))
+READS.update(dict.fromkeys((*dhcp.FIELDS, *dhcp.ADDRESS_FIELDS), dhcp.READ))
 READS.update(system_settings.READS)
 READS.update(firewall.READS)
 READS[firewall.DELETE] = "firewall_ipv4_get"

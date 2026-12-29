@@ -10,6 +10,8 @@ from state_snapshot import snapshot
 
 READ = "lan_get"
 ADDRESS = "change_lan_router_address"
+MIGRATE = "migrate_lan_subnet"
+ADDRESS_FIELDS = {ADDRESS: ("router_ipv4",), MIGRATE: ("router_ipv4", "lan_prefix", "pool_start", "pool_end")}
 NARROW = "narrow_lan_subnet"
 EXPAND = "expand_lan_subnet"
 NARROW_POOL = "narrow_lan_subnet_and_pool"
@@ -129,10 +131,10 @@ def subnet_bindings(request, catalog, expected, kind, original):
         _, old_start, old_end = _pool(original)
         if not old_start <= start <= end <= old_end or (start, end) == (old_start, old_end):
             raise ValueError("現在の配布範囲の内側に縮小してください。")
-    if kind == EXPAND:
+    if kind in (EXPAND, MIGRATE):
         records["routing"] = _expansion_routes(request, catalog, expected, network)
         # A stale host outside the current subnet must not become local by accident.
-        network, _, _ = _pool(original)
+        network, old_start, old_end = _pool(original)
     for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
                "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
@@ -148,8 +150,12 @@ def subnet_bindings(request, catalog, expected, kind, original):
             data = data.get("rules") if _valid_object(data) else None
         if not isinstance(data, list):
             raise ValueError("LANの関連一覧が不明です。")
+        if kind == MIGRATE and op != "devices_list" and data:
+            raise ValueError("予約・常設転送・UPnP転送が残っているため移行できません。")
         for row in data:
             ip = _ip(row.get("ipAddress") if isinstance(row, dict) else None)
+            if kind == MIGRATE and not old_start <= ip <= old_end:
+                raise ValueError("現在の配布範囲外の端末があるため移行できません。")
             if kind == NARROW_POOL and old_start <= ip <= old_end and not start <= ip <= end:
                 raise ValueError("既存の端末・予約・転送先が配布範囲から外れます。")
             if (ip not in network or ip in (network.network_address, network.broadcast_address, router)
@@ -172,35 +178,59 @@ def _lan_form(request, catalog):
     return path, original, before
 
 
+def _validate_pool_range(start, end):
+    # Mirror both octet checks used by the LAN form.
+    if (any(a > b for a, b in zip(start.packed, end.packed))
+            or (start.packed[2] == end.packed[2] and end.packed[3] - start.packed[3] < 32)):
+        raise ValueError("管理画面の配布範囲条件を満たしません。同じ第3オクテットでは末尾の差が32以上必要です。")
+
+
 def preview_address(request, catalog, change, capture):
     path, original, before = _lan_form(request, catalog)
     network, start, end = _pool(original)
     old = _ip(original["ipv4"]["ipAddress"])
     target = _ip(change["router_ipv4"])
-    if (not before["active"] or target == old or target not in network or target.packed[-1] in (0, 255)
-            or start <= target <= end):
-        raise ValueError("DHCP有効時に同一LAN内で配布範囲外の別の端末用アドレスを指定してください。")
+    kind = change["kind"]
     expected = deepcopy(original)
     expected["ipv4"]["ipAddress"] = str(target)
-    bindings = subnet_bindings(request, catalog, expected, ADDRESS, original)
+    if not before["active"] or target.packed[-1] in (0, 255):
+        raise ValueError("DHCP有効時に末尾0・255以外のアドレスを指定してください。")
+    if kind == MIGRATE:
+        prefix = change["lan_prefix"]
+        if type(prefix) is not int or prefix not in (8, 16, 24) or (target.packed[0] == 192 and prefix != 24):
+            raise ValueError("管理画面で選択可能な移行先のプレフィックス長を指定してください。")
+        expected["ipv4"]["subnet"] = str(IPv4Network((0, prefix)).netmask)
+        expected["ipv4"]["dhcp"].update(startIP=change["pool_start"], endIP=change["pool_end"])
+        destination, new_start, new_end = _pool(expected)
+        if network.overlaps(destination):
+            raise ValueError("現在のLANと重ならない別のサブネットを指定してください。")
+        _validate_pool_range(new_start, new_end)
+    elif target == old or target not in network or start <= target <= end:
+        raise ValueError("同一LAN内で配布範囲外の別の端末用アドレスを指定してください。")
+    bindings = subnet_bindings(request, catalog, expected, kind, original)
     if capture is not None:
-        capture.update(endpoint=path, method="PUT", original=snapshot([original, bindings]),
+        capture.update(endpoint=path, method="PUT", lan_original=original, original=snapshot([original, bindings]),
                        expected=snapshot([expected, bindings]), lan_payload={"ipv4": expected["ipv4"], "ipv6": None})
     before["router_offset"] = int(old) - int(network.network_address)
-    return dict(kind=ADDRESS, status="preview_only", before=before,
-                after_proposed=dict(before, router_offset=int(target) - int(network.network_address)),
+    after = describe(expected)
+    after["router_offset"] = int(target) - int(_pool(expected)[0].network_address)
+    warnings = []
+    if kind == MIGRATE:
+        after["subnet_changed"] = True
+        warnings.append("LANと配布範囲が変わり、端末の再接続や固定IPの再設定が必要です。VPNや上流網との重複を確認してください。")
+    return dict(kind=kind, status="preview_only", before=before, after_proposed=after,
                 write_attempted=False, changes_applied=False, can_apply=False, write_verified_on_device=False,
-                warnings=["管理接続が切れる可能性があります。一覧外の固定IPとの重複と現地での復旧手段を確認してください。",
+                warnings=warnings + ["管理接続が切れる可能性があります。一覧外の固定IPとの重複と現地での復旧手段を確認してください。",
                           "管理画面では保存後に再起動を要求します。この操作は再起動も新アドレスへの接続も行いません。"])
 
 
-def execute_address(request, catalog, plan, result, payload, same_device):
+def execute_address(request, catalog, plan, result, captured, same_device):
     result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, settings_match=None, restart_requested=False,
                   new_address_verified=False)
     accepted = False
     try:
-        reply = request(plan.path, payload, auth=True, method="PUT")
+        reply = request(plan.path, captured["lan_payload"], auth=True, method="PUT")
         result["write_response_received"] = True
         accepted = _valid_object(reply) and not {"errorCode", "failure"}.intersection(reply)
     except (RuntimeError, ValueError):
@@ -208,7 +238,7 @@ def execute_address(request, catalog, plan, result, payload, same_device):
     try:
         if same_device(request(catalog["about"]["path"], auth=True)):
             actual = request(plan.path, auth=True)
-            bindings = subnet_bindings(request, catalog, actual, ADDRESS, None)
+            bindings = subnet_bindings(request, catalog, actual, result["kind"], captured["lan_original"])
             result["settings_match"] = snapshot([actual, bindings]) == plan.expected
     except (RuntimeError, ValueError, RecursionError):
         pass
@@ -269,10 +299,7 @@ def preview(request, catalog, change, capture):
     identity = []
     if after != before and after["active"] and kind != "set_dhcp_lease":
         _, start, end = _pool(expected)
-        # Mirror both octet checks used by the LAN form.
-        if (any(a > b for a, b in zip(start.packed, end.packed))
-                or (start.packed[2] == end.packed[2] and end.packed[3] - start.packed[3] < 32)):
-            raise ValueError("管理画面の配布範囲条件を満たしません。同じ第3オクテットでは末尾の差が32以上必要です。")
+        _validate_pool_range(start, end)
         if kind in PREFIXES:
             identity = subnet_bindings(request, catalog, expected, kind, original)
         else:

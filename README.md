@@ -388,7 +388,17 @@ python3 jcom_router.py screen DIAGNOSTICS --router 192.168.1.1
 python3 jcom_router.py preview-setting diagnostics_ping --router 192.168.1.1 --diagnostic-target "$APPROVED_IP"
 ```
 
-- `diagnostics_ping` は管理画面の既定値（64バイト、4回、間隔1000ミリ秒）を使います。`diagnostics_traceroute` は最大TTL 20です。
+診断条件は所有者がCLIまたはMCPの起動時に指定します。管理画面コードの入力範囲を使い、範囲外の値や対象の診断に使えない引数はログイン前に拒否します。実機での受理は未確認です。
+
+| 操作 | 起動引数 | 範囲 | 既定値 |
+|---|---|---|---|
+| `diagnostics_ping` | `--ping-count` | 1〜256回 | 4回 |
+| `diagnostics_ping` | `--ping-size` | 64〜1518バイト | 64バイト |
+| `diagnostics_ping` | `--ping-interval-ms` | 100〜3600000ミリ秒 | 1000ミリ秒 |
+| `diagnostics_traceroute` | `--max-ttl` | 1〜30ホップ | 20ホップ |
+
+例として上のPing比較コマンドに `--ping-count 2 --ping-size 96 --ping-interval-ms 2000` を加えると、2回、96バイト、2秒間隔の案を表示します。MCP起動時は両方の診断条件を指定できます。承認前に `after_proposed` の `count`、`size`、`interval` または `maxTTL` を確認してください。回数と間隔によっては長時間の通信が続く可能性があります。
+
 - MCPの `preview_router_setting` には `kind` のみを渡します。ツール引数で宛先や回数を変更できません。実行には `--enable-experimental-changes` と、通常の明示承認手順が必要です。CLIは `apply-setting` に `--confirm` も付けて端末で再確認します。
 - 開始要求は1回だけです。既存のPingを停止せず、結果待ちの再送もしません。`diagnostic_response_received` は応答の受信を示します。`Requested` は処理中の可能性があり、`Complete` でも疎通成功とは限りません。結果本文と経路上のIPは非表示です。`diagnostic_outcome_uncertain` の場合は再送せず管理画面で確認してください。
 

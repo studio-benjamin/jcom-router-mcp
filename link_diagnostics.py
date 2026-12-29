@@ -1,4 +1,5 @@
 """One approved connectivity check to a single operator-configured address."""
+from dataclasses import dataclass, field
 import ipaddress
 import time
 
@@ -22,6 +23,45 @@ def target(value):
         return str(ip)
     except ValueError:
         raise ValueError("管理者が診断を許可した単一のグローバルIPを --diagnostic-target に指定してください。") from None
+
+
+# Limits and defaults from the HGJ310V4 2.1.5 Diagnostics input controls.
+LIMITS = {
+    "ping_count": (1, 256, 4, "Ping回数"),
+    "ping_size": (64, 1518, 64, "Pingサイズ（バイト）"),
+    "ping_interval_ms": (100, 3600000, 1000, "Ping間隔（ミリ秒）"),
+    "max_ttl": (1, 30, 20, "経路診断の最大ホップ数"),
+}
+
+
+@dataclass(frozen=True)
+class DiagnosticTarget:
+    address: str = field(repr=False)
+    ping_count: int
+    ping_size: int
+    ping_interval_ms: int
+    max_ttl: int
+
+    def __post_init__(self):
+        target(self.address)
+        for name, (low, high, _, label) in LIMITS.items():
+            value = getattr(self, name)
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"{label}は{low}〜{high}の整数で指定してください。")
+
+
+def configured_target(address, kind=None, **overrides):
+    if address is None and not overrides:
+        return None
+    if kind is not None:
+        allowed = {"diagnostics_ping": {"ping_count", "ping_size", "ping_interval_ms"},
+                   "diagnostics_traceroute": {"max_ttl"}}
+        if kind not in allowed or not overrides.keys() <= allowed[kind]:
+            raise ValueError("診断の種類に対応する起動引数だけを指定してください。")
+    if not overrides.keys() <= LIMITS.keys():
+        raise ValueError("不明な診断オプションです。")
+    values = {key: overrides.get(key, spec[2]) for key, spec in LIMITS.items()}
+    return DiagnosticTarget(target(address), **values)
 
 
 def _wan(request):
@@ -96,14 +136,17 @@ def preview(request, change, address, capture):
                 "write_attempted": False, "can_apply": False, "write_verified_on_device": False,
                 "warnings": ["ルーター共通のPing停止要求です。他の利用者の診断も停止する可能性があります。"
                              "実行中の宛先や停止の成否は確認できません。"]}
-    address = target(address)
+    config = address if isinstance(address, DiagnosticTarget) else configured_target(address)
+    if config is None:
+        raise ValueError("所有者が許可した診断先を --diagnostic-target で指定してください。")
+    address = config.address
     family = "ipv6" if ":" in address else "ipv4"
     state = _wan(request)
     if not state[family] and not (family == "ipv6" and state["ipv6_passthrough"]):
         raise ValueError("診断先に対応するWANのIP設定が無効です。")
     kind = change["kind"]
-    options = ({"count": 4, "size": 64, "interval": 1000, "ipv6SrcAddress": "global"}
-               if kind == "diagnostics_ping" else {"maxTTL": 20})
+    options = ({"count": config.ping_count, "size": config.ping_size, "interval": config.ping_interval_ms,
+                "ipv6SrcAddress": "global"} if kind == "diagnostics_ping" else {"maxTTL": config.max_ttl})
     if capture is not None:
         capture.update(endpoint=ACTIONS[kind], original=state, body=dict(options, target=address, ipVersion=family))
     return {"kind": kind, "status": "preview_only", "before": state,

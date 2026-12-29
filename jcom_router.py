@@ -1010,6 +1010,9 @@ def main():
         parser.add_argument("--enable-device-action", choices=device_actions.ACTIONS,
                             help="本体操作・リモート管理停止とポート変更・動作モード切替・WAN接続操作・WANブリッジ切替・Wi-Fi停止予定の追加と編集・無線初期化・Wi-Fi復元要求・認証なしのメインSSID編集・ゲストSSIDの名前変更・非表示・端末間分離・インターネット専用設定・削除・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA操作・USB取り外し・IPv4ファイアウォールルール削除・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
         parser.add_argument("--diagnostic-target", help="疎通診断専用。所有者が許可した単一のグローバルIP")
+        for name, (low, high, default, label) in link_diagnostics.LIMITS.items():
+            parser.add_argument("--" + name.replace("_", "-"), type=int,
+                                help=f"{label}（{low}〜{high}、既定{default}）")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
                             help="疎通診断・共有Ping停止・端末起動要求・登録・設定変更の実験機能を許可。プレビューコマンドは常に読み取りのみ")
@@ -1053,10 +1056,10 @@ def main():
             else:
                 raise ValueError("操作とファイル指定が一致しません。")
         diagnostic_target = None
-        if getattr(args, "diagnostic_target", None) is not None:
-            if args.command != "mcp" and (args.kind not in link_diagnostics.ACTIONS or args.kind == link_diagnostics.STOP):
-                raise ValueError("診断先は疎通診断のみに指定できます。")
-            diagnostic_target = link_diagnostics.target(args.diagnostic_target)
+        if hasattr(args, "diagnostic_target"):
+            options = {name: getattr(args, name) for name in link_diagnostics.LIMITS if getattr(args, name) is not None}
+            diagnostic_target = link_diagnostics.configured_target(
+                args.diagnostic_target, None if args.command == "mcp" else args.kind, **options)
         if args.command == "mcp":
             if not any((diagnostic_target, args.router, args.keychain_account, args.keychain_service, args.http,args.enable_device_action,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
                 if args.check_admin_candidate:

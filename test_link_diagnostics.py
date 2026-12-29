@@ -172,3 +172,45 @@ class Tests(MockRouterCase):
             self.assertEqual(ops[name], "experimental_action")
         self.assertEqual(ops["diagnostics_routehops"], "experimental_read")
         self.assertEqual(ops["diagnostics_stop_ping"], "experimental_action")
+
+    def test_owner_ping_options_mcp(self):
+        args = MCP + ARGS + ["--ping-count", "2", "--ping-size", "96", "--ping-interval-ms", "2000",
+                             "--max-ttl", "9"]
+        first, reply, replay = self.launch(args, call("preview_router_setting", PING), approval(), approval())
+        plan = json.loads(first["content"][0]["text"])
+        options = dict(count=2, size=96, interval=2000, ipVersion="ipv4", ipv6SrcAddress="global")
+        self.assertEqual(plan["after_proposed"], dict(options, target="configured_target"))
+        self.assertNotIn(IP, str((first, reply, replay)))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.probes, [(ACTIONS[PING["kind"]], dict(options, target=IP))])
+
+    def test_cli_trace_ttl(self):
+        args = ["apply-setting", TRACE["kind"], *ROUTER, "--diagnostic-target", IP6, "--max-ttl", "8"]
+        self.assertEqual(self.launch(args)[1]["after_proposed"]["maxTTL"], 8)
+        self.assertFalse(self.probes)
+        self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual(self.probes, [(ACTIONS[TRACE["kind"]], dict(target=IP6, ipVersion="ipv6", maxTTL=8))])
+
+    def test_option_bounds_and_wrong_action_before_login(self):
+        for flag, low, high in (("--ping-count", 1, 256), ("--ping-size", 64, 1518),
+                                 ("--ping-interval-ms", 100, 3600000), ("--max-ttl", 1, 30)):
+            for value in (low - 1, high + 1):
+                self.assertNotEqual(self.launch(MCP + ARGS + [flag, str(value)])[0], 0)
+            self.assertNotEqual(self.launch(MCP + [flag, str(low)])[0], 0)
+            wrong = PING if flag == "--max-ttl" else TRACE
+            args = ["preview-setting", wrong["kind"], *ROUTER, "--diagnostic-target", IP, flag, str(low)]
+            self.assertNotEqual(self.launch(args)[0], 0)
+        self.assertFalse(self.calls or self.probes)
+
+    def test_boundaries_preview_only_and_no_remote_override(self):
+        for count, size, interval, ttl in ((1, 64, 100, 1), (256, 1518, 3600000, 30)):
+            args = MCP + ARGS + ["--ping-count", str(count), "--ping-size", str(size),
+                                 "--ping-interval-ms", str(interval), "--max-ttl", str(ttl)]
+            ping, trace, invalid, bad_ttl = self.launch(args, *[
+                call("preview_router_setting", fields) for fields in
+                (PING, TRACE, dict(PING, ping_count=2), dict(TRACE, max_ttl=2))])
+            options = json.loads(ping["content"][0]["text"])["after_proposed"]
+            self.assertEqual((options["count"], options["size"], options["interval"]), (count, size, interval))
+            self.assertEqual(json.loads(trace["content"][0]["text"])["after_proposed"]["maxTTL"], ttl)
+            self.assertTrue(invalid["isError"] and bad_ttl["isError"])
+        self.assertFalse(self.probes)

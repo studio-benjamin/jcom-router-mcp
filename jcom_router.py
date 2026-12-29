@@ -18,6 +18,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
 import alg
+import network_options
 import system_settings
 import firewall
 import ip_filter
@@ -127,7 +128,7 @@ class Router:
                 if screen is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
-                    return read_screen(self._request, screen, firmware=version)
+                    return read_screen(self._request, screen, firmware=version, username=username)
                 if setting is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
@@ -250,12 +251,13 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
+                        "vpn": {"enum": list(network_options.VPN)},
                         "facility": {"enum": list(system_settings.FACILITIES)},
                         "period": {"enum": list(system_settings.PERIODS)},
                         "zone_index": {"type": "integer", "minimum": 0, "maximum": system_settings.ZONE_COUNT - 1},
@@ -282,6 +284,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": "set_guest_wifi"}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
+    {"properties": {"kind": {"const": "set_vpn_passthrough"}}, "required": ["vpn", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
@@ -324,7 +327,7 @@ for _kind, _fields in ADD_FIELDS.items():
 LIVE = (
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
     tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
-    tool("read_router_screen", "画面に関連する確認済みの読み取りだけをまとめ、匿名化した要約を取得。",
+    tool("read_router_screen", "画面別に匿名化した要約を取得。CHECKはログイン中のアカウントの初期設定照会POSTを含みます。設定は変更しません。",
          {"screen": {"enum": list(READABLE_SCREENS)}}, ["screen"]),
     SETTING_PREVIEW,
     RULE_PREVIEW,
@@ -498,12 +501,13 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
+    sp.add_argument("--vpn", choices=network_options.VPN)
     sp.add_argument("--facility", choices=system_settings.FACILITIES)
     sp.add_argument("--period", choices=system_settings.PERIODS)
     sp.add_argument("--zone-index", type=int)
@@ -684,7 +688,7 @@ def main():
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
                             "filter_mode", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
-                            "facility", "period", "zone_index", "ntp_host", "server_number",
+                            "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",
                             "interface_id", "ssid_index", *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)

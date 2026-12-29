@@ -5,12 +5,12 @@
 | MCPツール | 機能 |
 |---|---|
 | `get_router_coverage` | 管理画面別・API関数別の対応状況を確認（接続不要） |
-| `read_router_screen` | 画面名から関連する確認済みの読み取りをまとめて実行 |
+| `read_router_screen` | 画面別に状態を要約。CHECKではログイン中のアカウントも照会 |
 | `apply_existing_change` | 実験用の起動オプション指定時のみ。承認済みの差分1件を再照合し送信（実機書込未検証） |
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | 日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -77,15 +77,21 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
-`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
+`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。31画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、保護者向けレポート、画像認証、管理パスワードの4画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り3、認証処理3、実験的な新規追加10、実験的な既存設定変更30、実験的な端末起動要求1、未確認171です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り5、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な端末起動要求1、未確認168です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
 python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
+
+## セキュリティチェック
+
+CLIの `python3 jcom_router.py screen CHECK --router 192.168.1.1` またはMCPの `read_router_screen` に `{"screen":"CHECK"}` を指定します。UPnP、DMZ、リモート管理、WAN側のPing遮断、常設転送とトリガーの有効行数を確認します。ルール件数から外部公開の有無は判定できません。
+
+2.1.5では管理画面に合わせ、先頭2インターフェースのメインWi-Fi認証方式とログイン中の管理アカウントの状態も照会します。初期パスワードの使用有無は照会用POST、強度の区分はユーザー名をクエリに含むGETです。設定変更やパスワードの試行は行いません。アカウント照会はモック検証のみで、アカウント名や認証情報は結果に表示しません。取得失敗や不明な値を無効と扱わず、`unavailable` と各項目を確認してください。
 
 ## 回線の信号値と電話回線の状態を調べる
 
@@ -102,7 +108,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の8操作と下記の保護者制限11操作、端末関連9操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限11操作、端末関連9操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -113,6 +119,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 | `preview_router_setting` | `reboot_schedule` | active（真偽値）, day（mon〜sun）, start_time（00:00〜23:00の毎正時） |
 | `preview_router_setting` | `initial_frequency` | frequency_mhz（85〜1002の整数） |
 | `preview_router_setting` | `upnp` | active（真偽値） |
+| `preview_router_setting` | `set_vpn_passthrough` | vpn（ipsec、pptp、l2tp）, active（真偽値） |
 | `preview_router_setting` | `set_alg` | service（ftp、tftp、sip、ipsec）, active（真偽値） |
 
 ```sh
@@ -197,6 +204,12 @@ python3 jcom_router.py preview-setting set_firewall_ipv6 --router 192.168.1.1 --
 ```sh
 python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule-name demo --protocol TCP --source-ipv4 192.168.1.20 --source-start 50000 --source-end 50000 --destination-ipv4 192.168.1.21 --destination-start 80 --destination-end 80
 ```
+
+### VPNパススルー
+
+`NETWORK` 画面でIPsec、PPTP、L2TPの通過設定を確認できます。例えば `python3 jcom_router.py preview-setting set_vpn_passthrough --router 192.168.1.1 --vpn ipsec --active on` はIPsecだけの変更案を表示します。変更によってVPN接続が切れる可能性があります。
+
+管理画面はネットワーク詳細を一括送信します。リモート管理やNATタイマーなどを維持できない場合や承認後に値が変わった場合は送信しません。送信後は全項目を照合します。実機書き込みは未検証です。VPNサーバーやクライアントの設定変更は未対応です。
 
 ### ALG（アプリケーションレベルゲートウェイ）
 
@@ -389,8 +402,8 @@ python3 jcom_router.py status --router 192.168.1.1
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
-| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPとALGの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。全体モード変更、VPN変更などは未実装 |
+| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。全体モード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

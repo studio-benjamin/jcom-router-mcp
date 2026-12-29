@@ -5,6 +5,7 @@ from change_contract import FIRMWARE
 from inventory import CATALOG
 import wireless
 import alg
+import network_options
 import system_settings
 import firewall
 import ip_filter
@@ -13,7 +14,7 @@ from device_rules import DEVICE_READS, preview_device
 from docsis import frequency_mhz
 from parental import ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, preview_managed, preview_trust
 
-READS = {"set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
+READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
 READS.update(system_settings.READS)
@@ -38,6 +39,8 @@ def preview_setting(request, change, firmware, *, capture=None):
         return system_settings.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
+    if kind == "set_vpn_passthrough":
+        return network_options.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "set_alg":
         return alg.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in port_trigger.OPERATIONS:

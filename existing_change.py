@@ -71,7 +71,7 @@ def _setting_plan(change, data):
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
-    if kind == "set_alg" or kind in system_settings.READS:
+    if kind in ("set_alg", "set_vpn_passthrough") or kind in system_settings.READS:
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if (kind in DEVICE_READS or kind in port_trigger.OPERATIONS
             or kind in ip_filter.OPERATIONS or kind in firewall.READS):

@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
         rows = coverage()["operations"]
         self.assertEqual(len({(r["section"], r["name"]) for r in rows}), 278)
         self.assertEqual({r["name"] for r in rows if r["status"] == "read"}, set(CATALOG))
-        self.assertEqual(coverage()["counts"]["experimental_change"], 30)
+        self.assertEqual(coverage()["counts"]["experimental_change"], 31)
         self.assertTrue(all(r["section"] == "wifi" for r in coverage("wifi")["operations"]))
         with self.assertRaises(ValueError):
             coverage("../other")
@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
             coverage(section="wifi", screen="all")
 
     def test_all_screen_reads_are_allowlisted(self):
-        self.assertEqual(len(READABLE_SCREENS), 30)
+        self.assertEqual(len(READABLE_SCREENS), 31)
         paths = {entry["path"] for entry in CATALOG.values()}
         for screen in READABLE_SCREENS:
             request = Mock(return_value={"password": "private", "active": True})

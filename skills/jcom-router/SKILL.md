@@ -10,6 +10,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - ファイアウォールは `FIREWALL` で対象を確認し、`set_firewall_ipv4` または `set_firewall_ipv6` で有効状態、保護レベル、個別遮断のうち1項目だけを比較する。通信断や外部公開の影響を説明する。個別遮断のために自動でカスタム設定に切り替えない。
 - IP・ポートフィルターは `port_ipfiltering_list` のモードとIDを管理画面で照合する。名前とIPは非表示。メニュー表示は未確認。対象が分かる場合だけ `preview_router_setting` の `add_ip_filter`、`edit_ip_filter`、`set_ip_filter`、`delete_ip_filter` で通信制限への影響を確認する。
+- `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
+- VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。
 - ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。
 - 保護者制限の追加は `preview_router_setting` の `add_managed_site`、`add_managed_service`、`add_managed_device` を使う。指定曜日・時間帯と常時適用を区別し、適用対象や許可・拒否を推測しない。対象名は結果に出ないため入力時の対象と照合する。操作端末の遮断リスクを伝え、全体モードを変えない。承認後の送信には `apply_existing_change` を使用する。

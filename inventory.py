@@ -6,6 +6,7 @@ from pathlib import Path
 
 import wireless
 import alg
+import network_options
 import system_settings
 import firewall
 import ip_filter
@@ -42,6 +43,9 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == network_options.READ:
+        return {"operation": operation, "category": "rules", "settings": network_options.describe(data),
+                "changes_applied": False, "note": "不明な項目はnullで表示します。"}
     if operation in system_settings.READS.values():
         try:
             settings = system_settings.summary(system_settings.settings(operation, data))
@@ -139,6 +143,8 @@ def coverage(section=None, screen=None):
                 status = "unverified"
                 if method == "GET" and name in CATALOG:
                     status = "read"
+                elif group == "gateway" and name in network_options.ACCOUNT_READS:
+                    status = "experimental_read"
                 elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
                     status = "experimental_read"
                 elif group == "wifi" and name == "ssid_active":
@@ -149,7 +155,8 @@ def coverage(section=None, screen=None):
                     status = DEVICE_STATUS[name]
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
                     status = "experimental_create"
-                elif (group, name) in (("gateway", "datetime_update"), ("service", "log_set_filter"),
+                elif (group, name) in (("service", "networkOption_update"),
+                                       ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "frequency_update")):
                     status = "experimental_change"
@@ -176,11 +183,13 @@ def coverage(section=None, screen=None):
 READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"])
 
 
-def read_screen(request, screen, *, firmware=None):
-    """Read only individually allowlisted GETs, never dispatch candidate actions."""
+def read_screen(request, screen, *, firmware=None, username=None):
+    """Read fixed panels. CHECK also uses the UI account-status query POST."""
     if screen not in READABLE_SCREENS:
         raise ValueError("読み取りに対応した画面を指定してください。")
     page = SCREENS[screen]
+    if screen == "CHECK":
+        return network_options.checklist(request, CATALOG, page, firmware, username)
     panels = {}
     unavailable = []
     for operation in page["related_reads"]:

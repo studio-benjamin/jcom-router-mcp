@@ -33,7 +33,8 @@ def safe_label(label):
     # Strip control, invisible and bidi control characters from untrusted device names.
     return "".join(c for c in label if not unicodedata.category(c).startswith("C"))[:80]
 
-TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP")
+MANAGED_TARGETS = ("MANAGED_DEVICES", "MANAGED_SITES", "MANAGED_SERVICES")
+TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP", *MANAGED_TARGETS)
 
 
 def _port_rule(rule, source, active):

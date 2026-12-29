@@ -3,7 +3,7 @@ from copy import deepcopy
 import re
 
 from state_snapshot import snapshot
-from audit import ip_address
+from audit import ip_address, _valid_object
 from connected_devices import resolve
 from change_contract import _mac, _same
 
@@ -28,13 +28,13 @@ def _schedule(days, start, end):
 
 
 def _summary(operation, row):
-    if (not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] < 0
-            or type(row.get("active")) is not bool or not isinstance(row.get("schedule"), dict)):
+    if (not _valid_object(row) or type(row.get("id")) is not int or row["id"] < 0
+            or type(row.get("active")) is not bool or not _valid_object(row.get("schedule"))):
         raise ValueError("制限ルールの形式が不明です。")
     schedule = row["schedule"]
     if schedule.get("always") is True:
         public = {"always": True}
-    elif schedule.get("always") is False and isinstance(schedule.get("time"), dict):
+    elif schedule.get("always") is False and _valid_object(schedule.get("time")):
         public = _schedule(schedule.get("day"), schedule["time"].get("start"), schedule["time"].get("end"))
     else:
         raise ValueError("スケジュールの形式が不明です。")
@@ -57,7 +57,7 @@ def _summary(operation, row):
 def summarize_table(operation, data):
     """No router-provided names, destinations, MAC addresses or free-form strings."""
     key = TABLES[operation]
-    if not isinstance(data, dict) or not isinstance(data.get(key), list) or type(data.get("active")) is not bool:
+    if not _valid_object(data) or not isinstance(data.get(key), list) or type(data.get("active")) is not bool:
         raise ValueError("制限一覧の形式が不明です。")
     summaries = [_summary(operation, r) for r in data[key]]
     if len({r["rule_id"] for r in summaries}) != len(summaries):
@@ -68,6 +68,59 @@ def summarize_table(operation, data):
             raise ValueError("端末制限のモードを判定できません。")
         result["default_type"] = data["type"]
     return result
+
+
+def _individual_mac(row):
+    mac = _mac(row.get("macAddress"))
+    if not mac or mac == "00:00:00:00:00:00" or int(mac[:2], 16) & 1:
+        raise ValueError("端末のMACアドレスを確認できません。")
+    return mac
+
+
+def target_summary(operation, data, devices, ip):
+    """Show configured exceptions only. No clock, enforcement or reachability inference."""
+    if not _valid_object(data) or operation not in TABLES:
+        raise ValueError("制限一覧を照合できません。")
+    device = _resolve_device(devices, ip)
+    mac = _individual_mac(device)
+    result = {"feature_active": data.get("active")}
+    if type(result["feature_active"]) is not bool:
+        raise ValueError("制限の有効状態が不明です。")
+    if operation == "managed_devices_get":
+        summary = summarize_table(operation, data)
+        matches = []
+        for row, entry in zip(data["devices"], summary["entries"]):
+            matched = _individual_mac(row) == mac
+            if "deviceId" in row and (type(row["deviceId"]) is not int
+                                      or (row["deviceId"] == device["id"]) != matched):
+                raise ValueError("例外の識別情報が一致しません。")
+            if matched:
+                matches.append(entry)
+        if len(matches) > 1:
+            raise ValueError("対象の例外が重複しています。")
+        return dict(result, default_type=summary["default_type"], matching_rows=len(matches),
+                    exceptions=matches)
+
+    active = _trust_state(data, device["id"], mac)
+    return dict(result, matching_rows=int(active is not None), trust_active=active)
+
+
+def _trust_state(data, device_id, mac):
+    trust = data.get("trust")
+    if not isinstance(trust, list):
+        raise ValueError("除外端末一覧がありません。")
+    seen, active = set(), None
+    for row in trust:
+        if (not _valid_object(row) or type(row.get("deviceId")) is not int or row["deviceId"] < 0
+                or row["deviceId"] in seen or type(row.get("active")) is not bool):
+            raise ValueError("除外端末一覧を確認できません。")
+        seen.add(row["deviceId"])
+        matched = row["deviceId"] == device_id
+        if "macAddress" in row and (_individual_mac(row) == mac) != matched:
+            raise ValueError("除外端末の識別情報が一致しません。")
+        if matched:
+            active = row["active"]
+    return active
 
 
 def preview_managed(request, path, change, capture):
@@ -151,21 +204,15 @@ def preview_trust(request, path, devices_path, change, capture):
         raise ValueError("接続中の端末のLAN内IPv4と除外の有効状態を指定してください。")
     device = _connected_device(request, devices_path, change["lan_ipv4"])
     device_id = device["id"]
-    mac = _mac(device["macAddress"])
+    mac = _individual_mac(device)
     data = request(path, auth=True)
     summarize_table(TRUST_ACTIONS[change["kind"]], data)
-    trust = data.get("trust")
-    if not isinstance(trust, list) or any(
-            not isinstance(t, dict) or type(t.get("deviceId")) is not int
-            or type(t.get("active")) is not bool for t in trust):
-        raise ValueError("除外端末一覧を確認できません。")
-    selected = [t for t in trust if t["deviceId"] == device_id]
-    if (len(selected) != 1 or len({t["deviceId"] for t in trust}) != len(trust)
-            or ("macAddress" in selected[0] and _mac(selected[0]["macAddress"]) != mac)):
+    active = _trust_state(data, device_id, mac)
+    if active is None:
         raise ValueError("除外端末を1件に特定できません。")
     if capture is not None:
         capture.update(table=data, device_id=device_id, mac=mac)
-    old = {"lan_ipv4": change["lan_ipv4"], "active": selected[0]["active"]}
+    old = {"lan_ipv4": change["lan_ipv4"], "active": active}
     new = dict(old, active=change["active"])
     return {"kind": change["kind"], "before": old, "after_proposed": new, "table_active": data["active"],
             "status": "already_configured" if old == new else "preview_only",
@@ -175,7 +222,13 @@ def preview_trust(request, path, devices_path, change, capture):
 
 
 def _connected_device(request, devices_path, ip):
-    devices = request(devices_path, auth=True, allow_list=True)
+    return _resolve_device(request(devices_path, auth=True, allow_list=True), ip)
+
+
+def _resolve_device(devices, ip):
+    if (not isinstance(devices, list) or not all(_valid_object(d) for d in devices)
+            or sum(d.get("ipAddress") == ip for d in devices) != 1):
+        raise ValueError("接続中の端末を一意に照合できません。")
     return resolve(devices, ip)
 
 

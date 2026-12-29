@@ -32,7 +32,7 @@ import system_settings
 import firewall
 import ip_filter
 import port_trigger
-from parental import TABLES, summarize_table
+from parental import TABLES, summarize_table, target_summary as managed_target_summary
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
@@ -337,21 +337,31 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     page = SCREENS[screen]
     if screen in audit.TARGET_SCREENS and "lan_ipv4" in options:
         panels, unavailable, values = {}, [], {}
+        managed = screen in audit.MANAGED_TARGETS
+        operations = list(page["related_reads"])
+        if managed:
+            operations.append("devices_list")
         if firmware == "2.1.5":
-            for operation in page["related_reads"]:
+            for operation in operations:
                 try:
                     values[operation] = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 except RuntimeError:
                     unavailable.append(operation)
             if not unavailable:
                 try:
-                    panels["target_summary"] = audit.target_summary(screen, values, options["lan_ipv4"])
+                    if managed:
+                        table = operations[0]
+                        panels["target_summary"] = managed_target_summary(
+                            table, values[table], values["devices_list"], options["lan_ipv4"])
+                    else:
+                        panels["target_summary"] = audit.target_summary(screen, values, options["lan_ipv4"])
                 except ValueError:
                     unavailable.append("target_summary")
         else:
             unavailable.append("target_summary")
         return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
-                "changes_applied": False, "note": "指定IPの設定だけを表示します。外部到達性は未確認です。"}
+                "changes_applied": False, "note": ("指定端末の設定です。現在の通信可否は判定しません。" if managed else
+                                                   "指定IPの設定だけを表示します。外部到達性は未確認です。")}
     if screen in screen_queries.QUERIES:
         return screen_queries.read(request, screen, page["title"], firmware, options)
     if screen == "CHANGE_PASSWORD":

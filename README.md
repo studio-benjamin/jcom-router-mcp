@@ -1132,6 +1132,12 @@ python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --r
 | `MANAGED_SERVICES` | `schedule_managed_service` | `delete_managed_service` | `trust_managed_service` |
 | `MANAGED_DEVICES` | `schedule_managed_device` | `delete_managed_device` | 対象外 |
 
+接続中の端末だけを調べるには、CLIで `python3 jcom_router.py screen MANAGED_DEVICES --router 192.168.1.1 --target 192.168.1.20`、MCPで `read_router_screen` に `{"screen":"MANAGED_DEVICES","lan_ipv4":"192.168.1.20"}` を指定します。IPは例です。通常の一覧の代わりに `panels.target_summary` を返します。端末名、IP、MAC、ほかの端末の設定は表示しません。実機照合は未検証です。
+
+- `MANAGED_DEVICES` は全体モード（`default_type`）と対象端末の例外（`exceptions`）を表示します。例外にはルール番号、許可・拒否、有効状態と予定が含まれます。
+- `MANAGED_SITES` と `MANAGED_SERVICES` は各分類の除外登録を照合します。`trust_active` が `true` なら除外有効、`false` なら除外無効、`matching_rows` が0で `null` なら登録なしです。
+- `feature_active` は分類全体の有効状態です。無効でも保存された例外を表示します。未接続、重複、識別情報の矛盾や取得失敗は `unavailable` を確認してください。現在の通信可否や予定の適用中かどうかは判定しません。
+
 `preview_router_setting` に上表の `kind` と以下の引数を渡します。
 
 - 時間帯の変更には `rule_id`、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` を指定します。同日内の毎正時で、終了は24:00までです。常時適用に戻す場合は曜日と時刻を省き、`rule_id` と `always: true`（CLIは `--always`）を指定します。許可・拒否の種別は維持します。

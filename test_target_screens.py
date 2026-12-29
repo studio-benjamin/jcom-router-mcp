@@ -134,3 +134,75 @@ class Tests(MockRouterCase):
     def test_dhcp_error_is_not_enabled(self):
         self.data["/network/lan"] = {"ipv4": {"dhcp": {"active": True, "success": False}}}
         self.assertIsNone(self.target("RESERVED_IP")["panels"]["target_summary"]["dhcp_active"])
+
+
+class ManagedTargets(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        from test_change_contract import DEV
+        self.client = DEV.copy()
+        self.devices = "/gateway/devices"
+        self.data[self.devices] = [self.client]
+        self.path = "/security/managedDevices"
+        self.row = dict(id=7, active=True, type="block", macAddress=DEV["macAddress"], name="private-label",
+                        schedule=dict(always=False, day=["mon"], time=dict(start="07:00", end="09:00")))
+        other = dict(self.row, id=97, macAddress="02:00:00:00:00:22")
+        self.data[self.path] = dict(active=False, type="allow", devices=[self.row, other])
+
+    def compare(self, screen):
+        code, report = self.launch(["screen", screen, *ROUTER, "--target", IP])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen=screen, lan_ipv4=IP)))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        for value in (IP, self.client["macAddress"], self.client["name"], "private-label", "97"):
+            self.assertNotIn(value, str(report))
+        self.assertFalse(self.writes)
+        return report
+
+    def test_device_schedule_without_unrelated_rules(self):
+        target = self.compare("MANAGED_DEVICES")["panels"]["target_summary"]
+        self.assertEqual(target, dict(feature_active=False, default_type="allow", matching_rows=1,
+                                     exceptions=[dict(rule_id=7, active=True, type="block", schedule=self.row["schedule"])]))
+        for path in (self.devices, self.path):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+
+    def test_device_no_exception(self):
+        self.data[self.path]["devices"].pop(0)
+        target = self.compare("MANAGED_DEVICES")["panels"]["target_summary"]
+        self.assertEqual(target["matching_rows"], 0)
+        self.assertEqual(target["exceptions"], [])
+
+    def test_site_and_service_trust(self):
+        for screen, path in (("MANAGED_SITES", "/security/managedSite"),
+                             ("MANAGED_SERVICES", "/security/managedServices")):
+            for flag in (True, False, None):
+                trust = [] if flag is None else [dict(deviceId=self.client["id"], active=flag)]
+                self.data[path] = dict(active=True, rules=[], trust=trust)
+                target = self.compare(screen)["panels"]["target_summary"]
+                self.assertEqual(target, dict(feature_active=True, matching_rows=int(flag is not None), trust_active=flag))
+
+    def test_ambiguous_or_failed_exception_is_unknown(self):
+        table = self.data[self.path]
+        for rows in ([self.row, dict(self.row, id=8)], [dict(self.row, deviceId=48)],
+                     [dict(self.row, macAddress="invalid")], [dict(self.row, schedule=dict(always=True, success=False))]):
+            table["devices"] = rows
+            self.assertEqual(self.compare("MANAGED_DEVICES")["unavailable"], ["target_summary"])
+
+    def test_trust_conflict_blocks_read_and_change(self):
+        entry = dict(deviceId=self.client["id"], active=False)
+        for rows in ([entry, entry], [entry, dict(entry, deviceId=99, macAddress=self.client["macAddress"])],
+                     [dict(entry, success=False)], [dict(entry, macAddress="02:00:00:00:00:11")]):
+            self.data["/security/managedSite"] = dict(active=True, trust=rows, rules=[])
+            report = self.compare("MANAGED_SITES")
+            self.assertEqual(report["unavailable"], ["target_summary"])
+            self.assertFalse(report["panels"])
+            code, _ = self.launch(["apply-setting", "trust_managed_site", *ROUTER, "--target", IP,
+                                   "--active", "on", "--enable-experimental-changes", "--confirm"])
+            self.assertEqual(code, 1)
+            self.assertFalse(self.writes)
+
+    def test_missing_or_disconnected_client_is_not_zero(self):
+        for rows in ([], [dict(self.client, connected=False)], [self.client, dict(self.client, connected=False)],
+                     [dict(self.client, errors=["private-label"])]):
+            self.data[self.devices] = rows
+            self.assertEqual(self.compare("MANAGED_DEVICES")["unavailable"], ["target_summary"])

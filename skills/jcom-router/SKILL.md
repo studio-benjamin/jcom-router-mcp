@@ -29,6 +29,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - DLNAは共通コードに基づく実験機能で、機種対応・実機書込は未確認。`dlna_get` で状態を照会し、共有先を管理画面で確認する。`enable_dlna` と `scan_dlna` はLAN内への公開、`disable_dlna` は配信停止の影響を説明する。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で許可した操作だけを30秒以内のプレビューと所有者の個別承認で送信する。スキャン要求の応答から完了を断定せず、再送しない。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - UPnPの期限は `read_upnp_mapping` に外部ポート `port` と `protocol`（TCPまたはUDP）を渡して照会する。`reported_lease_seconds` が0なら機器は無期限と報告している。`targets_this_host` は実行端末宛かを示し、作成者の証明には使えない。取得失敗を該当なしと扱わず、照会結果から追加や削除を行わない。
+- 端末ごとの保護者制限は `read_router_screen` に `lan_ipv4` を指定する。`MANAGED_DEVICES` は全体モードと例外・予定、`MANAGED_SITES` と `MANAGED_SERVICES` は除外登録の有無と有効状態を照合する。`feature_active` と個別設定を区別し、`unavailable` を登録なしと扱わない。通信可否は断定しない。
 - `PORT_FORWARDING`、`UPNP`、`RESERVED_IP` は `lan_ipv4` で対象を絞り、`panels.target_summary` を確認する。該当件数と有効状態を区別し、`unavailable` を0件と扱わない。転送設定から外部到達性を断定しない。
 - `RESERVED_IP` では予約IPから現在のIPを照合する場合は `reserved_device_location`、現在のIPから予約先を照合する場合は `connected_device_reservation` を読む。`same_ip` は一致、`different_ip` は別IP、`null` は判定不能。指定IPの予約が0件でも別IPに予約があり得る。照合結果だけで予約の有効性を断定したり、変更を実行したりしない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。

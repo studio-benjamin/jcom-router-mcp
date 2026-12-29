@@ -3,13 +3,14 @@ from copy import deepcopy
 from ipaddress import IPv4Address
 import re
 
-from change_contract import _check_lan
+from change_contract import _check_lan, response_ok
 
 READ = "port_ipfiltering_list"
 SIDES = {"source": "src", "destination": "dest"}
 FIELDS = tuple(p + "_" + f for p in SIDES for f in ("ipv4", "start", "end"))
 OPERATIONS = {
     "add_ip_filter": ("rule_name", "protocol", *FIELDS),
+    "rename_ip_filter": ("rule_id", "rule_name"),
     "edit_ip_filter": ("rule_id", "protocol", *FIELDS),
     "set_ip_filter": ("rule_id", "active"),
     "delete_ip_filter": ("rule_id",),
@@ -42,7 +43,7 @@ def _summary(row):
 
 
 def describe(table):
-    if not isinstance(table, dict) or not isinstance(table.get("rules"), list):
+    if not response_ok(table) or not isinstance(table.get("rules"), list):
         raise ValueError("フィルター一覧を確認できません。")
     mode = table.get("filterMode")
     if mode not in (None, "blacklist", "whitelist"):
@@ -87,11 +88,12 @@ def preview(request, catalog, change, capture):
     rows = expected["rules"]
     before = None
     identity = []
-    if kind == "add_ip_filter":
+    if kind in ("add_ip_filter", "rename_ip_filter"):
         label = change["rule_name"]
         if (not isinstance(label, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,32}", label)
-                or any(r["name"].casefold() == label.casefold() for r in rows)):
+                or any(r["id"] != rid and r["name"].casefold() == label.casefold() for r in rows)):
             raise ValueError("未使用のルール名を半角英数字・下線・ハイフンの1〜32文字で指定してください。")
+    if kind == "add_ip_filter":
         if type(table.get("maxRules")) is not int or len(rows) >= table["maxRules"]:
             raise ValueError("登録可能件数を確認できません。")
         row = {"name": label, "active": True}
@@ -110,6 +112,8 @@ def preview(request, catalog, change, capture):
     else:
         if kind == "set_ip_filter":
             row["active"] = change["active"]
+        elif kind == "rename_ip_filter":
+            row["name"] = label
         else:
             if row.get("protocol", "").upper() != change["protocol"]:
                 row["protocol"] = change["protocol"].lower()
@@ -131,11 +135,16 @@ def preview(request, catalog, change, capture):
     if capture is not None:
         capture.update(endpoint=endpoint, method=method, body=body, original=table,
                        expected=expected, identity=identity)
+    if kind == "rename_ip_filter":
+        warnings = ["名前だけを変更します。管理画面で対象IDを照合してください。"]
+    else:
+        warnings = ["通信制限が変わります。管理画面でモード、ID、非表示のIPと対象条件を照合してください。"]
     return {"kind": kind, "rule_id": rid, "filter_mode": info["filter_mode"],
+            "name_changed": bool(before and row and before["name"] != row["name"]),
             "changed_address_fields": [p for p, k in SIDES.items() if before and row
                                        and before[k]["ipAddress"] != row[k]["ipAddress"]],
             "before": _summary(before) if before else None, "after_proposed": _summary(row) if row else None,
             "status": "already_configured" if before == row else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,
             "write_verified_on_device": False,
-            "warnings": ["通信制限が変わります。管理画面でモード、ID、非表示のIPと対象条件を照合してください。"]}
+            "warnings": warnings}

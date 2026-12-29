@@ -789,12 +789,16 @@ CLIの `preview-setting delete_firewall_ipv4_rule` では `--rule-id`、MCPの `
 |---|---|
 | `add_ip_filter` | rule_name（半角英数字・下線・ハイフンの1〜32文字）と通信条件。有効で追加 |
 | `edit_ip_filter` | rule_id と通信条件。名前と有効状態を維持 |
+| `rename_ip_filter` | rule_id と rule_name（追加時と同じ文字制限）。名前だけを変更し、通信条件と有効状態を維持 |
 | `set_ip_filter` | rule_id, active（真偽値） |
 | `delete_ip_filter` | rule_id |
+
+名前変更のプレビューは `name_changed` で差分を示します。他のルールと大文字・小文字だけが異なる名前も拒否します。既存の通信条件も再確認するため、LAN範囲外や重複がある場合は名前変更もできません。
 
 通信条件には `protocol`（TCP、UDP、TCP/UDP）、`source_ipv4`、`source_start`、`source_end`、`destination_ipv4`、`destination_start`、`destination_end` を指定します。少なくとも片側はLAN内の端末IPv4が必要です。片側の `0.0.0.0` やポート両端の0は範囲を限定しない条件として重複判定します。モードが不明な場合は送信しません。全体モードの変更は未対応です。
 
 ```sh
+python3 jcom_router.py preview-setting rename_ip_filter --router 192.168.1.1 --rule-id 3 --rule-name demo
 python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule-name demo --protocol TCP --source-ipv4 192.168.1.20 --source-start 50000 --source-end 50000 --destination-ipv4 192.168.1.21 --destination-start 80 --destination-end 80
 ```
 

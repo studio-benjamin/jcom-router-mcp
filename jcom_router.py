@@ -334,7 +334,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "device_name": {"type": "string", "minLength": 1, "maxLength": 32, "description": "新しい表示名。秘密情報を含めないでください"},
-                        "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
+                        "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名・IPフィルター名。秘密の値は入力禁止"},
                         "management_port": {"type": "integer", "minimum": network_options.MIN_PORT,
                                             "maximum": network_options.MAX_PORT},
                         "vpn": {"enum": list(network_options.VPN)},

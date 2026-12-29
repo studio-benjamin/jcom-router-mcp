@@ -1,6 +1,7 @@
 """Describe changes to one existing rule. No network transport or public rule IDs."""
 import re
 
+import connected_devices
 import dmz
 import forward_presets
 from change_plan import _reservation_target
@@ -11,7 +12,8 @@ from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
 BASE = ("kind", "lan_ipv4")
 FORWARD = (*BASE, "external_port", "protocol")
-RESERVATION_EDITS = ("edit_reservation", "delete_reservation")
+ALIGN = "align_reservation_to_current_ip"
+RESERVATION_EDITS = ("edit_reservation", ALIGN, "delete_reservation")
 TOGGLES = {"enable_forward": True, "disable_forward": False}
 RULE_FIELDS = {
     **dict.fromkeys(TOGGLES, FORWARD),
@@ -24,6 +26,7 @@ RULE_FIELDS = {
     "resize_forward": (*FORWARD, "external_port_end", "new_range_start", "new_range_end"),
     "delete_forward": FORWARD,
     "edit_reservation": (*BASE, "new_lan_ipv4"),
+    ALIGN: (*BASE, "new_lan_ipv4"),
     "delete_reservation": BASE,
 }
 
@@ -186,19 +189,27 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             return stop("この予約を参照する可能性のある常設転送があります。")
         if any(r.get("ipAddress") == ip or not ip_address(r) for r in mappings):
             return stop("UPnP転送の依存関係を確認してください。")
-        if kind == "edit_reservation":
+        if kind in ("edit_reservation", ALIGN):
             new_ip = change["new_lan_ipv4"]
             if not ip_address({"ipAddress": new_ip}) or not _check_lan(snapshot["lan"], new_ip):
                 raise ValueError("変更先に同じLANの端末IPv4を指定してください。")
-            current = [r for r in devices if r.get("ipAddress") == ip and r.get("connected") is True]
-            if len(current) != 1 or _mac(current[0].get("macAddress")) != mac:
+            live_ip = new_ip if kind == ALIGN else ip
+            try:
+                device = connected_devices._target(devices, live_ip)
+            except ValueError:
+                return stop("予約対象の接続端末を一意に特定できません。")
+            if kind == ALIGN:
+                if type(row.get("deviceId")) is not int or not isinstance(device.get("name"), str):
+                    return stop("予約と端末の識別情報を確認できません。")
+                result["warnings"].append("同じ端末の現在のIPに予約を合わせます。以前の予約先は再割り当てされる可能性があります。")
+            if _mac(device.get("macAddress")) != mac:
                 return stop("予約と接続中の端末が一致しません。")
             if not snapshot["reservation"]["active"] or row.get("active", True) is not True:
                 return stop("有効な予約を確認できません。")
-            if "deviceId" in row and (type(row["deviceId"]) is not int or row["deviceId"] != current[0].get("id")):
+            if "deviceId" in row and (type(row["deviceId"]) is not int or row["deviceId"] != device["id"]):
                 return stop("予約と端末の識別子が一致しません。")
             remaining = dict(snapshot["reservation"], rules=[r for r in reservations if r is not row])
-            blocker = _reservation_target(dict(snapshot, reservation=remaining), ip, new_ip, current)
+            blocker = _reservation_target(dict(snapshot, reservation=remaining), ip, new_ip, [device])
             if blocker:
                 return stop(blocker)
             after = {"lan_ipv4": new_ip}

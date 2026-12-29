@@ -34,7 +34,7 @@ import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
 from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
-from rule_preview import METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
+from rule_preview import ALIGN, METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
 from setting_preview import READS, preview_setting
 
 
@@ -106,7 +106,8 @@ def _rule_plan(snapshot, change, row):
             for key in ("externalPort", "localPort"):
                 body[key] = {field: str(port) for field, port in body[key].items()}
     else:
-        device = next(d for d in snapshot["devices"] if d.get("ipAddress") == ip and d.get("connected") is True)
+        live_ip = change["new_lan_ipv4"] if kind == ALIGN else ip
+        device = connected_devices._target(snapshot["devices"], live_ip)
         if (type(device.get("id")) is not int or not isinstance(device.get("name"), str)
                 or ("deviceId" in row and not _same(row["deviceId"], device["id"]))
                 or sum(_mac(d.get("macAddress")) == _mac(row["macAddress"])
@@ -335,6 +336,14 @@ class ChangeSession:
             elif change["kind"] in RESERVATION_EDITS:
                 destination = request(CATALOG["dmz_get"]["path"], auth=True)
                 verified = _verify(plan.expected, actual) and state_snapshot(destination) == plan.identity[-1]
+                if verified and change["kind"] == ALIGN:
+                    devices = request(CATALOG["devices_list"]["path"], auth=True, allow_list=True)
+                    ip = change["new_lan_ipv4"]
+                    client = connected_devices._target(devices, ip)
+                    verified = (_same(client["id"], plan.body["deviceId"])
+                                and _mac(client["macAddress"]) == _mac(plan.body["macAddress"])
+                                and sum(d.get("ipAddress") == ip for d in devices) == 1
+                                and not any(d.get("ipAddress") == change["lan_ipv4"] for d in devices))
             elif change["kind"] in firewall.READS or change["kind"] in METHODS:
                 verified = (_verify(plan.expected, actual) if change["kind"] in METHODS
                             else _same(plan.expected, state_snapshot(actual)))

@@ -239,7 +239,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "network" and name == "qmode_update":
                     status = "experimental_change"
-                elif group == "network" and name in ("connect_wan", "disconnect_wan"):
+                elif group == "network" and name in ("connect_wan", "disconnect_wan", "switchmode_bridge", "switchmode_router"):
                     status = "experimental_action"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"

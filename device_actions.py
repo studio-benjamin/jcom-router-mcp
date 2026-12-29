@@ -57,7 +57,7 @@ def preview(request, catalog, change, about, username, capture):
     if capture is not None:
         capture.update(endpoint=FIXED[kind], original=device)
     if kind in wan_connection.ACTIONS:
-        return wan_connection.preview(request, catalog["wan_get"]["path"], kind, capture)
+        return wan_connection.preview(request, catalog, kind, capture)
     reset = kind == RESET
     warning = ("工場出荷時に初期化します。Wi-Fi・管理者の認証設定や転送・予約などが失われる可能性があります。"
                "現地での再設定手段を確保してください。" if reset else "ルーター本体を再起動します。")
@@ -84,7 +84,7 @@ def execute(request, catalog, plan, result, captured, fetch=None):
     if result["kind"] in wifi_defaults.ACTIONS:
         return wifi_defaults.execute(request, catalog, plan, result)
     if result["kind"] in wan_connection.ACTIONS:
-        return wan_connection.execute(request, plan, result)
+        return wan_connection.execute(request, catalog, plan, result)
     result.update(status="device_action_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, same_device_reachable=None)
     accepted = False

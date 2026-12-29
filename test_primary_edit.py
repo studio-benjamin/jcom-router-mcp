@@ -235,3 +235,84 @@ class SharedTests(MockRouterCase):
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.calls.count(("GET", STEERING)), 3)
+
+    def shared_change(self, kind, **fields):
+        first, last, replay = self.launch(MCP + [ENABLE, FLAG, kind],
+                                         call("preview_router_setting", dict(kind=kind, **fields)),
+                                         approval(), approval())
+        self.assertTrue(replay["isError"])
+        for secret in ("private-label", "new-private"):
+            self.assertNotIn(secret, str((first, last, replay)))
+        return first, last
+
+    def rename_after(self, bands):
+        self.after[STEERING] = dict(self.profile, name="new-private")
+        for index in bands:
+            path = f"/wifi/{index}/ssid"
+            self.after[path] = [dict(self.data[path][0], name="new-private"), *self.data[path][1:]]
+            self.after[path + "/0"] = dict(self.data[path + "/0"], name="new-private")
+
+    @patch.dict(os.environ, JCOM_SHARED_SSID="new-private")
+    def test_shared_rename(self):
+        self.data["/wifi/1/ssid"].append(dict(type="guest", index=1, name="guest", active=False))
+        self.rename_after([0, 1])
+        first, last = self.shared_change("rename_shared_wifi")
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"], {"name_changed": True})
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+
+    @patch.dict(os.environ, JCOM_SHARED_SSID="new-private")
+    def test_shared_rename_cli_partial(self):
+        self.rename_after([0])
+        args = ["apply-setting", "rename_shared_wifi", *ROUTER]
+        code, dry = self.launch(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(dry["status"], "preview_only")
+        self.assertNotIn("new-private", str(dry))
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + [ENABLE, FLAG, "rename_shared_wifi", "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_shared_rename_rejects_ambiguous_or_remote_names(self):
+        self.data["/wifi/1/ssid"].append(dict(type="guest", index=1, name="Guest", active=False))
+        for value in ("", "PRIVATE-LABEL", "guest", "name with spaces", "a"*33):
+            with patch.dict(os.environ, JCOM_SHARED_SSID=value):
+                self.assertTrue(self.shared_change("rename_shared_wifi")[0]["isError"])
+        with patch.dict(os.environ, JCOM_SHARED_SSID="valid"):
+            self.assertTrue(self.shared_change("rename_shared_wifi", name="other")[0]["isError"])
+            del self.data["/wifi/1/ssid"][1]["name"]
+            self.assertTrue(self.shared_change("rename_shared_wifi")[0]["isError"])
+        self.assertFalse(self.writes)
+
+    @patch.dict(os.environ, JCOM_SHARED_SSID="new-private")
+    def test_shared_rename_rejects_changed_local_name(self):
+        original = self.transport
+
+        def transport(req, timeout):
+            if self.calls.count(("GET", STEERING)) == 1 and req.full_url.endswith(STEERING):
+                os.environ["JCOM_SHARED_SSID"] = "second"
+            return original(req, timeout)
+
+        self.transport = transport
+        self.assertTrue(self.shared_change("rename_shared_wifi")[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_shared_hide(self):
+        self.after[STEERING] = dict(self.profile, hiddenSSID=True)
+        first, last = self.shared_change("hide_shared_wifi")
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"], {"hiddenSSID": True})
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+
+    def test_shared_show_requires_separate_opt_in(self):
+        self.data[STEERING] = dict(self.profile, hiddenSSID=True)
+        self.after[STEERING] = self.profile
+        args = ["apply-setting", "show_shared_wifi", *ROUTER, ENABLE, "--confirm", FLAG]
+        self.assertNotEqual(self.launch(args + ["hide_shared_wifi"])[0], 0)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + ["show_shared_wifi"])
+        self.assertEqual(code, 0)
+        self.assertIn("第三者", str(result["warnings"]))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.profile, security={"type": "NONE"}))])

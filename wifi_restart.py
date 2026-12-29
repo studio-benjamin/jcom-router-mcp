@@ -8,7 +8,7 @@ ALL = "restart_wifi_all"
 ACTIONS = (ONE, ALL)
 
 
-def radio_state(request, catalog, *, primary_rows=None):
+def radio_state(request, catalog, *, ssid_lists=None):
     def get(path):
         data = request(path, auth=True)
         if not isinstance(data, dict) or "error" in data or data.get("errors") or data.get("success", True) is not True:
@@ -31,8 +31,8 @@ def radio_state(request, catalog, *, primary_rows=None):
         guests(rows)
         if not any(row["index"] == 0 for row in rows):
             raise ValueError("メインSSIDを確認できません。")
-        if primary_rows is not None:
-            primary_rows.append(next(row for row in rows if row["index"] == 0))
+        if ssid_lists is not None:
+            ssid_lists.append(rows)
         overview.append({"interface_id": index, "band": band, "active": radio["active"]})
         records.append({"radio": snapshot(radio), "ssid": snapshot(rows)})
     return overview, {"context": snapshot([bands, mode, pairing]), "records": records}

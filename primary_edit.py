@@ -16,7 +16,11 @@ FLAGS = {"set_primary_hidden": "hiddenSSID", "set_primary_isolation": "APIsolate
 FIELDS = {RENAME: ("interface_id",), **dict.fromkeys(FLAGS, ("interface_id", "active"))}
 
 
-SHARED = {"isolate_shared_wifi": "APIsolate", "restrict_shared_wifi_to_internet": "internetOnly"}
+SHARED_RENAME = "rename_shared_wifi"
+SHARED_SWITCHES = {"isolate_shared_wifi": ("APIsolate", True),
+                   "restrict_shared_wifi_to_internet": ("internetOnly", True),
+                   "hide_shared_wifi": ("hiddenSSID", True), "show_shared_wifi": ("hiddenSSID", False)}
+SHARED = (*SHARED_SWITCHES, SHARED_RENAME)
 SHARED_READ = "ssid_bandsteering_get"
 
 
@@ -44,33 +48,66 @@ def _shared_state(request, catalog):
             or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
             or (profile["internetOnly"] and not profile["APIsolate"])):
         raise ValueError("有効で認証なしの共通設定を確認できません。認証を解除しないでください。")
-    summaries = []
-    radios, state = wifi_restart.radio_state(request, catalog, primary_rows=summaries)
+    lists = []
+    radios, state = wifi_restart.radio_state(request, catalog, ssid_lists=lists)
     if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
         raise ValueError("有効な2.4GHzと5GHzの2帯域だけに対応しています。")
     details = []
-    for radio, summary in zip(radios, summaries):
+    for radio, rows in zip(radios, lists):
+        for row in rows:
+            _check(row)
+        summary = next(row for row in rows if row["index"] == 0)
         detail = request(f'/wifi/{radio["interface_id"]}/ssid/0', auth=True)
         _check(detail)
         if (detail.get("type") != "primary" or type(detail.get("index")) is not int or detail["index"] != 0
                 or not _matches(summary, detail) or not _open_profile(detail) or detail.get("active") is not True
+                or detail.get("securityType", "NONE") != "NONE" or detail.get("password") not in (None, "")
                 or detail.get("name") != profile["name"]):
             raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
-        details.append(snapshot(detail))
-    return dict(profile=profile, radios=state, details=details)
+        details.append(detail)
+    # Keep lists only in the transient state. Only digests enter the approval plan.
+    return dict(profile=profile, context=state["context"], radios=[r["radio"] for r in state["records"]],
+                details=details, lists=lists)
+
+
+def _new_name(lists, variable):
+    value = os.environ.get(variable, "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value):
+        raise ValueError(f"{variable} に英数字・ハイフン・下線で1〜32文字を指定してください。")
+    for rows in lists:
+        for row in rows:
+            name = row.get("name")
+            if not isinstance(name, str) or not name.strip() or name.strip().casefold() == value.casefold():
+                raise ValueError("既存SSIDと重複するか、名前を照合できません。")
+    return value
 
 
 def preview_shared(request, catalog, kind, capture):
     state = _shared_state(request, catalog)
     profile = state["profile"]
-    edits, warning = profile_switch(profile, SHARED[kind], True)
-    expected = dict(state, profile=dict(profile, **edits))
+    expected = deepcopy(state)
+    if kind == SHARED_RENAME:
+        value = _new_name(state["lists"], "JCOM_SHARED_SSID")
+        expected["profile"]["name"] = value
+        for i, rows in enumerate(expected["lists"]):
+            next(row for row in rows if row["index"] == 0)["name"] = value
+            expected["details"][i]["name"] = value
+        before, after = {"name_changed": False}, {"name_changed": True}
+        warning = "両帯域のSSID名が変わります。新しい名前をローカルで確認し、端末を再接続してください。"
+    else:
+        key, value = SHARED_SWITCHES[kind]
+        edits, warning = profile_switch(profile, key, value)
+        expected["profile"].update(edits)
+        before, after = {field: profile[field] for field in edits}, edits
+        if key == "hiddenSSID":
+            warning = ("非表示にしても認証の代わりにはなりません。端末の再設定が必要になる場合があります。"
+                       if value else "認証なしのSSID名が周囲の端末に表示され、第三者が接続する可能性があります。")
     if capture is not None:
         capture.update(endpoint=catalog[SHARED_READ]["path"], method="PUT",
                        primary_payload=_payload(expected["profile"]),
                        original=snapshot(state), expected=snapshot(expected))
-    return dict(kind=kind, status="preview_only", before={key: profile[key] for key in edits},
-                after_proposed=edits, changes_applied=False, write_attempted=False, can_apply=False,
+    return dict(kind=kind, status="preview_only", before=before,
+                after_proposed=after, changes_applied=False, write_attempted=False, can_apply=False,
                 write_verified_on_device=False, warnings=[warning,
                 "両帯域の共通設定です。管理画面への接続が切れる可能性があります。有線接続で確認してください。",
                 "認証なしの状態は変わりません。再起動は要求せず、実際の通信制限は確認しません。"])
@@ -126,14 +163,7 @@ def preview(request, catalog, change, capture):
     before = dict(interface_id=index, band=state["bands"][index], ssid_index=0, active=False)
     after = dict(active=False)
     if kind == RENAME:
-        value = os.environ.get("JCOM_PRIMARY_SSID", "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value):
-            raise ValueError("JCOM_PRIMARY_SSID に英数字・ハイフン・下線で1〜32文字を指定してください。")
-        for rows in state["lists"]:
-            for row in rows:
-                name = row.get("name")
-                if not isinstance(name, str) or not name.strip() or name.strip().casefold() == value.casefold():
-                    raise ValueError("既存SSIDと重複するか、名前を照合できません。")
+        value = _new_name(state["lists"], "JCOM_PRIMARY_SSID")
         edits = {"name": value}
         after["name_changed"] = True
         warning = "新しいSSID名はローカル環境で確認してください。"

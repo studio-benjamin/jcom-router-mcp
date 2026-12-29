@@ -8,7 +8,7 @@ import ipaddress
 import re
 
 from audit import ip_address, ports
-from change_plan import preview
+from change_plan import active_dhcp, preview
 import forward_presets
 
 FIRMWARE = "2.1.5"
@@ -92,6 +92,8 @@ def prepare(res, change, firmware):
     reasons = result["warnings"]
     if not _check_lan(res.get("lan"), ip):
         reasons.append("指定IPは管理対象LAN内の端末アドレスではありません。")
+    if not active_dhcp(res["lan"]):
+        reasons.append("DHCPの有効状態を確認できません。")
     connected = [row for row in devs if row.get("connected") is True and row.get("ipAddress") == ip]
     device = connected[0] if len(connected) == 1 else {}
     mac = _mac(device.get("macAddress"))
@@ -102,6 +104,8 @@ def prepare(res, change, firmware):
         reasons.append("既存予約に未対応形式があり、重複を除外できません。")
     same_ip = [row for row in reservations if row.get("ipAddress") == ip]
     same_mac = [row for row in reservations if mac and _mac(row.get("macAddress")) == mac]
+    if any(row.get("active", True) is not True for row in same_ip):
+        reasons.append("対象端末の予約が無効または状態不明です。")
     if len(same_ip) > 1 or any(_mac(row.get("macAddress")) != mac for row in same_ip):
         reasons.append("同一IPに識別できない予約または重複予約があります。")
     if any("deviceId" in row and not _same(row["deviceId"], device.get("id")) for row in same_ip):

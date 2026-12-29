@@ -45,6 +45,20 @@ class Tests(unittest.TestCase):
         self.assertNotIn(DEV["name"], json.dumps(result))
         self.assertFalse(result["can_apply"])
 
+    def test_dhcp_and_individual_reservation_state(self):
+        for change in (FORWARD, RESERVE):
+            for field in ("lan", "ipv4", "dhcp"):
+                data = deepcopy(DATA)
+                if change == RESERVE:
+                    data["reservation"]["rules"] = []
+                lan = data["lan"]
+                {"lan": lan, "ipv4": lan["ipv4"], "dhcp": lan["ipv4"]["dhcp"]}[field]["success"] = False
+                self.assertEqual(prepare(data, change, "2.1.5")["status"], "review")
+        for flag in (False, 1, None):
+            data = deepcopy(DATA)
+            data["reservation"]["rules"][0]["active"] = flag
+            self.assertEqual(prepare(data, FORWARD, "2.1.5")["status"], "review")
+
     def test_idempotent(self):
         data = deepcopy(DATA)
         data["forwarded"]["rules"] = [FWD]

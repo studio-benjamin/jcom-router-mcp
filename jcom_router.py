@@ -15,7 +15,7 @@ from igd import IGD
 from audit import TARGET_SCREENS, combine
 from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
-from rule_preview import FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RULE_FIELDS, TOGGLES, preview_rule
+from rule_preview import FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RESERVATION_EDITS, RULE_FIELDS, TOGGLES, preview_rule
 from existing_change import ChangeSession
 import alg
 import screen_queries
@@ -227,7 +227,7 @@ class Router:
                         snapshot["triggers"] = self._request(CATALOG[port_trigger.READ]["path"], auth=True)
                     explicit_reservation = (isinstance(change, dict) and change.get("kind") == "reserve_ip"
                                             and "reserved_ipv4" in change)
-                    if explicit_reservation:
+                    if explicit_reservation or (rule_preview and change.get("kind") in RESERVATION_EDITS):
                         snapshot["dmz"] = self._request(CATALOG["dmz_get"]["path"], auth=True)
                     if prepare_change or apply_change or rule_preview or explicit_reservation:
                         snapshot["lan"]=self._request("/network/lan",auth=True)

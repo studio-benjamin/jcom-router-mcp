@@ -8,6 +8,16 @@ import forward_presets
 KINDS=("reserve_ip","add_static_forward")
 
 
+def active_dhcp(data):
+    for key in ("ipv4", "dhcp", None):
+        if (not isinstance(data, dict) or "error" in data or data.get("errors")
+                or data.get("success", True) is not True):
+            return False
+        if key:
+            data = data.get(key)
+    return data.get("active") is True
+
+
 def _reservation_target(res, current, target, devices):
     """Check both addresses before moving a connected client to an unused lease."""
     if not ip_address({"ipAddress": target}):
@@ -20,7 +30,7 @@ def _reservation_target(res, current, target, devices):
         first, last = IPv4Address(dhcp["startIP"]), IPv4Address(dhcp["endIP"])
         address = IPv4Address(target)
         valid = (all(isinstance(v, str) for v in (lan["ipAddress"], lan["subnet"], dhcp["startIP"], dhcp["endIP"]))
-                 and dhcp["active"] is True and first in network and last in network
+                 and active_dhcp(res["lan"]) and first in network and last in network
                  and first <= address <= last and address not in (router, network.network_address, network.broadcast_address)
                  and IPv4Address(current) in network and address.packed[:3] == router.packed[:3]
                  and 1 <= address.packed[3] <= 254)

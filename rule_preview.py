@@ -1,15 +1,17 @@
 """Describe changes to one existing rule. No network transport or public rule IDs."""
-from ipaddress import IPv4Address
 import re
 
+import dmz
 import forward_presets
+from change_plan import _reservation_target
 from port_trigger import PROTOCOLS
 
 from audit import ip_address, ports
-from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare, response_ok
+from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
 BASE = ("kind", "lan_ipv4")
 FORWARD = (*BASE, "external_port", "protocol")
+RESERVATION_EDITS = ("edit_reservation", "delete_reservation")
 TOGGLES = {"enable_forward": True, "disable_forward": False}
 RULE_FIELDS = {
     **dict.fromkeys(TOGGLES, FORWARD),
@@ -98,12 +100,6 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             if kind == "enable_forward" and not row["active"]:
                 if "triggers" not in snapshot:
                     return stop("ポートトリガーの着信範囲を確認できません。")
-                lan = snapshot["lan"]
-                dhcp = lan["ipv4"].get("dhcp")
-                if not response_ok(lan) or not response_ok(dhcp) or dhcp.get("active") is not True:
-                    return stop("DHCPの有効状態を確認できません。")
-                if any(r.get("ipAddress") == ip and r.get("active", True) is not True for r in reservations):
-                    return stop("転送先の予約が無効または状態不明です。")
                 result["warnings"].append("指定したポートへの外部からの着信を再び許可する可能性があります。")
             elif kind == "disable_forward" and row["active"]:
                 result["warnings"].append("ルールを残して転送を停止します。通信が途切れる場合があります。")
@@ -174,6 +170,13 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                 after.update(checked["after_proposed"], external_port_end=last, internal_port_end=last,
                              port_count=last - start + 1)
     else:
+        destination = snapshot.get("dmz")
+        try:
+            dmz.validate(destination)
+        except ValueError:
+            return stop("DMZの転送先を照合できません。")
+        if destination["active"] and destination["destination"] in (ip, change.get("new_lan_ipv4")):
+            return stop("このIPはDMZの転送先です。予約を変更できません。")
         mac = _mac(row.get("macAddress"))
         if not mac or sum(_mac(r.get("macAddress")) == mac for r in reservations) != 1:
             return stop("予約端末を一意に識別できません。")
@@ -190,16 +193,14 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             current = [r for r in devices if r.get("ipAddress") == ip and r.get("connected") is True]
             if len(current) != 1 or _mac(current[0].get("macAddress")) != mac:
                 return stop("予約と接続中の端末が一致しません。")
-            dhcp = snapshot["lan"]["ipv4"].get("dhcp")
-            try:
-                in_pool = (dhcp["active"] is True and IPv4Address(dhcp["startIP"])
-                           <= IPv4Address(new_ip) <= IPv4Address(dhcp["endIP"]))
-            except (ValueError, KeyError, TypeError):
-                in_pool = False
-            if not in_pool:
-                return stop("DHCP配布範囲内であることを確認できません。")
-            if new_ip != ip and any(r.get("ipAddress") == new_ip for r in reservations + devices + forwards + mappings):
-                return stop("変更先IPは端末・予約・転送の一覧で使用中です。")
+            if not snapshot["reservation"]["active"] or row.get("active", True) is not True:
+                return stop("有効な予約を確認できません。")
+            if "deviceId" in row and (type(row["deviceId"]) is not int or row["deviceId"] != current[0].get("id")):
+                return stop("予約と端末の識別子が一致しません。")
+            remaining = dict(snapshot["reservation"], rules=[r for r in reservations if r is not row])
+            blocker = _reservation_target(dict(snapshot, reservation=remaining), ip, new_ip, current)
+            if blocker:
+                return stop(blocker)
             after = {"lan_ipv4": new_ip}
     if capture is not None:
         capture.update(row)

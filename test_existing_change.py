@@ -42,7 +42,7 @@ class MockRouterCase(unittest.TestCase):
             "/gateway/users/login/auth": {"web_key": "dummy"},
             "/gateway/users/login": {"accessToken": "fake-token"},
             "/gateway/about": {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}},
-            "/service/portTriggering": {"rules": []},
+            "/service/portTriggering": {"rules": []}, "/service/dmz": {"active": False},
             "/network/wan": {}, "/network/lan": DATA["lan"], "/gateway/devices": DATA["devices"],
             "/gateway/users/logout": {}, "/service/upnp/portmapping": [],
             F: dict(DATA["forwarded"], rules=[]), R: dict(DATA["reservation"], rules=[RESERVATION]),
@@ -102,7 +102,10 @@ class MockRouterCase(unittest.TestCase):
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertFalse(result["write_verified_on_device"])
         self.assertEqual(self.writes, [(method, path, body)])
-        self.assertEqual(self.calls[-2], ("GET", read_path))
+        if read_path == R and change["kind"] in ("edit_reservation", "delete_reservation"):
+            self.assertEqual(self.calls[-3:-1], [("GET", R), ("GET", "/service/dmz")])
+        else:
+            self.assertEqual(self.calls[-2], ("GET", read_path))
 
 
 class Tests(MockRouterCase):
@@ -120,6 +123,35 @@ class Tests(MockRouterCase):
         updated = dict(RESERVATION, ipAddress=MOVE["new_lan_ipv4"])
         body = dict(RES, ipAddress=MOVE["new_lan_ipv4"], deviceName=DEV["name"])
         self.verify(MOVE, "PUT", R + "/7", body, R, dict(self.data[R], rules=[updated]))
+
+    def test_reservation_dmz_dependency(self):
+        for change, destination in ((MOVE, IP), (MOVE, MOVE["new_lan_ipv4"]), (DELETE_R, IP)):
+            self.data["/service/dmz"] = dict(active=True, destination=destination)
+            first, last = self.launch(MCP + [ENABLE], preview(change), approval())
+            self.assertIn("review", str(first))
+            self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_cli_reservation_rejects_unknown_dmz(self):
+        self.data["/service/dmz"] = dict(active=True, destination="private-label")
+        code, result = self.launch(["apply-rule", "delete_reservation", *ROUTER, "--target", IP, ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "review"))
+        self.assertNotIn("private-label", str(result))
+        self.assertFalse(self.writes)
+
+    def test_dmz_changed_before_reservation_approval(self):
+        self.stale["/service/dmz"] = dict(active=True, destination="192.168.1.77")
+        self.assertTrue(self.apply(MOVE)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_dmz_changed_during_reservation_delete(self):
+        self.after[R] = dict(self.data[R], rules=[])
+        self.after["/service/dmz"] = dict(active=True, destination=IP)
+        result = json.loads(self.apply(DELETE_R)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(self.writes, [("DELETE", R + "/7", {})])
+        self.assertEqual(self.calls.count(("GET", "/service/dmz")), 3)
 
     def test_delete_reservation(self):
         self.verify(DELETE_R, "DELETE", R + "/7", {}, R, dict(self.data[R], rules=[]))

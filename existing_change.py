@@ -34,7 +34,7 @@ import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
 from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
-from rule_preview import METHODS, TOGGLES, preview_rule
+from rule_preview import METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
 from setting_preview import READS, preview_setting
 
 
@@ -61,6 +61,8 @@ def _rule_plan(snapshot, change, row):
                 if d.get("ipAddress") == ip and d.get("connected") is True]
     identity.extend([[r.get("id"), r.get("macAddress")] for r in snapshot["reservation"]["rules"]
                      if r.get("ipAddress") == ip])
+    if kind in RESERVATION_EDITS:
+        identity.append(state_snapshot(snapshot["dmz"]))
     body = {}
     if kind.startswith("delete_"):
         expected["rules"].remove(target)
@@ -330,6 +332,9 @@ class ChangeSession:
                                    connected_devices.RENAME, firmware_settings.AUTO,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
+            elif change["kind"] in RESERVATION_EDITS:
+                destination = request(CATALOG["dmz_get"]["path"], auth=True)
+                verified = _verify(plan.expected, actual) and state_snapshot(destination) == plan.identity[-1]
             elif change["kind"] in firewall.READS or change["kind"] in METHODS:
                 verified = (_verify(plan.expected, actual) if change["kind"] in METHODS
                             else _same(plan.expected, state_snapshot(actual)))

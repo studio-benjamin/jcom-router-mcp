@@ -20,6 +20,7 @@ CURRENT = {"active": False, "day": ["wed"], "startTime": "03:00", "private": "hi
 class Tests(unittest.TestCase):
     def setUp(self):
         self.data = deepcopy(DATA)
+        self.data["dmz"] = {"active": False}
         self.data["reservation"]["rules"] = [dict(RES, id=7)]
 
     def test_coverage(self):
@@ -140,7 +141,7 @@ class Tests(unittest.TestCase):
                      "/gateway/users/login": {"accessToken": "dummy"},
                      "/gateway/about": {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}},
                      "/gateway/reboot": CURRENT, "/network/wan": {}, "/gateway/users/logout": {},
-                     "/service/portTriggering": {"rules": []},
+                     "/service/portTriggering": {"rules": []}, "/service/dmz": self.data["dmz"],
                      "/service/portForwarding": self.data["forwarded"],
                      "/service/reservedIP": self.data["reservation"], "/gateway/devices": DATA["devices"],
                      "/service/upnp/portmapping": [], "/network/lan": DATA["lan"]}

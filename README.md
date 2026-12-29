@@ -521,6 +521,17 @@ MCPでは `preview_router_setting` に `kind`、`interface_id`、`ssid_index` �
 
 `read_router_screen` の `PRIMARYWIRELESS` で `panels.wps_get` に受付状態を表示します。受付中は判定できる場合だけ残り秒数も表示します。PINの入力・表示は行いません。
 
+受付を開始せずに条件を調べるには、CLIで `python3 jcom_router.py screen PRIMARYWIRELESS --router 192.168.1.1 --wps-readiness`、MCPでは `read_router_screen` に `{"screen":"PRIMARYWIRELESS","wps_readiness":true}` を指定します。SSID番号指定とは併用できません。帯域ごとに無線状態を1回追加照会します。
+
+`panels.wps_readiness.start_conditions_met` は照会時にこのツールの開始条件を満たすかを示します。受付中や受付状態不明の場合も偽になります。接続成功を保証するものではありません。`bands` の `condition` で各帯域を確認できます。
+
+| condition | 意味 |
+|---|---|
+| `eligible` | この帯域の開始条件を満たす |
+| `radio_off`、`ssid_off` | 無線またはメインSSIDが停止中。判定対象から除外 |
+| `hidden`、`unsupported_security` | 非公開またはツールの対応外の認証方式 |
+| `radio_unknown`、`ssid_unknown`、`visibility_unknown`、`security_unknown` | 無線、メインSSID、公開状態、認証方式のいずれかが不明 |
+
 | `preview_router_setting` の kind | 動作 |
 |---|---|
 | `start_wps_button` | ボタン方式の受付開始。直前の状態が取消・失敗・成功のいずれかで、有効なメインSSIDが1つ以上あり、すべて公開かつWPA2-PSKまたはWPA3-SAE/WPA2-PSKのときに限定 |

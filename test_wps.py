@@ -25,6 +25,8 @@ class Tests(MockRouterCase):
     def transport(self, req, timeout):
         response = super().transport(req, timeout)
         if req.full_url.endswith("/wps/activate"):
+            if getattr(self, "reject", False):
+                return io.BytesIO(b'{"success":false}')
             return io.BytesIO(b'{"location":"https://example.invalid/private-label","maxRetry":20}')
         return response
 
@@ -104,3 +106,54 @@ class Tests(MockRouterCase):
         self.assertEqual(ops["wps_activate"], "experimental_action")
         self.assertEqual(ops["wps_cancel"], "experimental_action")
         self.assertEqual(ops["wps_activate_device_pin"], "unverified")
+
+    def readiness(self):
+        result, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS", wps_readiness=True)))
+        self.assertFalse(self.writes)
+        return json.loads(result["content"][0]["text"])["panels"]["wps_readiness"]
+
+    def test_readiness_cli(self):
+        code, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER, "--wps-readiness"])
+        self.assertEqual(code, 0)
+        panel = report["panels"]["wps_readiness"]
+        self.assertTrue(panel["start_conditions_met"])
+        self.assertEqual([r["condition"] for r in panel["bands"]], ["eligible", "radio_off"])
+        for path in (PATH, "/wifi", PRIMARY, "/wifi/0/radio", "/wifi/1/radio"):
+            self.assertEqual(self.calls.count(("GET", path)), 1)
+        self.assertFalse(self.writes)
+
+    def test_blockers_and_unknown(self):
+        self.data["/wifi/1/radio"] = dict(active=True)
+        for patch, reason in ((dict(hiddenSSID=True), "hidden"), (dict(active=False), "ssid_off"),
+                              (dict(security={"type": "NONE"}), "unsupported_security"),
+                              (dict(security=None), "security_unknown"), (dict(hiddenSSID=None), "visibility_unknown"),
+                              (dict(success=False), "ssid_unknown")):
+            self.data["/wifi/1/ssid/0"] = dict(self.data[PRIMARY], **patch)
+            report = self.readiness()
+            self.assertEqual(report["bands"][1]["condition"], reason)
+            self.assertEqual(report["start_conditions_met"], reason == "ssid_off")
+        self.data["/wifi/1/radio"] = dict(active=True, success=False)
+        self.assertEqual(self.readiness()["bands"][1]["condition"], "radio_unknown")
+        self.assertTrue(self.perform(START)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_running_or_failed_query_never_ready(self):
+        for data in (RUNNING, dict(status="Cancel", success=False)):
+            self.data[PATH] = data
+            self.assertFalse(self.readiness()["start_conditions_met"])
+            self.assertTrue(self.perform(START)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_bad_readiness_options_before_login(self):
+        for args in (dict(screen="PRIMARYWIRELESS", wps_readiness=1),
+                     dict(screen="PRIMARYWIRELESS", wps_readiness=True, interface_id=0, ssid_index=0),
+                     dict(screen="REPORTS", wps_readiness=True)):
+            reply, = self.launch(MCP, call("read_router_screen", args))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
+    def test_rejection_despite_matching_state(self):
+        self.reject = True
+        self.after[PATH] = RUNNING
+        self.assertIn("wps_outcome_uncertain", str(self.perform(START)[1]))
+        self.assertEqual(len(self.writes), 1)

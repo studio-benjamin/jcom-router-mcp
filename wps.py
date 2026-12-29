@@ -1,6 +1,6 @@
 """One confirmed WPS push-button action. Never use PINs or response-supplied URLs."""
 from state_snapshot import snapshot
-from wireless import interfaces
+from wireless import interfaces, primary_summary
 
 START = "start_wps_button"
 CANCEL = "cancel_wps_button"
@@ -9,9 +9,14 @@ STATES = {"In Progress": "in_progress", "InProgress": "in_progress",
           "Cancel": "canceled", "Fail": "failed", "Success": "succeeded"}
 
 
+def _valid(data):
+    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
+            and data.get("success", True) is True)
+
+
 def describe(data):
     value = data.get("status") if isinstance(data, dict) else None
-    if not isinstance(value, str) or value not in STATES or "error" in data:
+    if not isinstance(value, str) or value not in STATES or not _valid(data):
         raise ValueError("WPSの状態を確認できません。")
     state = {"status": STATES[value]}
     seconds = data.get("timeEnd")
@@ -20,27 +25,61 @@ def describe(data):
     return state
 
 
+def _condition(radio, primary):
+    if not _valid(radio) or type(radio.get("active")) is not bool:
+        return "radio_unknown"
+    if not radio["active"]:
+        return "radio_off"
+    if primary is None:
+        return "ssid_unknown"
+    if not primary["active"]:
+        return "ssid_off"
+    if "hiddenSSID" not in primary:
+        return "visibility_unknown"
+    if primary["hiddenSSID"]:
+        return "hidden"
+    if primary["security"] is None:
+        return "security_unknown"
+    if primary["security"] not in ("WPA2-PSK", "WPA3-SAE/WPA2-PSK"):
+        return "unsupported_security"
+    return "eligible"
+
+
+def readiness(request, bands, details, status):
+    primary = {row["interface_id"]: row for row in details}
+    rows = []
+    for index, band in enumerate(bands):
+        try:
+            radio = request(f"/wifi/{index}/radio", auth=True)
+        except RuntimeError:
+            radio = None
+        rows.append(dict(interface_id=index, band=band, condition=_condition(radio, primary.get(index))))
+    reasons = {row["condition"] for row in rows}
+    ready = (status.get("status") in ("canceled", "failed", "succeeded")
+             and "eligible" in reasons and reasons <= {"eligible", "radio_off", "ssid_off"})
+    return dict(bands=rows, start_conditions_met=ready, write_attempted=False)
+
+
 def _eligible(request, path):
-    bands = interfaces(request(path, auth=True))
+    data = request(path, auth=True)
+    if not _valid(data):
+        raise ValueError("無線構成を確認できません。")
+    bands = interfaces(data)
     eligible, records = [], []
     for index, band in enumerate(bands):
         base = f"/wifi/{index}"
         radio = request(base + "/radio", auth=True)
-        if not isinstance(radio, dict) or "error" in radio or type(radio.get("active")) is not bool:
-            raise ValueError("無線の有効状態が不明です。")
         records.append(radio)
-        if not radio["active"]:
+        primary = None
+        if _valid(radio) and radio.get("active") is True:
+            detail = request(base + "/ssid/0", auth=True)
+            records.append(detail)
+            primary = primary_summary(detail)
+        condition = _condition(radio, primary)
+        if condition in ("radio_off", "ssid_off"):
             continue
-        primary = request(base + "/ssid/0", auth=True)
-        records.append(primary)
-        if not isinstance(primary, dict) or "error" in primary or type(primary.get("active")) is not bool:
-            raise ValueError("メインSSIDの有効状態が不明です。")
-        if not primary["active"]:
-            continue
-        security = primary.get("security")
-        if (primary.get("hiddenSSID") is not False or not isinstance(security, dict)
-                or security.get("type") not in ("WPA2-PSK", "WPA3-SAE/WPA2-PSK")):
-            raise ValueError("有効なメインSSIDの公開状態またはWPS対応の認証方式を確認できません。")
+        if condition != "eligible":
+            raise ValueError("有効な無線とメインSSIDの公開状態・WPS対応の認証方式を確認できません。")
         eligible.append(band)
     if not eligible:
         raise ValueError("WPSを開始できる有効なメインSSIDがありません。")
@@ -80,7 +119,7 @@ def execute(request, plan, result):
                   device_connection_verified=False)
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
-        result["write_response_received"] = isinstance(reply, dict) and "error" not in reply
+        result["write_response_received"] = _valid(reply)
     except RuntimeError:
         pass
     try:

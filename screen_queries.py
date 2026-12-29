@@ -35,6 +35,10 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "PRIMARYWIRELESS" and isinstance(options, dict) and set(options) == {"wps_readiness"}:
+        if options["wps_readiness"] is not True:
+            raise ValueError("WPSの事前確認にはtrueを指定してください。")
+        return
     if screen in ("PRIMARYWIRELESS", "GUESTWIRELESS") and options:
         if not isinstance(options, dict) or set(options) != {"interface_id", "ssid_index"}:
             raise ValueError("無線インターフェース番号とSSID番号を併せて指定してください。")

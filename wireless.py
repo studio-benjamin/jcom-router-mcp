@@ -11,7 +11,8 @@ SECURITY = (*PERSONAL, "NONE", "WPA2/WPA-PSK", "WPA2-ENTERPRISE", "WPA2/WPA-ENTE
 
 def interfaces(data):
     bands = data.get("interfaces") if isinstance(data, dict) else None
-    if (not isinstance(bands, list) or not 1 <= len(bands) <= 3
+    if (not isinstance(bands, list) or "error" in data or data.get("errors") or data.get("success", True) is not True
+            or not 1 <= len(bands) <= 3
             or any(b not in BANDS for b in bands) or len(set(bands)) != len(bands)):
         raise ValueError("無線インターフェース構成を確認できません。")
     return bands
@@ -267,6 +268,14 @@ def _compare_steering(profile, detail, value):
     value["steering_match"] = {"ssid_name": same_name, "security_type": same_security}
 
 
+def primary_summary(detail):
+    if (not isinstance(detail, dict) or "error" in detail or detail.get("errors")
+            or detail.get("success", True) is not True or detail.get("type") == "guest"
+            or type(detail.get("index", 0)) is not int or detail.get("index", 0) != 0):
+        raise ValueError("メインSSIDを確認できません。")
+    return _ssid_summary(detail)
+
+
 def read_details(request, screen, bands, unavailable, *, steering=None):
     details = []
     for index, band in enumerate(bands):
@@ -278,12 +287,7 @@ def read_details(request, screen, bands, unavailable, *, steering=None):
                 value = {"guests": guests(request(base + "/ssid", auth=True, allow_list=True))}
             elif screen == "PRIMARYWIRELESS":
                 detail = request(base + "/ssid/0", auth=True)
-                if (not isinstance(detail, dict) or "error" in detail or detail.get("errors")
-                        or detail.get("success", True) is not True
-                        or detail.get("type") == "guest" or type(detail.get("index", 0)) is not int
-                        or detail.get("index", 0) != 0):
-                    raise ValueError("メインSSIDを確認できません。")
-                value = _ssid_summary(detail)
+                value = primary_summary(detail)
                 if steering is not None:
                     _compare_steering(steering, detail, value)
             elif screen == "ADVANCED_SETTING":

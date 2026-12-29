@@ -38,6 +38,40 @@ class Tests(MockRouterCase):
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("POST", "/wifi/1/radio/restoreDefault", {})])
 
+    def test_defaults_identity_mismatch_or_failure_stops_readback(self):
+        about = self.data["/gateway/about"]
+        for change in (SINGLE, BOTH):
+            for reply, same in ((dict(about, serialNo="different"), False), (None, None),
+                                (dict(about, failure=True), None),
+                                (dict(about, software=dict(about["software"], errorCode=1)), None)):
+                self.calls.clear()
+                self.writes.clear()
+                self.after["/gateway/about"] = reply
+                _, second, replay = self.perform(change)
+                result = json.loads(second["content"][0]["text"])
+                self.assertEqual(result["status"], "wifi_defaults_uncertain")
+                self.assertIs(result["same_device"], same)
+                self.assertIsNone(result["target_changed"])
+                self.assertIsNone(result["other_settings_match"])
+                self.assertEqual(self.calls.count(("GET", "/wifi")), 2)
+                self.assertEqual(len(self.writes), 1)
+                self.assertTrue(replay["isError"])
+
+    def test_cli_defaults_current_ssids_only(self):
+        self.data["/wifi/1/ssid"] = [*SSIDS, dict(index=2, type="guest", active=True, name="private-label")]
+        code, result = self.launch(["preview-setting", ALL, *ROUTER])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["before"]["interfaces"][1]["active_guest_indices"], [2])
+        self.assertNotIn("private-label", str(result))
+        self.assertFalse(result["after_proposed"]["factory_values_known"])
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_primary_blocks_defaults(self):
+        self.data["/wifi/1/ssid"] = [dict(SSIDS[0], type="other")]
+        for change in (SINGLE, BOTH, dict(kind=RESTORE)):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_error_despite_observed_change(self):
         transport = self.transport
 

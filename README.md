@@ -1028,7 +1028,9 @@ CLIでは `preview-setting` に操作名と `--active off --days mon tue --start
 
 `preview-setting` または `preview_router_setting` で対象を確認します。送信には通常の `--enable-experimental-changes` に加えて、起動時の `--enable-device-action` で該当する操作名を指定します。本体の工場出荷時初期化やWi-Fi再起動の許可は流用できません。CLIでは `apply-setting` に `--confirm` と対話入力 `APPLY`、MCPでは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
 
-機器・利用者、帯域構成、動作モード、WPS状態、各帯域の無線設定とSSID一覧を再照合します。POSTは1回のみです。
+プレビューの `before.interfaces` は全帯域の現在の設定です。メインSSIDの有効状態（`primary_active`）、有効なゲスト番号（`active_guest_indices`）、その他のSSID数（`other_ssid_count`）を示します。単一帯域の初期化対象は `after_proposed.restore_defaults_on` で確認してください。初期値や復元後の接続状態は予測できません。
+
+機器・利用者、帯域構成、動作モード、WPS状態、各帯域の無線設定とSSID一覧を再照合します。POSTは1回のみです。送信後は機種、ファームウェア、機器識別情報を照合します。`same_device` が false（別の機器）または null（確認不能）なら無線設定の比較を中止し、結果不明として扱います。
 
 `request_wifi_restore` は `/wifi/restore` 専用です。送信後に同一機器か確認し、帯域構成・動作モード・WPS状態が同じで無線設定かSSID一覧に差分があれば `wifi_restore_change_observed`、それ以外や通信失敗は `wifi_restore_uncertain` とします。復元成功は判定できません。再送や `reset_wifi_defaults` への自動切替は行いません。
 

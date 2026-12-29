@@ -40,7 +40,7 @@ def radio_state(request, catalog, *, ssid_lists=None):
     return overview, {"context": snapshot([bands, mode, pairing]), "records": records}
 
 
-def _targets(overview, lists, indices):
+def ssid_impact(overview, lists, indices):
     if any(index >= len(overview) for index in indices):
         raise ValueError("指定の帯域を確認できません。")
     targets = []
@@ -60,7 +60,7 @@ def selection_impact(request, catalog, indices):
     """Read-only projection of individually selected radios, never a batch action."""
     lists = []
     overview, _ = radio_state(request, catalog, ssid_lists=lists)
-    targets = _targets(overview, lists, indices)
+    targets = ssid_impact(overview, lists, indices)
     return {"targets": targets, "unselected_interface_ids": [
                 row["interface_id"] for row in overview if row["interface_id"] not in indices],
             "all_selected": len(targets) == len(overview),
@@ -76,7 +76,7 @@ def preview(request, catalog, change, capture):
         raise ValueError("単一帯域のときだけ無線インターフェース番号を指定してください。")
     lists = []
     overview, original = radio_state(request, catalog, ssid_lists=lists)
-    targets = _targets(overview, lists, [index] if single else range(len(overview)))
+    targets = ssid_impact(overview, lists, [index] if single else range(len(overview)))
     if not any(row["active"] for row in targets):
         raise ValueError("対象の有効な無線インターフェースを確認できません。")
     if capture is not None:

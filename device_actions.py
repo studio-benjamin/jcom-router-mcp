@@ -1,5 +1,6 @@
 """Owner-selected gateway actions. A response does not prove completion."""
 from state_snapshot import snapshot
+from audit import response_ok
 import wan_connection
 import wifi_defaults
 import wifi_schedule
@@ -29,9 +30,9 @@ ACTIONS = (*NO_ARGUMENTS, *dhcp.ADDRESS_FIELDS, *network_options.TIMER_LIMITS, i
 
 
 def identity(about):
-    serial = about.get("serialNo") if isinstance(about, dict) else None
+    serial = about.get("serialNo") if response_ok(about) else None
     if (not isinstance(serial, str) or not serial.strip() or about.get("modelName") != "HGJ310V4"
-            or not isinstance(about.get("software"), dict) or about["software"].get("version") != "2.1.5"):
+            or not response_ok(about.get("software")) or about["software"].get("version") != "2.1.5"):
         raise ValueError("対象機器の識別情報を確認できません。")
     return snapshot(serial)
 

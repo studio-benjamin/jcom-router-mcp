@@ -23,6 +23,7 @@ import network_options
 import ipv6_settings
 import wan_settings
 import wireless
+import channel_usage
 import dhcp
 import link_diagnostics
 import system_settings
@@ -94,7 +95,7 @@ class Router:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         self.token = None
 
-    def _request(self, path, body=None, auth=False, allow_list=False, *, method=None):
+    def _request(self, path, body=None, auth=False, allow_list=False, *, method=None, require_ok=False):
         payload = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=payload, method=method,
                                      headers={"Content-Type": "application/json"})
@@ -102,6 +103,8 @@ class Router:
             req.add_header("Access-Token", self.token)
         try:
             with self.opener.open(req, timeout=8) as response:
+                if require_ok and response.status != 200:
+                    raise RuntimeError("測定結果が未取得です。")
                 value = json.loads(response.read(262145))
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"ルーターが HTTP {exc.code} を返しました。") from None
@@ -259,7 +262,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・チャネル測定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -304,6 +307,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "always"], "maxProperties": 3},
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},
+    {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
     {"properties": {"kind": {"const": "set_vpn_passthrough"}}, "required": ["vpn", "active"], "maxProperties": 3},
@@ -349,10 +353,12 @@ for _kind, _fields in ADD_FIELDS.items():
 
 SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。HOMEPAGEはCPU・メモリ使用率と稼働時間を含みます。DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
+          "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "ADVANCED_SETTINGのみ。共有測定結果の照会。新規測定なし"},
           "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
           "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])
 SCREEN_TOOL["inputSchema"]["oneOf"] = [
-    {"properties": {"screen": {"const": "REPORTS"}}},
+    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"required": ["interface_id"]}},
+    {"properties": {"screen": {"const": "ADVANCED_SETTING"}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
 ]
 
@@ -421,7 +427,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、疎通診断・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、無線チャネル測定・疎通診断・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
@@ -533,7 +539,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・チャネル測定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -589,6 +595,7 @@ def main():
     sp.add_argument("--start-time")
     screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
     screen.add_argument("screen", choices=READABLE_SCREENS)
+    screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細で共有測定結果を照会")
     screen.add_argument("--report-type", choices=screen_queries.TYPES)
     screen.add_argument("--period", choices=screen_queries.PERIODS)
     screen.add_argument("--router", required=True)
@@ -715,7 +722,7 @@ def main():
             return mcp(live,writers)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         update_enabled = (args.command in ("apply-rule", "apply-setting")
@@ -778,7 +785,7 @@ def main():
                     raise ValueError("設定変更を中止しました。")
                 value = apply_existing(router, changes, username, password, preview_id=ticket, confirm=True)
         print(json.dumps(value, indent=2, ensure_ascii=False))
-        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain"):
+        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain", "measurement_uncertain", "measurement_rejected"):
             return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

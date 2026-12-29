@@ -11,6 +11,7 @@ from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
 import wan_settings
 import wireless
+import channel_usage
 import dhcp
 import link_diagnostics
 import system_settings
@@ -72,6 +73,8 @@ def _rule_plan(snapshot, change, row):
 
 def _setting_plan(change, data):
     kind = change["kind"]
+    if kind == channel_usage.ACTION:
+        return Plan(data["endpoint"], "POST", {}, CATALOG["interface_get"]["path"], data["original"], {}, [])
     if kind in link_diagnostics.ACTIONS:
         return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
     if kind in wan_settings.FIELDS:
@@ -173,6 +176,8 @@ class ChangeSession:
         old, deadline = approved
         if time.monotonic() >= deadline or not _same(vars(old), vars(plan)):
             raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
+        if change["kind"] == channel_usage.ACTION:
+            return channel_usage.execute(request, plan, result)
         if change["kind"] in link_diagnostics.ACTIONS:
             return link_diagnostics.execute(request, plan, result)
         result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")

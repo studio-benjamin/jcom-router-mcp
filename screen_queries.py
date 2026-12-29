@@ -6,6 +6,10 @@ QUERIES = {"REPORTS": "generate_parental_report", "CAPTCHA": "get_login_captcha"
 
 
 def validate(screen, options):
+    if screen == "ADVANCED_SETTING" and isinstance(options, dict) and set(options) == {"interface_id"}:
+        if type(options["interface_id"]) is not int or options["interface_id"] not in range(3):
+            raise ValueError("無線インターフェース番号を確認してください。")
+        return
     if not isinstance(options, dict) or set(options) - {"report_type", "period"}:
         raise ValueError("未対応の画面引数です。")
     if screen != "REPORTS" and options:

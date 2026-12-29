@@ -25,7 +25,7 @@ class Tests(MockRouterCase):
     def test_metadata(self):
         apis = {r["name"]: r["status"] for r in coverage("wifi")["operations"]}
         self.assertEqual({k for k, v in apis.items() if v == "experimental_read"},
-                         {"ssid_get", "ssid_list_all", "radio_get"})
+                         {"ssid_get", "ssid_list_all", "radio_get", "scan_result"})
         self.assertEqual(apis["ssid_active"], "experimental_change")
 
     def test_guest_mcp(self):

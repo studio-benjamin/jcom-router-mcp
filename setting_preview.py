@@ -4,6 +4,7 @@ import re
 from change_contract import FIRMWARE
 from inventory import CATALOG
 import wireless
+import channel_usage
 import alg
 import network_options
 import ipv6_settings
@@ -22,6 +23,7 @@ READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interfa
 
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
+READS[channel_usage.ACTION] = "interface_get"
 READS.update(dict.fromkeys(wireless.RADIO_FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wan_settings.FIELDS, "wan_get_one"))
 READS.update(dict.fromkeys(ipv6_settings.FIELDS, "lan_get"))
@@ -54,6 +56,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         return firewall.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in system_settings.READS:
         return system_settings.preview(request, CATALOG[READS[kind]]["path"], change, capture)
+    if kind == channel_usage.ACTION:
+        return channel_usage.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in wireless.RADIO_FIELDS:
         return wireless.preview_radio(request, CATALOG, change, capture)
     if kind == "set_guest_wifi":

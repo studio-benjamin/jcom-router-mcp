@@ -6,6 +6,7 @@ from pathlib import Path
 
 import gateway_usage
 import wireless
+import channel_usage
 import alg
 import screen_queries
 import network_options
@@ -165,7 +166,9 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"
-                elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
+                elif group == "wifi" and name == "scan":
+                    status = "experimental_action"
+                elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result"):
                     status = "experimental_read"
                 elif group == "wifi" and name in ("ssid_active", "radio_active", "radio_change"):
                     status = "experimental_change"
@@ -263,6 +266,14 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             panels[operation] = wireless.read_details(request, screen, bands, unavailable)
         else:
             unavailable.append(operation)
+    if screen == "ADVANCED_SETTING" and "interface_id" in options:
+        index = options["interface_id"]
+        try:
+            if firmware != "2.1.5" or not bands or index >= len(bands):
+                raise ValueError
+            panels["scan_result"] = channel_usage.read(request, index, bands[index])
+        except (RuntimeError, ValueError):
+            unavailable.append("scan_result")
     return {"screen": screen, "title": page["title"], "panels": panels,
             "unavailable": unavailable, "changes_applied": False,
             "note": "関連APIの匿名化要約です。画面全体の値や通信品質は判定できません。"}

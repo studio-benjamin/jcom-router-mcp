@@ -69,3 +69,37 @@ class UIEvidenceTests(unittest.TestCase):
         self.assertIsNone(rows["managed_services_trust_computer_delete"]["mapped_ui_call_sites"])
         self.assertTrue(all("mapped_ui_call_sites" not in r for r in coverage()["operations"]
                             if r["status"] != "unverified"))
+
+
+class BindingTests(unittest.TestCase):
+    def test_branch_and_empty_body(self):
+        from verify_frontend import inspect_bindings
+        source = ('log_clear:function(e,t){return e?Object(G["a"])("post","/service/log/clear?logName=".concat(e),{},t)'
+                  ':Object(G["a"])("post","/service/log/clear",{},t)}')
+        self.assertEqual(inspect_bindings(source, {"log_clear": ["type"]}), {"log_clear": [
+            {"url_arguments": ["type"], "body_argument": "empty_object"},
+            {"url_arguments": [], "body_argument": "empty_object"}]})
+
+    def test_unknown_argument_or_expression_rejected(self):
+        from verify_frontend import inspect_bindings
+        fields = {"edit": ["postData"]}
+        for source in (SOURCE + SOURCE, "", SOURCE.replace('edit",e,t', 'edit",t,e'),
+                       SOURCE.replace('edit",e,t', 'edit",make(e),t'),
+                       SOURCE.replace('edit",e,t', 'edit",unknown,t')):
+            with self.assertRaises(ValueError):
+                inspect_bindings(source, fields)
+        self.assertEqual(inspect_bindings(SOURCE, fields)["edit"],
+                         [{"url_arguments": [], "body_argument": "postData"}])
+
+    def test_pending_only_and_argument_positions(self):
+        from inventory import FRONTEND_BINDINGS
+        rows = {row["name"]: row["frontend_bindings"] for row in coverage(unverified_only=True)["operations"]}
+        self.assertEqual(rows, FRONTEND_BINDINGS)
+        self.assertEqual(rows["ssid_accesscontrol_active"],
+                         [{"url_arguments": ["interfaceId", "ssid"], "body_argument": "activeData"}])
+        self.assertEqual(rows["managed_sites_trust_computer_delete"][0]["body_argument"], "options")
+        self.assertIsNone(rows["managed_services_trust_computer_delete"][0]["body_argument"])
+        self.assertTrue(all("frontend_bindings" not in row for row in coverage()["operations"]
+                            if row["status"] != "unverified"))
+        rows["log_clear"].clear()
+        self.assertEqual(len(FRONTEND_BINDINGS["log_clear"]), 2)

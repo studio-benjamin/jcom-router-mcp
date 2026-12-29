@@ -93,6 +93,63 @@ def inspect_ui_calls(source, fields):
     return evidence
 
 
+# Only accept the literal URLs and simple concatenations in this firmware.
+# Names below describe positions in the HTTP helper call, not wire contents.
+HELPER = re.compile(
+    r'Object\(G\["a"\]\)\("(post|put|delete)",'
+    r'("/[A-Za-z0-9_/?=]+"(?:\.concat\(\w+(?:,"/[A-Za-z0-9_/]*")?\))*)'
+    r',(\w+|\{\})(?:,(\w+))?\)')
+
+
+def inspect_bindings(source, fields):
+    """Follow positional arguments without recording URLs, data or JS text."""
+    result = {}
+    for wrapper in WRAPPER.finditer(source):
+        name = wrapper[1]
+        if name not in fields:
+            continue
+        if name in result:
+            raise ValueError("API関数が重複しています。")
+        fragment = source[wrapper.start():wrapper.start() + 600]
+        header = re.match(r'\w+:function\(([\w,]+)\)\{return ', fragment)
+        if not header:
+            raise ValueError("引数宣言を確認できません。")
+        params = header[1].split(",")
+        if len(set(params)) != len(params):
+            raise ValueError("引数宣言が重複しています。")
+        args = fields[name]
+        if args is not None and (len(params) not in (len(args), len(args) + 1)
+                                 or any(arg not in FIELDS for arg in args)):
+            raise ValueError("引数の対応が不明です。")
+        labels = [None] * len(params) if args is None else [*args, "options"]
+        bindings = dict(zip(params, labels))
+        rest = fragment[header.end():]
+        conditional = re.match(r'(\w+)\?', rest)
+        if conditional:
+            if name != "log_clear" or conditional[1] != params[0]:
+                raise ValueError("未対応の分岐です。")
+            rest = rest[conditional.end():]
+        variants = []
+        for branch in range(2 if conditional else 1):
+            call = HELPER.match(rest)
+            if not call or call[1] != wrapper[2] or not call[2].startswith('"/' + wrapper[3] + '/'):
+                raise ValueError("HTTP呼び出しを照合できません。")
+            url_args = re.findall(r'\.concat\((\w+)', call[2])
+            used = url_args + [v for v in call.group(3, 4) if v and v != "{}"]
+            if used != params[branch:]:
+                raise ValueError("HTTP引数の順序が一致しません。")
+            variants.append({"url_arguments": [bindings[v] for v in url_args],
+                             "body_argument": "empty_object" if call[3] == "{}" else bindings[call[3]]})
+            rest = rest[call.end():]
+            if not rest.startswith(":" if conditional and not branch else "}"):
+                raise ValueError("HTTP呼び出しの終端が不明です。")
+            rest = rest[1:]
+        result[name] = variants
+    if result.keys() != fields.keys():
+        raise ValueError("未確認APIの送信引数を照合できません。")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description="保存済みの管理画面JSと対応表をオフライン照合")
     parser.add_argument("bundle", type=Path)
@@ -114,6 +171,8 @@ def main():
         if args.emit:
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return
+        if inspect_bindings(source, fields) != load("frontend_bindings.json"):
+            raise ValueError("HTTP引数の記録が一致しません。")
         if calls != load("frontend_ui_calls.json"):
             raise ValueError("画面メソッドの呼び出し記録が一致しません。")
         if fields != load("frontend_arguments.json"):

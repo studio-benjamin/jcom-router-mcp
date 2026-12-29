@@ -221,6 +221,10 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 未確認の各行の `frontend_arguments` は、保存済みの管理画面コードで内部処理からAPI関数へ渡す引数名を順に示します。通信オプションは除外しています。例えば `ssid_accesscontrol_active` では `interfaceId`、`ssid`、`activeData` を確認できますが、`activeData` の中身や機器が受理する値は未確認です。引数名をHTTP本文のキーとして使用しないでください。`null` はこの版のコードで直接の呼び出しを特定できなかったことを表します。
 
+[`frontend_bindings`](frontend_bindings.json) はHTTP関数の呼び出し方を分岐ごとに示します。`url_arguments` はURLの組み立てに使う引数、`body_argument` は通常本文を渡す第3引数です。`empty_object` は空のオブジェクト、`null` は呼び出し元の引数名が不明な箇所です。引数の値や実際に送信される本文は確認できません。
+
+例えば `log_clear` はログ名の指定あり・なしでURLが分かれ、どちらも第3引数は空のオブジェクトです。`managed_sites_trust_computer_delete` は第3引数に `options` を渡しています。ログの消去範囲や対象端末のIDは未確認で、どちらも実行できません。
+
 未確認の各行の [`mapped_ui_call_sites`](frontend_ui_calls.json) は、同じJSモジュールで画面メソッドに割り当てた処理を直接呼ぶ箇所の数です。実行回数や利用可否を表しません。
 
 | 値 | 保存済みの2.1.5のコードから確認できた範囲 |
@@ -231,7 +235,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 この照合は保存したJSのVuexマッピングとメソッド呼び出しの記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
 
-開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
+開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
 
 Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。画面別の `screen` とは併用できません。未対応の関数名は操作の引数として実行できません。
 

@@ -1405,6 +1405,8 @@ python3 jcom_router.py preview-setting schedule_managed_service --router 192.168
 | `allow_all_managed_devices` | 引数なし。有効中で例外0件の端末制限を既定許可に変更。全端末に対する既定の拒否が解除されます |
 | `block_all_managed_devices` | 引数なし。有効中で例外0件の端末制限を既定拒否に変更。**操作端末を含む全端末が通信できなくなる可能性があります** |
 
+CLIの `get managed_devices_get` とMCPの `read_router_screen`（`MANAGED_DEVICES`、端末指定なし）では、`mode_change_impact` で逆の既定動作に切り替える影響を確認できます。`affected_rule_ids` は無効な例外も含めて許可・拒否別に表示します。`enabled_exception_count` は有効な件数、`scheduled_exception_count` は時間指定の件数で、現在の通信可否は示しません。例外が残る場合は `blocked_by: existing_exceptions` となり、削除や切替は実行しません。例外がなく形式を確認できた場合の `preview_change` は比較用の引数です。機器の照合や承認は別途必要です。
+
 端末制限が有効なまま既定動作を変える場合は、現地で復旧できることを確認してください。CLIの比較例は `python3 jcom_router.py preview-setting allow_all_managed_devices --router 192.168.1.1`、MCPの `preview_router_setting` には `kind` だけを渡します。既定は比較のみです。適用にはHTTPS、`--enable-experimental-changes`、`--enable-device-action` に切替先の操作名、30秒以内の明示承認が必要です。実機書き込みは未検証です。
 
 有効・無効の切り替えでは既存ルールと除外端末を含む一覧を送ります。管理画面では端末モード変更時に例外リストが消え、追加の削除要求が発生し得るため、このツールは例外が残っている場合に送信しません。承認後に一覧を再照合し、PUTは1回だけ行います。次は比較のみの例です。

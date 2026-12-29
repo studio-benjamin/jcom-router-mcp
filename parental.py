@@ -360,6 +360,32 @@ ACTIVE_MODES = {"allow_all_managed_devices": "allow", "block_all_managed_devices
 DEVICE_READ = "managed_devices_get"
 
 
+def mode_change_impact(table, summary):
+    """Describe the opposite default without scheduling any exception cleanup."""
+    target = "block" if summary["default_type"] == "allow" else "allow"
+    rows = summary["entries"]
+    impact = {
+        "target_default": target,
+        "affected_rule_ids": {effect: [r["rule_id"] for r in rows if r["type"] == effect]
+                              for effect in ("allow", "block")},
+        "enabled_exception_count": sum(r["active"] for r in rows),
+        "scheduled_exception_count": sum(not r["schedule"]["always"] for r in rows),
+        "default_block_if_switched": target == "block",
+        "preview_change": None,
+    }
+    if rows:
+        return dict(impact, blocked_by="existing_exceptions")
+    if (set(table) - {"active", "type", "devices", "maxRules"}
+            or type(table.get("maxRules", 0)) is not int or table.get("maxRules", 0) < 0):
+        return dict(impact, blocked_by="unknown_table_format")
+    if summary["active"]:
+        kind = next(name for name, effect in ACTIVE_MODES.items() if effect == target)
+        impact["preview_change"] = {"kind": kind}
+    else:
+        impact["preview_change"] = {"kind": "change_managed_device_mode", "effect": target}
+    return impact
+
+
 def preview_active_mode(request, path, kind, capture):
     current = request(path, auth=True)
     before = summarize_table(DEVICE_READ, current)

@@ -35,7 +35,7 @@ import system_settings
 import firewall
 import ip_filter
 import port_trigger
-from parental import TABLES, summarize_table, target_summary as managed_target_summary
+from parental import TABLES, mode_change_impact, summarize_table, target_summary as managed_target_summary
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe, target_summary as device_target_summary
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
@@ -254,6 +254,8 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation in TABLES:
         try:
             settings = summarize_table(operation, data)
+            if operation == "managed_devices_get":
+                settings["mode_change_impact"] = mode_change_impact(data, settings)
         except ValueError:
             settings = {"format_unavailable": True}
             if isinstance(data, dict):

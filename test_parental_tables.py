@@ -23,6 +23,51 @@ class Tests(MockRouterCase):
     def perform(self, change):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
 
+    def read_impact(self):
+        code, cli = self.launch(["get", "managed_devices_get", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "MANAGED_DEVICES"}))
+        panel = json.loads(reply["content"][0]["text"])["panels"]["managed_devices_get"]
+        self.assertEqual(panel, cli["settings"])
+        for secret in ("private-label", MAC):
+            self.assertNotIn(secret, str(panel))
+        self.assertFalse(self.writes)
+        return panel.get("mode_change_impact")
+
+    def test_exception_impact_includes_inactive_and_scheduled(self):
+        timed = dict(always=False, day=["mon"], time=dict(start="08:00", end="09:00"))
+        self.data[DEVICE].update(active=True, type="block", devices=[
+            dict(ROW, type="allow", macAddress=MAC, services=[], schedule=timed),
+            dict(ROW, type="allow", id=10, active=False)])
+        impact = self.read_impact()
+        self.assertEqual(impact["affected_rule_ids"], {"allow": [9, 10], "block": []})
+        self.assertEqual(impact["enabled_exception_count"], 1)
+        self.assertEqual(impact["scheduled_exception_count"], 1)
+        self.assertEqual(impact["blocked_by"], "existing_exceptions")
+        self.assertIsNone(impact["preview_change"])
+
+    def test_mode_impact_matches_existing_previews(self):
+        self.data["/gateway/about"] = dict(self.data["/gateway/about"], serialNo="private-label")
+        for active, current, expected in (
+                (False, "allow", MODE),
+                (True, "allow", dict(kind="block_all_managed_devices")),
+                (True, "block", dict(kind="allow_all_managed_devices"))):
+            self.data[DEVICE].update(active=active, type=current)
+            impact = self.read_impact()
+            self.assertEqual(impact["preview_change"], expected)
+            self.assertEqual(impact["default_block_if_switched"], current == "allow")
+            reply, = self.launch(MCP, call("preview_router_setting", expected))
+            self.assertNotIn("isError", reply)
+            self.assertEqual(json.loads(reply["content"][0]["text"])["after_proposed"]["default_type"],
+                             impact["target_default"])
+            self.assertFalse(self.writes)
+
+    def test_unknown_table_never_suggests_mode_change(self):
+        self.data[DEVICE]["maxRules"] = False
+        self.assertIsNone(self.read_impact()["preview_change"])
+        self.data[DEVICE]["devices"] = [dict(ROW, type="block")] * 2
+        self.assertIsNone(self.read_impact())
+
     def test_schema(self):
         schema = SETTING_PREVIEW["inputSchema"]
         for kind, fields in TABLE_FIELDS.items():

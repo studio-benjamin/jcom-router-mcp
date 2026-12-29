@@ -10,6 +10,7 @@ import wireless
 READ = "networkOption_get"
 DISABLE = "disable_remote_management"
 PORT_ACTIONS = {"set_remote_management_port": "remoteAccess", "set_secure_management_port": "secureAccess"}
+TIMER_ACTIONS = {"set_nat_tcp_timer_1500": "natTcpTimer", "set_nat_udp_timer_1500": "natUdpTimer"}
 MIN_PORT, MAX_PORT = 1025, 49151
 VPN = {"ipsec": "ipsecPassthrough", "pptp": "pptpPassthrough", "l2tp": "l2tpPassthrough"}
 SWITCHES = {
@@ -214,6 +215,29 @@ def preview_management(request, catalog, change, capture):
                           "この操作から再起動要求は送信しません。"])
 
 
+def preview_timer(request, catalog, change, capture):
+    kind = change["kind"]
+    key = TIMER_ACTIONS[kind]
+    path = catalog[READ]["path"]
+    data = request(path, auth=True)
+    _validate_options(data)
+    # The UI initializes both timers to 1500 when absent. No other input range
+    # or unit is established. Require both current values before editing one.
+    expected = dict(data, **{key: 1500})
+    if capture is not None:
+        capture.update(endpoint=path, method="PUT", body=expected,
+                       original=snapshot(data), expected=snapshot(expected))
+
+    def timers(options):
+        return {"nat_tcp_timer": options["natTcpTimer"], "nat_udp_timer": options["natUdpTimer"]}
+
+    return dict(kind=kind, before=timers(data), after_proposed=timers(expected),
+                status="already_configured" if expected == data else "preview_only",
+                changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
+                warnings=["ネットワーク詳細を一括送信します。NATの接続維持に影響する可能性があります。"
+                          "1500は管理画面の補完値です。単位と機器の初期値は未確認です。"])
+
+
 def execute_management(request, catalog, plan, result):
     result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, settings_match=None, external_reachability_tested=False)
@@ -227,8 +251,12 @@ def execute_management(request, catalog, plan, result):
         pass
     try:
         kind = result["kind"]
-        port = plan.body[PORT_ACTIONS[kind]]["port"] if kind in PORT_ACTIONS else None
-        result["settings_match"] = snapshot(_management_state(request, catalog, kind, port)) == plan.expected
+        if kind in TIMER_ACTIONS:
+            actual = request(plan.path, auth=True)
+        else:
+            port = plan.body[PORT_ACTIONS[kind]]["port"] if kind in PORT_ACTIONS else None
+            actual = _management_state(request, catalog, kind, port)
+        result["settings_match"] = snapshot(actual) == plan.expected
     except (RuntimeError, ValueError, RecursionError):
         pass
     if accepted and result["settings_match"]:

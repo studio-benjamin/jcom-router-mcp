@@ -851,9 +851,12 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 
 `NETWORK` 画面でIPsec、PPTP、L2TPの通過設定を確認できます。例えば `python3 jcom_router.py preview-setting set_vpn_passthrough --router 192.168.1.1 --vpn ipsec --active on` はIPsecだけの変更案を表示します。変更によってVPN接続が切れる可能性があります。
 
-`networkOption_get` は取得できた正の整数のNATタイマーを `nat_tcp_timer` と `nat_udp_timer` に元の値で表示します。入力可能な範囲は未確認のため変更には対応していません。
+`networkOption_get` は取得できた正の整数のNATタイマーを `nat_tcp_timer` と `nat_udp_timer` に元の値で表示します。管理画面のコードで値がないときに補う `1500` だけを実験的に指定できます。単位、工場出荷値、任意の入力範囲、実機での受理は未確認です。
 
-管理画面はネットワーク詳細を一括送信します。リモート管理やNATタイマーなどを維持できない場合や承認後に値が変わった場合は送信しません。送信後は全項目を照合します。実機書き込みは未検証です。VPNサーバーやクライアントの設定変更は未対応です。
+- TCPは `set_nat_tcp_timer_1500`、UDPは `set_nat_udp_timer_1500` を選びます。MCPの `preview_router_setting` では `kind` だけを渡します。CLIの比較例は `python3 jcom_router.py preview-setting set_nat_tcp_timer_1500 --router 192.168.1.1` です。
+- 両タイマーを含む全項目を取得できた場合のみ、選んだ側を変更します。NATの接続維持に影響する可能性があります。適用にはHTTPS、`--enable-experimental-changes`、`--enable-device-action` に対象の操作名、30秒以内の個別承認が必要です。応答が不明な場合は読み戻しが一致しても再送しません。
+
+管理画面はネットワーク詳細を一括送信します。変更対象以外の項目を維持できない場合や承認後に値が変わった場合は送信しません。送信後は全項目を照合します。実機書き込みは未検証です。VPNサーバーやクライアントの設定変更は未対応です。
 
 ### ALG（アプリケーションレベルゲートウェイ）
 

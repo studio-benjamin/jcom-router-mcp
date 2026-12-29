@@ -40,22 +40,27 @@ def radio_state(request, catalog, *, ssid_lists=None):
     return overview, {"context": snapshot([bands, mode, pairing]), "records": records}
 
 
-def selection_impact(request, catalog, indices):
-    """Read-only projection of individually selected radios, never a batch action."""
-    lists = []
-    overview, _ = radio_state(request, catalog, ssid_lists=lists)
+def _targets(overview, lists, indices):
     if any(index >= len(overview) for index in indices):
         raise ValueError("指定の帯域を確認できません。")
     targets = []
     for index in indices:
         rows = lists[index]
         primary = next(row for row in rows if row["index"] == 0)
-        if type(primary.get("active")) is not bool:
-            raise ValueError("メインSSIDの有効状態が不明です。")
+        if primary["type"] != "primary" or type(primary.get("active")) is not bool:
+            raise ValueError("メインSSIDの種類または有効状態が不明です。")
         selected = guests(rows)
         targets.append(dict(overview[index], primary_active=primary["active"],
                             active_guest_indices=[row["ssid_index"] for row in selected if row["active"]],
                             other_ssid_count=len(rows) - len(selected) - 1))
+    return targets
+
+
+def selection_impact(request, catalog, indices):
+    """Read-only projection of individually selected radios, never a batch action."""
+    lists = []
+    overview, _ = radio_state(request, catalog, ssid_lists=lists)
+    targets = _targets(overview, lists, indices)
     return {"targets": targets, "unselected_interface_ids": [
                 row["interface_id"] for row in overview if row["interface_id"] not in indices],
             "all_selected": len(targets) == len(overview),
@@ -69,8 +74,9 @@ def preview(request, catalog, change, capture):
     if (set(change) != ({"kind", "interface_id"} if single else {"kind"})
             or single and (type(index) is not int or index not in range(3))):
         raise ValueError("単一帯域のときだけ無線インターフェース番号を指定してください。")
-    overview, original = radio_state(request, catalog)
-    targets = [row for row in overview if not single or row["interface_id"] == index]
+    lists = []
+    overview, original = radio_state(request, catalog, ssid_lists=lists)
+    targets = _targets(overview, lists, [index] if single else range(len(overview)))
     if not any(row["active"] for row in targets):
         raise ValueError("対象の有効な無線インターフェースを確認できません。")
     if capture is not None:

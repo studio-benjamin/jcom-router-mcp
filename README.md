@@ -1051,6 +1051,8 @@ python3 jcom_router.py preview-setting restart_wifi_all --router 192.168.1.1
 
 この照会は再起動要求を送らず、承認用IDも発行しません。管理画面には選択された帯域ごとに要求を送る処理があります。`restartIfList` の一括送信形式は未確認です。
 
+単一帯域・全帯域のプレビューでも `after_proposed.restart_interfaces` に対象ごとの無線の有効状態（`active`）、メインSSIDの有効状態（`primary_active`）、有効なゲスト番号（`active_guest_indices`）、その他のSSID数（`other_ssid_count`）を表示します。これらは保存設定で、接続中の端末数や再接続の可否は分かりません。対象の番号0がメインSSIDであることと有効状態を確認できない場合は承認に進めません。
+
 MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wifi_interface","interface_id":1}`、全帯域なら `{"kind":"restart_wifi_all"}` を指定します。任意の複数帯域をまとめて再起動する操作は未対応です。ルーターモードに限り、WPS受付中や対象の有効状態が確認できない場合は中止します。
 
 既定はdry-runです。実験的変更のオプトインと30秒以内の個別承認が必要です。送信前に帯域構成・動作モード・WPS状態・無線設定・SSID一覧を再照合します。全帯域でも要求はPOST 1回です。応答が失われても状態を一度読み戻し、再送しません。

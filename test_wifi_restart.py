@@ -36,7 +36,8 @@ class Tests(MockRouterCase):
         preview = json.loads(first["content"][0]["text"])
         self.assertEqual(preview["expires_in_seconds"], 30)
         self.assertEqual(preview["after_proposed"]["restart_interfaces"],
-                         [dict(interface_id=1, band="5g", active=True)])
+                         [dict(interface_id=1, band="5g", active=True, primary_active=True,
+                               active_guest_indices=[], other_ssid_count=0)])
         value = json.loads(second["content"][0]["text"])
         self.assertEqual(value["status"], "wifi_restart_response_received")
         self.assertFalse(value["restart_verified"])
@@ -44,6 +45,35 @@ class Tests(MockRouterCase):
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("POST", "/wifi/1/restart", {})])
         self.assertEqual(self.calls.count(("GET", "/wifi/0/ssid")), 3)
+
+    def test_restart_preview_shows_only_target_ssid_impact(self):
+        self.data["/wifi/1/ssid"] = [
+            dict(SSIDS[0], active=False),
+            dict(type="guest", index=2, active=True, name="private-label"),
+            dict(type="guest", index=3, active=False),
+            dict(type="other", index=4, name="private-label")]
+        _, cli = self.launch(["preview-setting", ALL["kind"], *ROUTER])
+        targets = cli["after_proposed"]["restart_interfaces"]
+        self.assertEqual(len(targets), 2)
+        self.assertFalse(targets[1]["primary_active"])
+        self.assertEqual(targets[1]["active_guest_indices"], [2])
+        self.assertEqual(targets[1]["other_ssid_count"], 1)
+        reply, = self.launch(MCP, call("preview_router_setting", ONE))
+        mcp = json.loads(reply["content"][0]["text"])
+        self.assertEqual(mcp["after_proposed"]["restart_interfaces"], targets[1:])
+        self.assertNotIn("private-label", str((cli, mcp)))
+        self.assertEqual(self.calls.count(("GET", "/wifi/1/ssid")), 2)
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_primary_blocks_impact_and_approval(self):
+        for row in (dict(SSIDS[0], type="unknown"), dict(SSIDS[0], active=1)):
+            self.data["/wifi/1/ssid"] = [row]
+            report = self.launch(["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "1"])[1]
+            self.assertIn("restart_impact", report["unavailable"])
+            for change in (ONE, ALL):
+                first, second, _ = self.run_action(change)
+                self.assertTrue(first["isError"] and second["isError"])
+        self.assertFalse(self.writes)
 
     def test_all_cli_one_request_only(self):
         args = ["apply-setting", ALL["kind"], *ROUTER]

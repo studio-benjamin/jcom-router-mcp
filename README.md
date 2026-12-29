@@ -226,7 +226,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作184件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計201件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作186件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計203件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -688,8 +688,10 @@ CLIの比較例は `python3 jcom_router.py preview-setting set_primary_hidden --
 | `set_active_primary_hidden` | `interface_id` と `active` を指定。真で非表示、偽で認証なしのSSID名が周囲に表示されます。非表示でも接続は防げません |
 | `isolate_active_primary` | `interface_id` を指定。端末間分離を有効にします |
 | `restrict_active_primary_to_internet` | `interface_id` を指定。インターネット専用設定と端末間分離を両方有効にします |
+| `disable_active_primary_internet_only` | `interface_id` を指定。端末間分離を維持してインターネット専用設定を解除します。第三者がLAN内の機器にアクセスできる可能性があります |
+| `disable_active_primary_isolation` | `interface_id` を指定。インターネット専用設定が無効のときだけ端末間分離を解除します。第三者が他の端末と通信できる可能性があります |
 
-CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primary --router 192.168.1.1 --interface-id 0` です。SSID自体は有効のままです。分離とインターネット専用設定の解除は未対応です。
+CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primary --router 192.168.1.1 --interface-id 0` です。SSID自体は有効のままです。解除操作は管理画面へのアクセス（`webUIAccess`）が明示的に無効の場合に限ります。有効化の許可は流用できません。
 
 既定はdry-runです。HTTPS、`--enable-experimental-changes`、`--enable-device-action` に対象の操作名、30秒以内の個別承認が必要です。全帯域のSSID一覧、対象の無線設定・SSID詳細・アクセス制御などを再照合し、設定を1回PUTして読み戻します。失敗や不一致時に再送しません。管理画面が別途行うWi-Fi再起動は要求しません。読み戻しが一致しても実際の表示や通信制限は未検証です。
 

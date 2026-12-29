@@ -78,6 +78,47 @@ class Tests(MockRouterCase):
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
 
+    def test_release_internet_only_keeps_isolation(self):
+        self.live_setup(APIsolate=True, internetOnly=True, webUIAccess=False)
+        expected = self.expect(active=True, APIsolate=True, webUIAccess=False)
+        first, last = self.perform(dict(NAME, kind="disable_active_primary_internet_only"))
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["after_proposed"], dict(active=True, APIsolate=True, internetOnly=False))
+        self.assertIn("LAN", str(preview["warnings"]))
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+
+    def test_release_isolation_cli_separate_permissions(self):
+        self.live_setup(APIsolate=True, webUIAccess=False)
+        expected = self.expect(active=True, webUIAccess=False)
+        kind = "disable_active_primary_isolation"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([], [ENABLE], [ENABLE, FLAG, "isolate_active_primary"],
+                      [ENABLE, FLAG, "disable_active_primary_internet_only"], [ENABLE, FLAG, kind, "--http"]):
+            self.launch(args + flags + ["--confirm"])
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+
+    def test_release_guards(self):
+        for kind in ("disable_active_primary_isolation", "disable_active_primary_internet_only"):
+            change = dict(NAME, kind=kind)
+            for extra in ({}, {"webUIAccess": True}, {"webUIAccess": None}):
+                self.live_setup(APIsolate=True, internetOnly=kind.endswith("internet_only"), **extra)
+                self.assertTrue(self.perform(change)[0]["isError"])
+            self.live_setup(APIsolate=True, internetOnly=kind.endswith("isolation"), webUIAccess=False)
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_release_detects_unexpected_isolation_loss(self):
+        self.live_setup(APIsolate=True, internetOnly=True, webUIAccess=False)
+        self.expect(active=True, webUIAccess=False)
+        _, last = self.perform(dict(NAME, kind="disable_active_primary_internet_only"))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+
     def test_active_internet_only_partial_readback(self):
         self.live_setup()
         self.expect(active=True, internetOnly=True)

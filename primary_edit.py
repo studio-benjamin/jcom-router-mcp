@@ -19,7 +19,8 @@ FIELDS = {RENAME: ("interface_id",), **dict.fromkeys(FLAGS, ("interface_id", "ac
 LIVE_RENAME = "rename_active_primary_wifi"
 LIVE_HIDDEN = "set_active_primary_hidden"
 RESTRICT = {"isolate_active_primary": "APIsolate", "restrict_active_primary_to_internet": "internetOnly"}
-LIVE = (LIVE_RENAME, LIVE_HIDDEN, *RESTRICT)
+RELEASE = {"disable_active_primary_isolation": "APIsolate", "disable_active_primary_internet_only": "internetOnly"}
+LIVE = (LIVE_RENAME, LIVE_HIDDEN, *RESTRICT, *RELEASE)
 FIELDS.update(dict.fromkeys(LIVE, ("interface_id",)))
 FIELDS[LIVE_HIDDEN] = ("interface_id", "active")
 
@@ -183,6 +184,15 @@ def preview(request, catalog, change, capture):
     else:
         if kind in RESTRICT:
             edits, warning = profile_switch(state["detail"], RESTRICT[kind], True)
+        elif kind in RELEASE:
+            detail = state["detail"]
+            if detail.get("webUIAccess") is not False:
+                raise ValueError("管理画面へのアクセスが無効と確認できるメインSSIDだけが対象です。")
+            key = RELEASE[kind]
+            edits, _ = profile_switch(detail, key, False)
+            warning = ("端末間分離は維持します。認証なしで接続した第三者がLAN内の機器にアクセスできる可能性があります。"
+                       if key == "internetOnly" else
+                       "端末間分離を解除します。認証なしで接続した第三者が他の端末と通信できる可能性があります。")
         else:
             key = "hiddenSSID" if kind == LIVE_HIDDEN else FLAGS[kind]
             edits, warning = profile_switch(state["detail"], key, change["active"])

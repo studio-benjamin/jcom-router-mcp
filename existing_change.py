@@ -240,13 +240,14 @@ class ChangeSession:
         if change["kind"] in link_diagnostics.ACTIONS:
             return link_diagnostics.execute(request, plan, result)
         result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")
+        reply = None
         try:
             body = plan.body
             if change["kind"] == admin_language.CHANGE:
                 body = dict(body, id=username)
             elif change["kind"] == ddns.KIND:
                 body = captured["body"]  # Freshly re-read and compared above.
-            request(plan.path, body, auth=True, method=plan.method)
+            reply = request(plan.path, body, auth=True, method=plan.method)
             result["write_response_received"] = True
         except RuntimeError:
             result["write_response_received"] = False
@@ -296,7 +297,12 @@ class ChangeSession:
                                    connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
-            elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:
+            elif change["kind"] in firewall.READS:
+                result["settings_match"] = _same(plan.expected, state_snapshot(actual))
+                verified = (result["write_response_received"] and isinstance(reply, dict)
+                            and "error" not in reply and not reply.get("errors")
+                            and reply.get("success", True) is True and result["settings_match"])
+            elif list_response or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
                 verified = verify_add(plan.original, actual, "rules", plan.body)

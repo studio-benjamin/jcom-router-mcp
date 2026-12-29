@@ -650,14 +650,16 @@ MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wi
 |---|---|
 | 有効切替 | `active`（真偽値）。無効化すると対象のIPバージョンの保護が失われます |
 | 保護レベル | 有効時のみ。IPv4の `level` は `high`、`medium`、`low`、`advanced`、IPv6は `default`、`advanced` |
-| 個別遮断 | 有効かつ `advanced` のときだけ、`block` に HTTP、ICMP、P2P、IDENT のいずれか、`blocked` に遮断するかどうかの真偽値を指定 |
+| 個別遮断 | 有効かつ `advanced` で取得済みの項目に限定。`block` は両方で `HTTP`、`ICMP`、`P2P`、`IDENT`、`Multicast`、IPv4ではさらに `ipSpoofing`、`ipFlood` に対応。`blocked` は遮断・対策を有効にするかどうかの真偽値 |
 
 ```sh
 python3 jcom_router.py preview-setting set_firewall_ipv4 --router 192.168.1.1 --level high
 python3 jcom_router.py preview-setting set_firewall_ipv6 --router 192.168.1.1 --block HTTP --blocked on
 ```
 
-変更によって通信の遮断や外部からの接続許可が生じる可能性があります。実機書き込みは未検証です。管理画面と同じくルール一覧はPUTから除外し、承認時と送信後には一覧を含む設定全体を照合します。共通設定の変更とIPv4の個別ルール追加は未対応です。
+マルチキャスト遮断（`Multicast`）、IP偽装対策（`ipSpoofing`）、フラッド対策（`ipFlood`）は管理画面の共通コードに更新処理があります。実機での表示と効果は未確認です。マルチキャスト遮断は機器検出や映像配信に影響する場合があります。攻撃対策の解除は保護を弱める可能性があります。
+
+変更によって通信の遮断や外部からの接続許可が生じる可能性があります。実機書き込みは未検証です。管理画面と同じくルール一覧はPUTから除外し、承認時と送信後には一覧を含む設定全体を照合します。承認待ちの間はルール一覧の原文を保持しません。PUTは1回で、通信失敗やエラー応答があれば読み戻しが一致しても結果不明とし、再送しません。共通設定の変更とIPv4の個別ルール追加は未対応です。
 
 #### IPv4の詳細ルールを1件削除（実験機能・実機書込未検証）
 

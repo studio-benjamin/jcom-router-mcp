@@ -390,7 +390,8 @@ SETTING_PREVIEW["inputSchema"]["properties"].update(
 for _family, _levels in firewall.LEVELS.items():
     for _required in (["active"], ["level"], ["block", "blocked"]):
         SETTING_PREVIEW["inputSchema"]["oneOf"].append({
-            "properties": {"kind": {"const": "set_firewall_" + _family}, "level": {"enum": list(_levels)}},
+            "properties": {"kind": {"const": "set_firewall_" + _family}, "level": {"enum": list(_levels)},
+                           "block": {"enum": list(firewall.FAMILY_BLOCKS[_family])}},
             "required": _required, "maxProperties": 1 + len(_required),
         })
 for _field in port_trigger.FIELDS:

@@ -6,7 +6,10 @@ from state_snapshot import snapshot
 DELETE = "delete_firewall_ipv4_rule"
 
 LEVELS = {"ipv4": ("high", "medium", "low", "advanced"), "ipv6": ("default", "advanced")}
-BLOCKS = ("HTTP", "ICMP", "P2P", "IDENT")
+COMMON_BLOCKS = ("HTTP", "ICMP", "P2P", "IDENT", "Multicast")
+BLOCKS = (*COMMON_BLOCKS, "ipSpoofing", "ipFlood")
+FAMILY_BLOCKS = {"ipv4": BLOCKS, "ipv6": COMMON_BLOCKS}
+EXPERIMENTAL = ("Multicast", "ipSpoofing", "ipFlood")
 READS = {"set_firewall_" + family: "firewall_" + family + "_get" for family in LEVELS}
 
 
@@ -15,9 +18,7 @@ def describe(data, family):
             or type(data.get("active")) is not bool or data.get("level") not in LEVELS[family]):
         raise ValueError("ファイアウォールの形式または保護レベルを確認できません。")
     blocks = data.get("blocks", {})
-    known = {*BLOCKS, "Multicast"}
-    if family == "ipv4":
-        known.update(("ipSpoofing", "ipFlood"))
+    known = set(FAMILY_BLOCKS[family])
     if (not isinstance(blocks, dict) or set(blocks) - known
             or any(type(value) is not bool for value in blocks.values())):
         raise ValueError("遮断項目を確認できません。")
@@ -48,7 +49,7 @@ def preview(request, catalog, change, capture):
     fields = set(change) - {"kind"}
     if not ((fields == {"active"} and type(change["active"]) is bool)
             or (fields == {"level"} and change["level"] in LEVELS[family])
-            or (fields == {"block", "blocked"} and change["block"] in BLOCKS
+            or (fields == {"block", "blocked"} and change["block"] in FAMILY_BLOCKS[family]
                 and type(change["blocked"]) is bool)):
         raise ValueError("対象のIPバージョンに対応する操作を1件指定してください。")
     path = catalog[READS[kind]]["path"]
@@ -67,6 +68,12 @@ def preview(request, catalog, change, capture):
     else:
         if before["level"] != "advanced" or change["block"] not in before["blocks"]:
             raise ValueError("有効なカスタム設定に存在する遮断項目だけ変更できます。")
+        if change["block"] in EXPERIMENTAL:
+            warnings.append("管理画面の共通コードで確認した項目です。実機画面での表示と効果は未確認です。")
+            if change["block"] == "Multicast":
+                warnings.append("マルチキャストの遮断で機器検出や映像配信が利用できなくなる可能性があります。")
+            elif not change["blocked"]:
+                warnings.append("IPv4の攻撃対策を解除すると保護が弱まる可能性があります。")
         expected["blocks"][change["block"]] = change["blocked"]
     after = describe(expected, family)
     if after["active"] and after["level"] == "advanced" and not after["blocks"]:
@@ -75,7 +82,8 @@ def preview(request, catalog, change, capture):
         # Both UI forms omit the rule tables on PUT. Compare them on readback.
         body = deepcopy(expected)
         body.pop("rules", None)
-        capture.update(endpoint=path, method="PUT", body=body, original=original, expected=expected, identity=[])
+        capture.update(endpoint=path, method="PUT", body=body,
+                       original=snapshot(original), expected=snapshot(expected), identity=[])
     return {"kind": kind, "before": before, "after_proposed": after,
             "status": "already_configured" if before == after else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,

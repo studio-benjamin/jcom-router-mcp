@@ -3,6 +3,7 @@ import json
 from unittest.mock import Mock
 
 import firewall
+from existing_change import ChangeSession
 from inventory import coverage, read_panel
 from jcom_router import SETTING_PREVIEW
 from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call
@@ -35,6 +36,7 @@ class Tests(MockRouterCase):
                        if x["properties"]["kind"].get("const") == "set_firewall_" + family]
             self.assertEqual(len(schemas), 3)
             self.assertEqual(set(schemas[1]["properties"]["level"]["enum"]), set(firewall.LEVELS[family]))
+            self.assertEqual(schemas[2]["properties"]["block"]["enum"], list(firewall.FAMILY_BLOCKS[family]))
         self.assertEqual(operations["firewall_update"], "unverified")
         result = read_panel(Mock(return_value=TABLE4), "firewall_ipv4_get")
         self.assertNotIn("private-label", json.dumps(result))
@@ -71,7 +73,7 @@ class Tests(MockRouterCase):
 
     def test_wrong_mode_and_invalid(self):
         for change in (dict(LEVEL, level="high"), dict(CHANGE, kind="set_firewall_ipv6"),
-                       dict(CHANGE, active=True), dict(CHANGE, block="ipFlood"), dict(CHANGE, blocked=1),
+                       dict(CHANGE, active=True), dict(CHANGE, block="ipSpoofing"), dict(CHANGE, blocked=1),
                        dict(kind="set_firewall_ipv4", level="default"), dict(LEVEL, rules=[])):
             self.assertTrue(self.perform(change)[0]["isError"])
         self.data[V4]["active"] = False
@@ -108,3 +110,54 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(last["content"][0]["text"])["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.calls[-2], ("GET", V6))
+
+    def test_ipv4_extended_blocks(self):
+        self.data[V4]["blocks"]["ipSpoofing"] = False
+        for field in firewall.EXPERIMENTAL:
+            with self.subTest(field=field):
+                self.writes.clear()
+                blocks = dict(self.data[V4]["blocks"])
+                blocks[field] = not blocks[field]
+                self.after[V4] = dict(TABLE4, blocks=blocks)
+                first, last = self.perform(dict(CHANGE, block=field, blocked=blocks[field]))
+                self.assertIn("未確認", first["content"][0]["text"])
+                self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+                self.assertEqual(self.writes, [("PUT", V4, dict(active=True, level="advanced", blocks=blocks))])
+
+    def test_ipv6_multicast_cli(self):
+        self.data[V6]["level"] = "advanced"
+        args = ["apply-setting", "set_firewall_ipv6", *ROUTER, "--block", "Multicast", "--blocked", "on"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        blocks = dict(BLOCKS, Multicast=True)
+        self.after[V6] = dict(self.data[V6], blocks=blocks)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["settings_match"])
+        self.assertEqual(self.writes, [("PUT", V6, dict(active=True, level="advanced", blocks=blocks))])
+
+    def test_reject_ipv4_only_on_ipv6(self):
+        self.data[V6]["level"] = "advanced"
+        for field in ("ipFlood", "ipSpoofing"):
+            self.assertTrue(self.perform(dict(CHANGE, kind="set_firewall_ipv6", block=field))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_private_rules_not_retained_and_negative_ack(self):
+        session = ChangeSession()
+        after = dict(TABLE4, blocks=dict(TABLE4["blocks"], Multicast=True))
+        request = Mock(side_effect=[TABLE4, TABLE4, {"success": False}, after])
+        change = dict(CHANGE, block="Multicast")
+        first = session.evaluate(request, change, "2.1.5")
+        self.assertNotIn("private-label", repr(session.pending))
+        saved, plan, deadline = session.consume(first["preview_id"], True)
+        result = session.evaluate(request, saved, "2.1.5", approved=(plan, deadline))
+        self.assertTrue(result["settings_match"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(request.call_count, 4)
+
+    def test_timeout_with_matching_readback(self):
+        self.fail_write = True
+        self.after[V4] = dict(TABLE4, blocks=dict(TABLE4["blocks"], ipFlood=False))
+        _, last = self.perform(dict(CHANGE, block="ipFlood", blocked=False))
+        result = json.loads(last["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)

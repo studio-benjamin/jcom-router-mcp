@@ -45,10 +45,47 @@ class Tests(MockRouterCase):
 
     def test_invalid_combinations(self):
         for args in ({"unverified_only": 1}, {"unverified_only": "yes"}, {"unverified_only": None},
-                     {"unverified_only": True, "screen": "all"}, {"unverified_only": True, "path": "/"}):
+                     {"unverified_only": True, "screen": "all", "section": "wifi"}, {"unverified_only": True, "path": "/"}):
             reply, = self.launch(["mcp"], call("get_router_coverage", args))
             self.assertTrue(reply["isError"])
-        self.assertNotEqual(self.launch(["coverage", "--screen", "all", "--unverified-only"])[0], 0)
+        self.assertNotEqual(self.launch(["coverage", "--screen", "all", "--unverified-only", "--changes"])[0], 0)
+
+    def test_screen_gaps_cover_every_pending_api_once(self):
+        from inventory import SCREENS
+        report = coverage(screen="all", unverified_only=True)
+        rows = report["operations"]
+        pending = coverage(unverified_only=True)["operations"]
+        self.assertEqual([{k: v for k, v in row.items() if k != "candidate_screens"} for row in rows], pending)
+        self.assertEqual(report["counts"], {"unverified": len(pending)})
+        self.assertEqual(set(report["screens"]), set(SCREENS))
+        self.assertEqual(report["without_screen"], sum(not row["candidate_screens"] for row in rows))
+        for page, details in SCREENS.items():
+            self.assertCountEqual([row["name"] for row in rows if page in row["candidate_screens"]],
+                                  details.get("candidate_apis", []))
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual(by_name["ssid_accesscontrol_patch"]["candidate_screens"],
+                         ["PRIMARYWIRELESS", "GUESTWIRELESS"])
+        self.assertIsNone(by_name["ssid_accesscontrol_patch"]["mapped_ui_call_sites"])
+        self.assertEqual(by_name["change_password"]["mapped_ui_call_sites"], 1)
+        self.assertFalse(by_name["printer_remove"]["candidate_screens"])
+
+    def test_screen_gaps_cli_mcp(self):
+        for page in ("all", "PORT_FORWARDING", "CHANGE_PASSWORD", "MANAGED_SITES", "FIRMWARE_UPDATE"):
+            code, report = self.launch(["coverage", "--screen", page, "--unverified-only"])
+            reply, = self.launch(["mcp"], call("get_router_coverage", dict(screen=page, unverified_only=True)))
+            self.assertEqual(code, 0)
+            self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+            self.assertFalse(report["changes_applied"])
+            if page != "all":
+                self.assertEqual(list(report["screens"]), [page])
+                self.assertTrue(report["screens"][page]["remaining"])
+                self.assertTrue(all(row["candidate_screens"] == [page] for row in report["operations"]))
+            if page == "PORT_FORWARDING":
+                self.assertEqual([r["name"] for r in report["operations"]], ["portforwarding_active"])
+            if page == "FIRMWARE_UPDATE":
+                self.assertEqual(report["operations"], [])
+                self.assertIn("サーバー", report["screens"][page]["remaining"])
+        self.assertFalse(self.calls or self.writes)
         self.assertFalse(self.calls or self.writes)
 
     def test_change_directory_parity_and_completeness(self):

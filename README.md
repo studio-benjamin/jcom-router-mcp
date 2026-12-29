@@ -248,7 +248,13 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 
 開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
 
-Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。画面別の `screen` とは併用できません。未対応の関数名は操作の引数として実行できません。
+Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。分類の `section` と画面名の `screen` は同時に指定できません。未対応の関数名は操作の引数として実行できません。
+
+画面別に残作業と未確認APIを調べるには、CLIで `python3 jcom_router.py coverage --screen PORT_FORWARDING --unverified-only`、MCPで `get_router_coverage` に `{"screen":"PORT_FORWARDING","unverified_only":true}` を指定します。ルーターへの通信はありません。
+
+- `screens` の `remaining` は画面ごとの未対応操作と未検証事項です。例えば常設転送では転送機能全体の切替が残っており、`operations` で `portforwarding_active` の未確認事項を参照できます。個別ルールの切替とは別です。
+- `candidate_screens` は対象画面のうち機能から関連付けた候補です。実際の呼び出し元を特定したことを意味しません。`mapped_ui_call_sites` は保存済みコード全体での直接呼び出し箇所数です。候補が0件でも、既存APIで未対応の操作や実機検証が残ることがあります。
+- `screen` を `all` にすると35画面の残作業と未確認API全64件を表示します。複数画面に関連するAPIも1回だけ数えます。21件に関連画面の候補があり、残る43件は `candidate_screens: []` です。`without_screen` で画面未割当の件数を確認できます。
 
 引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り41、認証処理3、実験的な新規追加13、実験的な既存設定変更70、実験的な操作27（OpenVPN設定保存、Wi-Fi復元要求、手動ファームウェア更新、設定復元、WANのブリッジ化・ルーター化、保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認64です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 

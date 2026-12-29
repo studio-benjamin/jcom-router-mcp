@@ -278,11 +278,13 @@ UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(en
 
 
 def coverage(section=None, screen=None, *, unverified_only=False):
-    if type(unverified_only) is not bool or (unverified_only and screen is not None):
-        raise ValueError("unverified_onlyはAPI一覧専用の真偽値です。")
+    if type(unverified_only) is not bool:
+        raise ValueError("unverified_onlyには真偽値を指定してください。")
     if screen is not None:
         if section is not None or not isinstance(screen, str) or (screen != "all" and screen not in SCREENS):
             raise ValueError("screenには画面名またはallだけを指定してください。")
+        if unverified_only:
+            return _screen_gaps(screen)
         return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
                 "changes_applied": False,
                 "note": "管理者向けメニュー定義A・Bの表示候補です。実機での表示や全項目の取得は未確認です。"}
@@ -377,6 +379,26 @@ def coverage(section=None, screen=None, *, unverified_only=False):
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
+
+
+def _screen_gaps(screen):
+    # Editorial links by feature, independent of the static Vuex call-site evidence.
+    pages = SCREENS if screen == "all" else {screen: SCREENS[screen]}
+    links = {}
+    for page, details in pages.items():
+        for name in details.get("candidate_apis", []):
+            links.setdefault(name, []).append(page)
+    pending = coverage(unverified_only=True)["operations"]
+    operations = [dict(row, candidate_screens=links.get(row["name"], [])) for row in pending
+                  if screen == "all" or row["name"] in links]
+    return {"firmware": "2.1.5", "changes_applied": False,
+            "screens": {page: {"title": details["title"], "remaining": details["remaining"]}
+                        for page, details in pages.items()},
+            "operations": operations, "counts": {"unverified": len(operations)},
+            "without_screen": sum(not row["candidate_screens"] for row in operations),
+            "note": "機能別の関連候補です。画面からの呼び出しや実機対応は保証しません。"
+                    "候補が0件でも未対応の操作や実機検証が残る場合があります。"
+                    "allでは画面未割当の候補も含みます。"}
 
 
 READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"] or page.get("experimental_reads"))

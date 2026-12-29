@@ -331,7 +331,7 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "changes": {"type": "boolean", "description": "実装済み操作と許可条件を表示。screenで絞り込み可。"},
-                 "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
+                 "unverified_only": {"type": "boolean", "description": "未対応APIをsectionまたはscreenで絞り込み。screenでは画面別の残作業も表示。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・同じ端末の現在IPへの変更・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
                      "external_port": PORT, "protocol": {"enum": list(port_trigger.PROTOCOLS)},
@@ -924,7 +924,7 @@ def main():
     screen.add_argument("--http", action="store_true")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
-    cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項のみ表示（--sectionで絞り込み可）")
+    cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
     filters.add_argument("--section", choices=FRONTEND)
     filters.add_argument("--screen", choices=["all", *SCREENS])

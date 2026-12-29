@@ -13,6 +13,7 @@ import wps
 import channel_usage
 import wifi_restart
 import wifi_defaults
+import operation_mode
 import device_actions
 import wan_connection
 import connected_devices
@@ -48,6 +49,7 @@ READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
 READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
+READS.update(dict.fromkeys(operation_mode.TARGETS, operation_mode.READ))
 READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(wifi_defaults.ACTIONS, "interface_get"))
 READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))

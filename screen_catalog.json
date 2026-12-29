@@ -33,5 +33,5 @@
   "FIRMWARE_UPDATE": {"title": "ファームウェア", "menus": ["A"], "related_reads": ["firmware_get"], "experimental_reads": ["upgrade_status"], "experimental_action": "check_firmware_available", "experimental_change": ["set_firmware_auto_update"], "remaining": "更新の開始、ファイル指定、実機照合"},
   "REMOTE_ACCESS": {"title": "リモート管理", "menus": ["A"], "related_reads": ["remote_access_allow_list_get", "networkOption_get"], "experimental_creation": "add_remote_allow_rule", "experimental_change": ["edit_remote_allow_rule", "delete_remote_allow_rule", "restrict_remote_access"], "remaining": "管理の有効切替・ポート変更・全端末許可への切替・実機照合"},
   "DATE_TIME": {"title": "日時", "menus": ["A", "B"], "related_reads": ["datetime_get"], "experimental_change": ["set_time_zone", "set_daylight_saving", "add_ntp_server", "edit_ntp_server", "delete_ntp_server"], "remaining": "実機書込検証"},
-  "OPERATION_MODE": {"title": "動作モード", "menus": ["A"], "related_reads": ["qmode_get"], "remaining": "モード変更"}
+  "OPERATION_MODE": {"title": "動作モード", "menus": ["A"], "related_reads": ["qmode_get"], "experimental_change": ["switch_to_router", "switch_to_access_point"], "remaining": "メッシュ等の切替・実機書込と復旧検証"}
 }

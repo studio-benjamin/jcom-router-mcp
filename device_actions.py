@@ -2,11 +2,13 @@
 from state_snapshot import snapshot
 import wan_connection
 import wifi_defaults
+import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-ACTIONS = (*FIXED, *wifi_defaults.ACTIONS)
+NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS)
+ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE)
 
 
 def identity(about):
@@ -25,6 +27,8 @@ def preview(request, catalog, change, about, username, capture):
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind in operation_mode.TARGETS:
+        return operation_mode.preview(request, catalog[operation_mode.READ]["path"], kind, capture)
     if kind in wifi_defaults.ACTIONS:
         return wifi_defaults.preview(request, catalog, change, capture)
     if capture is not None:
@@ -42,6 +46,8 @@ def preview(request, catalog, change, about, username, capture):
 
 
 def execute(request, catalog, plan, result):
+    if result["kind"] in operation_mode.TARGETS:
+        return operation_mode.execute(request, plan, result)
     if result["kind"] in wifi_defaults.ACTIONS:
         return wifi_defaults.execute(request, catalog, plan, result)
     if result["kind"] in wan_connection.ACTIONS:

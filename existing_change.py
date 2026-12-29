@@ -87,7 +87,8 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     if kind in device_actions.ACTIONS:
-        return Plan(data["endpoint"], "POST", {}, data.get("read_path", CATALOG["about"]["path"]),
+        return Plan(data["endpoint"], data.get("method", "POST"), data.get("body", {}),
+                    data.get("read_path", CATALOG["about"]["path"]),
                     data["original"], data.get("expected", {}), [data["identity"]])
     if kind in wps.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])

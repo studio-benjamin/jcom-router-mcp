@@ -14,6 +14,7 @@ import wps
 import channel_usage
 import connected_devices
 import firmware_settings
+import operation_mode
 import alg
 import screen_queries
 import network_options
@@ -83,6 +84,9 @@ def read_panel(request, operation, *, firmware=None, username=None):
             settings = {"format_unavailable": True}
         return {"operation": operation, "category": "security", "settings": settings,
                 "changes_applied": False, "note": "許可元のIPは非表示です。"}
+    if operation == operation_mode.READ:
+        return {"operation": operation, "category": "network", "settings": operation_mode.describe(data),
+                "changes_applied": False}
     if operation == "wps_get":
         try:
             settings = wps.describe(data)
@@ -218,6 +222,8 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
+                elif group == "network" and name == "qmode_update":
+                    status = "experimental_change"
                 elif group == "network" and name in ("connect_wan", "disconnect_wan"):
                     status = "experimental_action"
                 elif group == "service" and name in link_diagnostics.ACTIONS:

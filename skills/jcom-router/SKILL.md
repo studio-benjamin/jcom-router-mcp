@@ -27,6 +27,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `set_login_captcha` は `active` のみ指定する。有効化後のCLI・MCP再ログイン失敗の可能性、無効化による保護低下を説明し、個別承認を得る。読み戻しで確認できるのは有効状態だけ。画像認証の代行はしない。実機書込未検証。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
+- 動作モードの切替は実機未検証。`OPERATION_MODE` で単体構成を確認し、`switch_to_access_point` は上位ルーターの必要性、`switch_to_router` はDHCP競合や二重NATを説明する。管理IP変更・通信断に現地で対応できる場合に限る。HTTPSで通常の変更許可に加え、所有者が起動時の `--enable-device-action` で指定した切替先だけを30秒以内のプレビューと個別承認で送信する。読み戻しの一致だけで復旧と判断しない。追加の再起動・再送はしない。
 - WAN 0の接続 `connect_wan` と切断 `disconnect_wan` は実機未検証。切断で遠隔管理も途切れるため現地復旧手段を確認する。通常の変更許可に加え、HTTPSで所有者が起動時に `--enable-device-action` に指定した操作のみ、30秒以内のプレビューと個別承認で送信する。IPの変化や応答不明時は再送しない。接続表示だけでインターネットへの到達を断定しない。
 - WAN側IPv4は `INTERNET_SETTING` の `wan_summary` と利用者の指定を照合する。`set_wan_static` は固定IPと手動DNS、`set_wan_dynamic` はDNS方式を維持した動的IP、`set_wan_dns` は手動DNS、`use_automatic_dns` は動的IPでのDNS自動取得。通信断や名前解決停止の可能性と実機書き込み未検証を伝える。復旧に必要な値を推測しない。
 - WAN側MACクローンは `set_wan_mac_clone` に利用者が指定した接続中の端末の `lan_ipv4` を渡す。無効化は `disable_wan_mac_clone` で登録値を残す。端末の選び直しも通信断のリスクがあるため、対象と影響を提示する。IPv4・DNS変更は同時に送らない。実機書き込みは未検証。

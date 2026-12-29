@@ -153,6 +153,28 @@ def _binding_location(source, id_field, devices, reservations):
     return "same_ip" if addresses[0] == addresses[1] else "different_ip"
 
 
+def forward_port_matches(table, port, protocol):
+    """Filter the anonymized table without treating malformed rows as nonmatches."""
+    if not response_ok(table) or ("active" in table and truth(table["active"]) is None):
+        raise ValueError("転送設定を確認できません。")
+    summary = rule_table("portforwarding_list", table)
+    if summary.get("format_unavailable"):
+        raise ValueError("転送一覧を確認できません。")
+    matches = []
+    for row, entry in zip(table["rules"], summary["entries"]):
+        if (not response_ok(row) or not entry["protocol"] or not row["protocol"].isascii()
+                or ("active" in row and entry["active"] is None)
+                or not entry["external_ports"] or not entry["internal_ports"]):
+            raise ValueError("転送ルールを照合できません。")
+        if entry["protocol"] not in (protocol, "TCP/UDP", "BOTH"):
+            continue
+        sides = [side for side in ("external", "internal")
+                 if entry[side + "_ports"][0] <= port <= entry[side + "_ports"][1]]
+        if sides:
+            matches.append(dict(entry, matched_ranges=sides))
+    return {"active": summary["active"], "matches": matches}
+
+
 def forward_binding(devices, table, ip):
     """Check destination identity only, without disclosing client identifiers."""
     if not response_ok(table) or type(table.get("active")) is not bool:

@@ -495,6 +495,18 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         raise ValueError("読み取りに対応した画面を指定してください。")
     screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen == "PORT_FORWARDING" and "port" in options:
+        panels, unavailable = {}, []
+        operation = "portforwarding_list"
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            table = request(CATALOG[operation]["path"], auth=True)
+            panels["rule_matches"] = audit.forward_port_matches(table, **options)
+        except (RuntimeError, ValueError):
+            unavailable.append(operation)
+        return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
+                "changes_applied": False, "note": "無効な常設転送も含めて外部・内部ポートを照合します。通信可否は判定しません。"}
     if screen == "PORT_TRIGGERING" and options:
         panels, unavailable = {}, []
         try:

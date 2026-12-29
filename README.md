@@ -335,6 +335,8 @@ CLI の `get` と MCP の `read_router_configuration` は `settings.entries`、�
 
 CLIでは `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"PORT_FORWARDING","lan_ipv4":"192.168.1.20"}` を渡します。アドレスは例です。対象を指定すると通常の一覧要約に代わり、`panels.target_summary` に指定IPの設定だけを返します。端末名、IP、MAC、ルール名は表示しません。
 
+常設転送をポートで探すには、CLIで `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --port 443 --protocol TCP`、MCPで `read_router_screen` に `{"screen":"PORT_FORWARDING","port":443,"protocol":"TCP"}` を渡します。IP指定とは併用できません。`panels.rule_matches.matches` は無効な登録も含み、`matched_ranges` に一致した外部（`external`）・内部（`internal`）の区分を返します。空配列は該当なし、一覧や範囲を確認できない場合は `unavailable` に `portforwarding_list` が入ります。実際の通信可否は判定しません。
+
 `PORT_FORWARDING` で対象IPを指定した場合だけ、端末一覧とIP予約も読み取り、`destination_binding` に照合結果を返します。
 `matched` は接続端末と有効な予約のIP・端末ID・MACが一意に一致したことを示します。ポート競合や外部到達性、変更可否は別途確認が必要です。
 端末が見つからない場合は `device_not_found`、未接続は `disconnected`、予約なしは `no_reservation`、予約全体または個別の無効は `reservation_inactive`、識別情報の不一致は `identity_mismatch`、重複は `ambiguous` です。

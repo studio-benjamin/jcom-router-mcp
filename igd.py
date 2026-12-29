@@ -100,7 +100,8 @@ class IGD:
             with self.opener.open(req,timeout=4) as res:
                 raw=res.read(131073)
         except urllib.error.HTTPError as exc:
-            raw=exc.read(131073)
+            with exc:
+                raw = exc.read(131073)
             try:
                 fault = soap_payload(parse(raw), f"{{{ENV}}}Fault")
                 control = "{urn:schemas-upnp-org:control-1-0}"

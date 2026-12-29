@@ -29,10 +29,12 @@ class Tests(unittest.TestCase):
             x.opener.open.side_effect = HTTPError(x.control, status, "", {}, io.BytesIO(body.encode()))
             with self.assertRaises(RuntimeError):
                 x.add_mapping(55000, "UDP", 55000, 300)
+            self.assertTrue(x.opener.open.side_effect.closed)
             x.opener.open.assert_called_once()
             x.opener.open.reset_mock()
         x.opener.open.side_effect = HTTPError(x.control, 500, "", {}, io.BytesIO(raw.encode()))
         self.assertIsNone(x.get(55000, "UDP"))
+        self.assertTrue(x.opener.open.side_effect.closed)
 
     def test_verify_add(self):
         x=router([None,mapping(298)])

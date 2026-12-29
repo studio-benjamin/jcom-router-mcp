@@ -69,7 +69,13 @@ def _rule_plan(snapshot, change, row):
                 or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
                        for k in ("localPort", "externalPort"))):
             raise ValueError("転送ルールの編集形式を確認できません。")
-        if kind == "resize_forward":
+        if kind == "change_protocol_forward":
+            target["protocol"] = change["new_protocol"]
+        elif kind == "change_external_forward":
+            target["externalPort"] = dict.fromkeys(("start", "end"), change["new_external_port"])
+        elif kind == "rename_forward":
+            target["serviceType"] = change["new_rule_label"]
+        elif kind == "resize_forward":
             for field in ("localPort", "externalPort"):
                 target[field] = {"start": change["new_range_start"], "end": change["new_range_end"]}
         elif kind == "retarget_forward":
@@ -227,15 +233,20 @@ class ChangeSession:
             raise ValueError("この操作には起動時の個別許可が必要です。")
         plan = (_setting_plan(change, captured) if snapshot is None
                 else _rule_plan(snapshot, change, captured))
+        # Rule plans contain private tables and device identifiers. Rebuild the
+        # payload on approval and compare the digest before using that fresh plan.
+        comparison = state_snapshot(vars(plan)) if snapshot is not None else plan
         if approved is None:
             ticket = secrets.token_hex(16)
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
             if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS, *device_actions.ACTIONS):
                 ttl = 30
-            self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(plan))
+            self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(comparison))
             return dict(result, preview_id=ticket, expires_in_seconds=ttl)
         old, deadline = approved
-        if time.monotonic() >= deadline or not _same(vars(old), vars(plan)):
+        unchanged = (_same(old, comparison) if snapshot is not None
+                     else _same(vars(old), vars(comparison)))
+        if time.monotonic() >= deadline or not unchanged:
             raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
         if change["kind"] in wps.ACTIONS:
             if change["kind"] == wps.CANCEL and abs(deadline - time.monotonic() - result["before"]["seconds_remaining"]) > 2:

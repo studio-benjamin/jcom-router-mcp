@@ -1,15 +1,16 @@
 """Describe changes to one existing rule. No network transport or public rule IDs."""
 from ipaddress import IPv4Address
+import re
 
 from audit import ip_address, ports
 from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
-METHODS = {"edit_forward": "PUT", "retarget_forward": "PUT", "resize_forward": "PUT", "delete_forward": "POST",
-           "edit_reservation": "PUT", "delete_reservation": "DELETE"}
-
 BASE = ("kind", "lan_ipv4")
 FORWARD = (*BASE, "external_port", "protocol")
 RULE_FIELDS = {
+    "change_protocol_forward": (*FORWARD, "new_protocol"),
+    "rename_forward": (*FORWARD, "new_rule_label"),
+    "change_external_forward": (*FORWARD, "new_external_port"),
     "edit_forward": (*FORWARD, "new_internal_port"),
     "retarget_forward": (*FORWARD, "new_lan_ipv4"),
     "resize_forward": (*FORWARD, "external_port_end", "new_range_start", "new_range_end"),
@@ -17,6 +18,11 @@ RULE_FIELDS = {
     "edit_reservation": (*BASE, "new_lan_ipv4"),
     "delete_reservation": BASE,
 }
+
+RANGE_OPTIONAL = ("delete_forward", "retarget_forward", "change_protocol_forward", "rename_forward")
+FORWARD_EDITS = tuple(k for k in RULE_FIELDS if k.endswith("_forward") and k != "delete_forward")
+METHODS = dict.fromkeys(RULE_FIELDS, "PUT")
+METHODS.update(delete_forward="POST", delete_reservation="DELETE")
 
 
 def preview_rule(snapshot, change, firmware, *, capture=None):
@@ -27,7 +33,7 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
         raise ValueError("対応する編集・削除操作を指定してください。")
     forward = kind.endswith("_forward")
     expected = set(RULE_FIELDS[kind])
-    if kind in ("delete_forward", "retarget_forward") and "external_port_end" in change:
+    if kind in RANGE_OPTIONAL and "external_port_end" in change:
         expected.add("external_port_end")
     if set(change) != expected:
         raise ValueError("操作に必要な引数だけ指定してください。")
@@ -79,7 +85,9 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             before.update(external_port_end=end, internal_port_end=local[1])
             if kind == "delete_forward":
                 result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
-        if kind in ("edit_forward", "retarget_forward", "resize_forward"):
+        if kind in FORWARD_EDITS:
+            if kind in ("change_protocol_forward", "change_external_forward", "rename_forward") and "triggers" not in snapshot:
+                return stop("ポートトリガーの着信範囲を確認できません。")
             new_port = change.get("new_internal_port", local[0])
             destination = change.get("new_lan_ipv4", ip)
             if kind == "retarget_forward":
@@ -92,7 +100,20 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                 result["warnings"].append("同じ外部ポートへの通信が変更先端末に届きます。公開先を確認してください。")
             candidate = dict(kind="add_static_forward", lan_ipv4=destination, external_port=port,
                              internal_port=new_port, protocol=protocol)
-            if kind == "retarget_forward" and end != port:
+            if kind == "change_protocol_forward":
+                candidate["protocol"] = change["new_protocol"]
+                result["warnings"].append("元のプロトコルの転送が停止し、別のサービスが外部から利用できる場合があります。")
+            elif kind == "change_external_forward":
+                candidate["external_port"] = change["new_external_port"]
+                result["warnings"].append("元の外部ポートでの転送が停止し、新しい外部ポートに切り替わります。")
+            elif kind == "rename_forward":
+                label = change["new_rule_label"]
+                if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", label):
+                    raise ValueError("ルール名は英数字・ハイフン・下線の1〜32文字で指定してください。")
+                if any(not isinstance(r.get("serviceType"), str) or
+                       (r is not row and r["serviceType"].strip().casefold() == label.casefold()) for r in forwards):
+                    return stop("ルール名が重複しているか、既存の名前を確認できません。")
+            if end != port:
                 candidate["external_port_end"] = end
             if kind == "resize_forward":
                 start, last = change["new_range_start"], change["new_range_end"]
@@ -109,7 +130,11 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             checked = prepare(reduced, candidate, firmware)
             if checked["status"] != "request_draft_only":
                 return stop("変更後の転送先、予約、ポート競合を確認してください。")
-            after = dict(before, internal_port=new_port, lan_ipv4=destination)
+            after = dict(before, internal_port=new_port, lan_ipv4=destination,
+                         external_port=candidate["external_port"], protocol=candidate["protocol"])
+            if kind == "rename_forward":
+                before["label_changed"] = False
+                after["label_changed"] = row["serviceType"] != label
             if kind == "resize_forward":
                 before.update(external_port_end=end, internal_port_end=end, port_count=end - port + 1)
                 after.update(checked["after_proposed"], external_port_end=last, internal_port_end=last,

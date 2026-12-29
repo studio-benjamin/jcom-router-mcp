@@ -218,6 +218,8 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
+                elif group == "network" and name in ("connect_wan", "disconnect_wan"):
+                    status = "experimental_action"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"
                 elif group == "wifi" and name in ("scan", "wps_activate", "wps_cancel", "restart", "restartAll"):

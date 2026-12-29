@@ -13,6 +13,7 @@ import wps
 import channel_usage
 import wifi_restart
 import device_actions
+import wan_connection
 import connected_devices
 import dmz
 import screen_queries
@@ -46,6 +47,7 @@ READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
 READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
+READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))
 READS[channel_usage.ACTION] = "interface_get"
 READS.update(dict.fromkeys(ssid_access.FIELDS, "interface_get"))
@@ -68,7 +70,7 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
     if isinstance(kind, str) and kind in device_actions.ACTIONS:
-        return device_actions.preview(change, about, username, capture)
+        return device_actions.preview(request, CATALOG, change, about, username, capture)
     if kind == ddns.KIND:
         return ddns.preview(request, CATALOG[ddns.READ]["path"], change, capture)
     if kind == admin_language.CHANGE:

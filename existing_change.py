@@ -87,7 +87,8 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     if kind in device_actions.ACTIONS:
-        return Plan(data["endpoint"], "POST", {}, CATALOG["about"]["path"], data["original"], {}, [data["identity"]])
+        return Plan(data["endpoint"], "POST", {}, data.get("read_path", CATALOG["about"]["path"]),
+                    data["original"], data.get("expected", {}), [data["identity"]])
     if kind in wps.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])
     if kind == channel_usage.ACTION or kind in wifi_restart.ACTIONS:
@@ -210,7 +211,7 @@ class ChangeSession:
                 raise ValueError("変更前の状態が変わったため送信を中止しました。")
             return result
         if change["kind"] in device_actions.ACTIONS and change["kind"] != self.device_action:
-            raise ValueError("この本体操作には起動時の個別許可が必要です。")
+            raise ValueError("この本体・WAN操作には起動時の個別許可が必要です。")
         plan = (_setting_plan(change, captured) if snapshot is None
                 else _rule_plan(snapshot, change, captured))
         if approved is None:

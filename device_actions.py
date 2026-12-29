@@ -1,9 +1,10 @@
 """Owner-selected gateway actions. A response does not prove completion."""
 from state_snapshot import snapshot
+import wan_connection
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
-ACTIONS = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset"}
+ACTIONS = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 
 
 def identity(about):
@@ -14,13 +15,15 @@ def identity(about):
     return snapshot(serial)
 
 
-def preview(change, about, username, capture):
+def preview(request, catalog, change, about, username, capture):
     if set(change) != {"kind"} or not isinstance(username, str) or not username.strip():
-        raise ValueError("本体操作には管理者と操作種別だけを指定してください。")
+        raise ValueError("本体・WAN操作には管理者と操作種別だけを指定してください。")
     device = identity(about)
     kind = change["kind"]
     if capture is not None:
-        capture.update(endpoint=ACTIONS[kind], original=device, identity=snapshot(username))
+        capture.update(endpoint=ACTIONS[kind], original=device, identity=snapshot([device, username]))
+    if kind in wan_connection.ACTIONS:
+        return wan_connection.preview(request, catalog["wan_get"]["path"], kind, capture)
     reset = kind == RESET
     warning = ("工場出荷時に初期化します。Wi-Fi・管理者の認証設定や転送・予約などが失われる可能性があります。"
                "現地での再設定手段を確保してください。" if reset else "ルーター本体を再起動します。")
@@ -32,6 +35,8 @@ def preview(change, about, username, capture):
 
 
 def execute(request, plan, result):
+    if result["kind"] in wan_connection.ACTIONS:
+        return wan_connection.execute(request, plan, result)
     result.update(status="device_action_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, same_device_reachable=None)
     accepted = False

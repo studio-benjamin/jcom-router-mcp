@@ -18,8 +18,13 @@ def interfaces(data):
     return bands
 
 
+def valid_record(data):
+    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
+            and data.get("success", True) is True)
+
+
 def _state(data):
-    if not isinstance(data, dict) or type(data.get("active")) is not bool:
+    if not valid_record(data) or type(data.get("active")) is not bool:
         raise ValueError("無線の有効状態が不明です。")
     return {"active": data["active"]}
 
@@ -34,7 +39,7 @@ def guests(rows):
     seen, result = set(), []
     for row in rows:
         index = row.get("index") if isinstance(row, dict) else None
-        if (type(index) is not int or index < 0 or index in seen or not isinstance(row.get("type"), str)):
+        if (not valid_record(row) or type(index) is not int or index < 0 or index in seen or not isinstance(row.get("type"), str)):
             raise ValueError("SSID番号または種類を確認できません。")
         seen.add(index)
         if row["type"] == "guest":
@@ -68,7 +73,14 @@ def profile_switch(row, key, value):
 def _ssid_summary(data):
     state = _state(data)
     security = data.get("security")
-    state["security"] = _security(security.get("type")) if isinstance(security, dict) else None
+    mode = _security(security.get("type")) if valid_record(security) else None
+    state["security"] = mode
+    # Inactive branches may contain stale configuration. Only read the selected mode.
+    if mode and mode != "NONE":
+        branch = security.get("enterprise" if mode.endswith("-ENTERPRISE") else "personal")
+        cipher = branch.get("encryption") if valid_record(branch) else None
+        if cipher in ("AES", "AES/TKIP", "TKIP"):
+            state["encryption"] = cipher
     for key in ("hiddenSSID", "APIsolate", "internetOnly"):
         if type(data.get(key)) is bool:
             state[key] = data[key]
@@ -221,8 +233,7 @@ def access_summary(data):
     if (not isinstance(data, dict) or type(data.get("active")) is not bool
             or type(data.get("allow")) is not bool or type(data.get("maxRules")) is not int
             or not isinstance(data.get("rules"), list) or len(data["rules"]) > data["maxRules"]
-            or any(not isinstance(row, dict) for row in data["rules"])
-            or data.get("error") or data.get("success", True) is not True):
+            or not valid_record(data) or any(not valid_record(row) for row in data["rules"])):
         raise ValueError("SSIDのアクセス制御を確認できません。")
     result = {"active": data["active"], "allow": data["allow"],
               "rule_count": len(data["rules"]), "max_rules": data["maxRules"]}
@@ -287,6 +298,8 @@ def _compare_steering(profile, detail, value):
     if shared["security"] is not None and value["security"] is not None:
         same_security = shared["security"] == value["security"]
     value["steering_match"] = {"ssid_name": same_name, "security_type": same_security}
+    if "encryption" in shared and "encryption" in value:
+        value["steering_match"]["encryption"] = shared["encryption"] == value["encryption"]
 
 
 def primary_summary(detail):

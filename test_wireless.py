@@ -59,6 +59,25 @@ class Tests(MockRouterCase):
                          dict(scope, active=True, allow=False, max_rules=10, rule_count=1, rule_ids=[1]))
         self.assertEqual(self.calls.count(("GET", PATH + "/1/accessControl")), 1)
 
+    def test_guest_encryption_uses_only_selected_branch(self):
+        self.data[PATH + "/1/accessControl"] = dict(active=False, allow=False, maxRules=10, rules=[])
+        for mode, branch, cipher in (("WPA2-Enterprise", "enterprise", "AES"),
+                                     ("WPA2/WPA-Enterprise", "enterprise", "AES/TKIP"),
+                                     ("WPA2/WPA-PSK", "personal", "TKIP")):
+            self.data[PATH][1] = dict(GUEST, securityType=mode)
+            security = dict(type=mode, personal=dict(encryption="private-label"),
+                            enterprise=dict(encryption="private-label"))
+            security[branch] = dict(encryption=cipher, radius=dict(server="private-label", secret="private-label"),
+                                    password="private-label")
+            self.data[PATH + "/1"] = dict(GUEST, security=security)
+            self.assertEqual(self.selected_guest()["panels"]["ssid_get"]["encryption"], cipher)
+
+    def test_failed_guest_detail_stops_access_lookup(self):
+        self.data[PATH + "/1"] = dict(GUEST, errors=["private-label"], security=dict(type="WPA2-PSK"))
+        result = self.selected_guest()
+        self.assertIn("ssid_get", result["unavailable"])
+        self.assertNotIn(("GET", PATH + "/1/accessControl"), self.calls)
+
     def test_primary_access_cli(self):
         self.data["/wifi"] = {"interfaces": ["2.4g"]}
         self.data["/wifi/wps"] = {}
@@ -236,3 +255,24 @@ class SteeringTests(MockRouterCase):
         self.assertNotIn("private-label", str(report))
         self.assertNotIn("secret-value", str(report))
         request.assert_called_once_with("/wifi/bandsteering", auth=True, allow_list=True)
+
+    def test_encryption_comparison_cli_mcp(self):
+        self.data["/wifi/bandsteering"]["security"]["personal"]["encryption"] = "AES"
+        for i, cipher in enumerate(("AES", "AES/TKIP", "private-label")):
+            self.data[f"/wifi/{i}/ssid/0"]["security"] = dict(
+                type="WPA2/WPA-PSK", personal=dict(encryption=cipher, password="private-label"))
+        _, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
+        self.assertEqual(json.loads(reply["content"][0]["text"])["panels"], report["panels"])
+        self.assertNotIn("secret-value", str(report))
+        rows = report["panels"]["ssid_get"]
+        self.assertEqual([r.get("encryption") for r in rows], ["AES", "AES/TKIP", None])
+        self.assertEqual([r["steering_match"].get("encryption") for r in rows], [True, False, None])
+        self.assertFalse(self.writes)
+
+    def test_do_not_infer_cipher_from_stale_or_failed_fields(self):
+        for mode, branch in (("NONE", {}), ("unknown", {}), ("WPA2-PSK", dict(success=False)),
+                             ("WPA2-PSK", dict(errors=["private-label"]))):
+            profile = dict(active=True, security=dict(type=mode, personal=dict(encryption="AES", **branch)))
+            report = read_panel(Mock(return_value=profile), "ssid_bandsteering_get")
+            self.assertNotIn("encryption", report["settings"])

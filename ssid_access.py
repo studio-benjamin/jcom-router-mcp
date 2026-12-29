@@ -19,9 +19,9 @@ def read(request, catalog, change):
         selected = next((row for row in rows if row["index"] == index), None)
     else:
         selected = request(base + "/0", auth=True)
-    if (not isinstance(selected, dict) or type(selected.get("index")) is not int or selected["index"] != index
-            or (selected.get("type") == "guest") != bool(index) or selected.get("error")
-            or selected.get("success", True) is not True or type(selected.get("active")) is not bool
+    if (not wireless.valid_record(selected) or type(selected.get("index")) is not int or selected["index"] != index
+            or (selected.get("type") == "guest") != bool(index)
+            or type(selected.get("active")) is not bool
             or not isinstance(selected.get("name"), str) or not selected["name"]):
         raise ValueError("対象SSIDの種類と番号を確認できません。")
     path = f"{base}/{index}/accessControl"

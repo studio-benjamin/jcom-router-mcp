@@ -86,3 +86,14 @@ class Tests(MockRouterCase):
         session = ChangeSession()
         result = session.evaluate(Mock(side_effect=[BANDS, [MAIN, GUEST], TABLE]), DELETE, "2.1.5")
         self.assertNotIn("private-label", repr((result, vars(session.pending[3]))))
+
+    def test_failed_records_cannot_authorize_deletion(self):
+        for invalid in (dict(TABLE, errors=["private-label"]), dict(TABLE, error=""),
+                        dict(TABLE, rules=[dict(FIRST, success=False), SECOND])):
+            self.data[ACL] = invalid
+            plan, result, _ = self.run_mcp()
+            self.assertTrue(plan["isError"] and result["isError"])
+        self.data[PATH + "/0"] = dict(MAIN, errors=["private-label"])
+        plan, result, _ = self.run_mcp(CLEAR)
+        self.assertTrue(plan["isError"] and result["isError"])
+        self.assertFalse(self.writes)

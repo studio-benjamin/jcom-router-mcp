@@ -39,7 +39,58 @@ class Tests(MockRouterCase):
         for kind, fields in ipv6_settings.FIELDS.items():
             schema, = [item for item in SETTING_PREVIEW["inputSchema"]["oneOf"]
                        if item["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(schema["required"]), set(fields))
+            if kind == ipv6_settings.EDIT_POOL:
+                self.assertEqual(schema["required"], ["kind"])
+                self.assertEqual(schema["minProperties"], 2)
+                self.assertEqual(set(schema["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(schema["required"]), set(fields))
+
+    def test_end_only_preserves_short_start_and_upper_byte(self):
+        self.data[LAN]["ipv6"]["dhcpv6"] = dict(startIP="A", endIP="ABff")
+        pool = dict(startIP="A", endIP="ABfe")
+        self.body["lan"]["dhcpv6"] = pool
+        self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, dhcpv6=pool))
+        first, last = self.perform(dict(kind=ipv6_settings.EDIT_POOL, end_byte="FE"))
+        summary = json.loads(first["content"][0]["text"])["after_proposed"]
+        self.assertEqual((summary["start_byte"], summary["end_byte"]), ("0a", "fe"))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", self.body)])
+
+    def test_start_only_cli(self):
+        args = ["apply-setting", ipv6_settings.EDIT_POOL, *ROUTER, "--start-byte", "20"]
+        code, result = self.launch(args)
+        self.assertEqual((code, result["status"]), (0, "preview_only"))
+        self.assertEqual(result["after_proposed"]["address_count"], 224)
+        self.assertFalse(self.writes)
+        pool = dict(startIP="ab20", endIP="abff")
+        self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, dhcpv6=pool))
+        self.body["lan"]["dhcpv6"] = pool
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", self.body)])
+
+    def test_partial_pool_invalid(self):
+        for edit in ({}, {"end_byte": "10"}, {"start_byte": None}, {"start_byte": "ff"},
+                     {"lan_mode": "slaac"}, {"end_byte": "20", "active": True}):
+            self.assertTrue(self.perform(dict(kind=ipv6_settings.EDIT_POOL, **edit))[0]["isError"])
+        self.data[LAN]["ipv6"]["mode"] = "slaac"
+        for kind in (ipv6_settings.EDIT_POOL, ipv6_settings.ENABLE_POOL):
+            self.assertTrue(self.perform(dict(kind=kind, end_byte="fe"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_pool_stale_omitted_end(self):
+        self.stale[LAN] = deepcopy(self.data[LAN])
+        self.stale[LAN]["ipv6"]["dhcpv6"]["endIP"] = "abf0"
+        _, last = self.perform(dict(kind=ipv6_settings.EDIT_POOL, start_byte="20"))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_pool_unexpected_end_after_write(self):
+        self.after[LAN] = deepcopy(self.data[LAN])
+        self.after[LAN]["ipv6"]["dhcpv6"].update(startIP="ab20", endIP="abf0")
+        _, last = self.perform(dict(kind=ipv6_settings.EDIT_POOL, start_byte="20"))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
 
     def test_screen(self):
         request = Mock(side_effect=[self.data[LAN], self.data[WAN]])

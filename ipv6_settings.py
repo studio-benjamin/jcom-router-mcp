@@ -6,9 +6,10 @@ import re
 from state_snapshot import snapshot
 
 ACTIVE = "set_ipv6_active"
+EDIT_POOL = "set_dhcpv6_pool"
 ENABLE_POOL = "enable_dhcpv6_with_pool"
 MODES = ("dhcpv6", "slaac", "stateless", "off")
-FIELDS = {"set_ipv6_lan_mode": ("lan_mode",), "set_dhcpv6_pool": ("start_byte", "end_byte"),
+FIELDS = {"set_ipv6_lan_mode": ("lan_mode",), EDIT_POOL: ("start_byte", "end_byte"),
           ENABLE_POOL: ("start_byte", "end_byte")}
 WAN_FIELDS = {"active", "mode", "address", "gateway", "prefixLength", "requestPD", "dnsAuto",
               "dnsServer1", "dnsServer2"}
@@ -187,7 +188,10 @@ def _check_pool_prefix(lan):
 
 def preview(request, catalog, change, capture):
     kind = change["kind"]
-    if set(change) != {"kind", *FIELDS[kind]}:
+    if kind == EDIT_POOL:
+        if not {"kind"} < change.keys() <= {"kind", *FIELDS[kind]}:
+            raise ValueError("DHCPv6の開始・終了の少なくとも一方を指定してください。")
+    elif set(change) != {"kind", *FIELDS[kind]}:
         raise ValueError("IPv6操作の引数を確認してください。")
     original, before = _read_for_change(request, catalog)
     expected = deepcopy(original)
@@ -206,6 +210,8 @@ def preview(request, catalog, change, capture):
             raise ValueError("現在のLAN側モードがDHCPv6ではありません。")
         pool = lan.get("dhcpv6")
         for key, field in (("startIP", "start_byte"), ("endIP", "end_byte")):
+            if field not in change:
+                continue
             byte = change[field]
             if not isinstance(byte, str) or not re.fullmatch("[0-9a-fA-F]{2}", byte):
                 raise ValueError("開始・終了は16進数2桁で指定してください。")

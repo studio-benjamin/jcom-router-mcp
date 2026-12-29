@@ -49,6 +49,7 @@ import system_settings
 import firewall
 import ip_filter
 import port_trigger
+import forward_presets
 from device_rules import OPERATIONS as DEVICE_OPERATIONS
 from parental import EDIT_FIELDS, TABLE_FIELDS, ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
@@ -302,11 +303,12 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
-RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の転送先・プロトコル・名前変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
+RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
-                     "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
+                     "external_port": PORT, "protocol": {"enum": list(port_trigger.PROTOCOLS)},
+                     "service_preset": {"enum": list(forward_presets.PRESETS)},
                      "external_port_end": PORT, "new_range_start": PORT, "new_range_end": PORT,
-                     "new_external_port": PORT, "new_protocol": {"enum": ["TCP", "UDP"]},
+                     "new_external_port": PORT, "new_protocol": {"enum": list(port_trigger.PROTOCOLS)},
                      "new_rule_label": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,32}$"},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
@@ -486,10 +488,12 @@ LIVE = (
     RULE_PREVIEW,
     tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
-          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
+          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
+          "service_preset":{"enum":list(forward_presets.PRESETS)}},["kind","lan_ipv4"]),
     tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
-          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
+          "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
+          "service_preset":{"enum":list(forward_presets.PRESETS)}},["kind","lan_ipv4"]),
     CONFIGURATION_READ,
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
@@ -530,14 +534,17 @@ STATIC_WRITE = {"name":"apply_router_creation",
     "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
     "inputSchema":{"type":"object","additionalProperties":False,
        "properties":{"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},
-                     "external_port":PORT,"internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":["TCP","UDP"]},
+                     "external_port":PORT,"internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
+          "service_preset":{"enum":list(forward_presets.PRESETS)},
                      "rule_label":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,32}$"},
                      "confirm":{"type":"boolean","const":True}},
        "required":["kind","lan_ipv4","confirm"],
        "oneOf":[
            {"properties":{"kind":{"const":"reserve_ip"}}, "maxProperties":3},
            {"properties":{"kind":{"const":"add_static_forward"}},
-            "required":["external_port","internal_port","protocol","rule_label"]}]},
+            "not":{"required":["service_preset"]},
+            "required":["external_port","internal_port","protocol","rule_label"]},
+           {"properties":{"kind":{"const":"add_static_forward"}}, "required":["service_preset"], "maxProperties":4}]},
     "annotations":{"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}}
 
 EXISTING_WRITE = {
@@ -739,10 +746,11 @@ def main():
     rp.add_argument("--target", required=True)
     rp.add_argument("--external-port", type=int)
     rp.add_argument("--external-port-end", type=int, help="既存の範囲転送の終了ポート")
-    rp.add_argument("--protocol", choices=("TCP", "UDP"))
+    rp.add_argument("--protocol", choices=port_trigger.PROTOCOLS)
+    rp.add_argument("--service-preset", choices=forward_presets.PRESETS)
     rp.add_argument("--new-internal-port", type=int)
     rp.add_argument("--new-external-port", type=int)
-    rp.add_argument("--new-protocol", choices=("TCP", "UDP"))
+    rp.add_argument("--new-protocol", choices=port_trigger.PROTOCOLS)
     rp.add_argument("--new-rule-label")
     rp.add_argument("--new-range-start", type=int)
     rp.add_argument("--new-range-end", type=int)
@@ -763,7 +771,8 @@ def main():
         ch.add_argument("--external-port",type=int)
         ch.add_argument("--internal-port",type=int)
         ch.add_argument("--external-port-end",type=int,help="範囲転送の内外共通の終了ポート")
-        ch.add_argument("--protocol",choices=("TCP","UDP"))
+        ch.add_argument("--protocol",choices=port_trigger.PROTOCOLS)
+        ch.add_argument("--service-preset", choices=forward_presets.PRESETS)
         if name == "apply":
             ch.add_argument("--enable-experimental-creation", action="store_true", help="--confirm 併用時のみ設定を送信（実機書込未検証）")
             ch.add_argument("--confirm", action="store_true", help="指定した1件の追加を承認")
@@ -896,7 +905,7 @@ def main():
                 if args.operation == supplemental_reads.USER_LIST and args.http:
                     raise ValueError("利用者件数の照会にはHTTPSが必要です。")
             if args.command in ("preview", "prepare", "apply") and args.kind == "reserve_ip" and any(
-                    value is not None for value in (args.external_port, args.external_port_end, args.internal_port, args.protocol, getattr(args, "rule_label", None))):
+                    value is not None for value in (args.external_port, args.external_port_end, args.internal_port, args.protocol, args.service_preset, getattr(args, "rule_label", None))):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             if not sys.stdin.isatty():
@@ -924,13 +933,18 @@ def main():
             change=None
             if args.command in ("preview-rule", "apply-rule"):
                 change = {"kind": args.kind, "lan_ipv4": args.target}
-                for key in ("external_port", "external_port_end", "new_range_start", "new_range_end", "protocol",
+                for key in ("service_preset", "external_port", "external_port_end", "new_range_start", "new_range_end", "protocol",
                             "new_protocol", "new_external_port", "new_rule_label", "new_internal_port", "new_lan_ipv4"):
                     if getattr(args, key) is not None:
                         change[key] = getattr(args, key)
             if args.command in ("preview","prepare","apply"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
-                if args.kind=="add_static_forward":
+                if args.service_preset is not None:
+                    if any(v is not None for v in (args.external_port, args.internal_port, args.external_port_end,
+                                                   args.protocol, getattr(args, "rule_label", None))):
+                        raise ValueError("定義済みサービスと手入力の設定は併用できません。")
+                    change["service_preset"] = args.service_preset
+                elif args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
                     if args.external_port_end is not None:
                         change["external_port_end"] = args.external_port_end

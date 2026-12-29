@@ -29,6 +29,7 @@ import dhcp
 import link_diagnostics
 import system_settings
 import firewall
+import forward_presets
 import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
@@ -69,7 +70,12 @@ def _rule_plan(snapshot, change, row):
                 or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
                        for k in ("localPort", "externalPort"))):
             raise ValueError("転送ルールの編集形式を確認できません。")
-        if kind == "change_protocol_forward":
+        if kind == "preset_forward":
+            name = change["service_preset"]
+            start, end, protocol = forward_presets.PRESETS[name]
+            target.update(serviceType=name, protocol=protocol, localPort=dict(start=start, end=end),
+                          externalPort=dict(start=start, end=end))
+        elif kind == "change_protocol_forward":
             target["protocol"] = change["new_protocol"]
         elif kind == "change_external_forward":
             target["externalPort"] = dict.fromkeys(("start", "end"), change["new_external_port"])

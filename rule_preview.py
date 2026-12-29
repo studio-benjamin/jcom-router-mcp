@@ -2,12 +2,16 @@
 from ipaddress import IPv4Address
 import re
 
+import forward_presets
+from port_trigger import PROTOCOLS
+
 from audit import ip_address, ports
 from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
 BASE = ("kind", "lan_ipv4")
 FORWARD = (*BASE, "external_port", "protocol")
 RULE_FIELDS = {
+    "preset_forward": (*FORWARD, "service_preset"),
     "change_protocol_forward": (*FORWARD, "new_protocol"),
     "rename_forward": (*FORWARD, "new_rule_label"),
     "change_external_forward": (*FORWARD, "new_external_port"),
@@ -19,7 +23,7 @@ RULE_FIELDS = {
     "delete_reservation": BASE,
 }
 
-RANGE_OPTIONAL = ("delete_forward", "retarget_forward", "change_protocol_forward", "rename_forward")
+RANGE_OPTIONAL = ("preset_forward", "delete_forward", "retarget_forward", "change_protocol_forward", "rename_forward")
 FORWARD_EDITS = tuple(k for k in RULE_FIELDS if k.endswith("_forward") and k != "delete_forward")
 METHODS = dict.fromkeys(RULE_FIELDS, "PUT")
 METHODS.update(delete_forward="POST", delete_reservation="DELETE")
@@ -60,8 +64,8 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
     if forward:
         port = change["external_port"]
         protocol = change["protocol"]
-        if type(port) is not int or not 1 <= port <= 65535 or protocol not in ("TCP", "UDP"):
-            raise ValueError("外部ポートとTCPまたはUDPを指定してください。")
+        if type(port) is not int or not 1 <= port <= 65535 or protocol not in PROTOCOLS:
+            raise ValueError("外部ポートとTCP、UDP、TCP/UDPのいずれかを指定してください。")
         end = change.get("external_port_end", port)
         if type(end) is not int or not port <= end <= 65535:
             raise ValueError("外部終了ポートは開始ポート以上、65535以下で指定してください。")
@@ -86,7 +90,7 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             if kind == "delete_forward":
                 result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
         if kind in FORWARD_EDITS:
-            if kind in ("change_protocol_forward", "change_external_forward", "rename_forward") and "triggers" not in snapshot:
+            if kind in ("preset_forward", "change_protocol_forward", "change_external_forward", "rename_forward") and "triggers" not in snapshot:
                 return stop("ポートトリガーの着信範囲を確認できません。")
             new_port = change.get("new_internal_port", local[0])
             destination = change.get("new_lan_ipv4", ip)
@@ -124,6 +128,11 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                     return stop("ポートトリガーの着信範囲を確認できません。")
                 candidate.update(external_port=start, internal_port=start, external_port_end=last)
                 result["warnings"].append("範囲全体を置き換えます。外部から接続できるポートが変わる場合があります。")
+            if kind == "preset_forward":
+                name = change["service_preset"]
+                candidate = forward_presets.expand(dict(kind="add_static_forward", lan_ipv4=ip, service_preset=name))
+                forward_presets.ensure_unique(forwards, name, row)
+                result["warnings"].append("サービス名・内外ポート・プロトコルをまとめて置き換えます。公開先を確認してください。")
             # Reuse creation checks with only the selected row removed.
             reduced = dict(snapshot, forwarded=dict(snapshot["forwarded"],
                            rules=[r for r in forwards if r is not row]))
@@ -132,6 +141,11 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
                 return stop("変更後の転送先、予約、ポート競合を確認してください。")
             after = dict(before, internal_port=new_port, lan_ipv4=destination,
                          external_port=candidate["external_port"], protocol=candidate["protocol"])
+            if kind == "preset_forward":
+                before["service_preset"] = name if row["serviceType"] == name else None
+                after = dict(checked["after_proposed"], lan_ipv4=ip, active=row["active"], service_preset=name)
+                if end != port:
+                    before["port_count"] = end - port + 1
             if kind == "rename_forward":
                 before["label_changed"] = False
                 after["label_changed"] = row["serviceType"] != label

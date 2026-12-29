@@ -70,7 +70,7 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
             if source=="static" and isinstance(forwarded,dict) and forwarded.get("active") is False:
                 enabled=False
             d["port_rules"].append({"source":source,"enabled":enabled,
-                  "protocol":proto.upper() if isinstance(proto,str) and proto.upper() in ("UDP","TCP","BOTH") else None,
+                  "protocol":proto.upper() if isinstance(proto,str) and proto.upper() in ("UDP","TCP","TCP/UDP","BOTH") else None,
                   "external_ports":ports(rule.get("externalPort")),
                   "internal_ports":ports(rule.get("localPort") if source=="static" else rule.get("internalPort"))})
     sorted_items=sorted(result.items(),key=lambda x:(not bool(x[1]["port_rules"]),

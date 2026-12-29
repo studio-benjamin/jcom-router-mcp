@@ -337,6 +337,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
+| `preview_existing_rule` | `preset_forward` | lan_ipv4, external_port, protocol, service_preset（現在のルールが範囲なら external_port_end も必須） |
 | `preview_existing_rule` | `change_external_forward` | lan_ipv4, external_port, protocol, new_external_port |
 | `preview_existing_rule` | `change_protocol_forward` | lan_ipv4, external_port, protocol, new_protocol（範囲の場合は external_port_end も必須） |
 | `preview_existing_rule` | `rename_forward` | lan_ipv4, external_port, protocol, new_rule_label（範囲の場合は external_port_end も必須） |
@@ -355,6 +356,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 | `preview_router_setting` | `set_alg` | service（ftp、tftp、sip、ipsec）, active（真偽値） |
 
 ```sh
+python3 jcom_router.py preview-rule preset_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --service-preset HTTPS
 python3 jcom_router.py preview-rule change_external_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-external-port 55002
 python3 jcom_router.py preview-rule change_protocol_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-protocol TCP
 python3 jcom_router.py preview-rule rename_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-rule-label example
@@ -370,7 +372,8 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 
 `preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
 
-- `change_external_forward` は単一転送の外部ポートのみ、`change_protocol_forward` は単一・範囲転送のTCPまたはUDPだけを変更します。変更後の条件で常設転送、UPnP、ポートトリガーと照合します。元の通信が止まり、別のサービスが公開される場合があります。
+- `change_external_forward` は単一転送の外部ポートのみ、`change_protocol_forward` は単一・範囲転送のプロトコルだけを変更します。選択肢は `TCP`、`UDP`、両方を同時に指定する `TCP/UDP` です。変更後の条件で常設転送、UPnP、ポートトリガーと照合します。元の通信が止まり、別のサービスが公開される場合があります。
+- `preset_forward` は既存の転送先と有効状態を維持し、名前・内外ポート・プロトコルを下記のサービス定義で一括変更します。対象の指定には変更前のポートとプロトコルを使います。プレビューで変更後の全項目を確認してください。
 - `rename_forward` はカスタム名だけを変更します。新名は英数字・ハイフン・下線の1〜32文字です。大文字小文字を区別せず他のルールと重複する名前を拒否します。定義済みサービスの選択によるポートやプロトコルの自動変更は行いません。新名は引数に含まれるため秘密を使わないでください。応答には新旧の名前を出さず、`label_changed` で差分を示します。
 - `retarget_forward` は単一ポートまたは範囲転送の既存ルールの宛先IPだけを変更します。変更先は同じLANで管理画面が指定できる末尾1〜254のアドレスに限定し、上位3オクテットとルーターのサブネットを確認します。接続中の端末とIP予約の一致、常設転送・UPnP・トリガーとの競合を再照合します。有効な転送では外部からの通信が別の端末に届くため、公開先を確認してください。
 - `resize_forward` は既存の内外同一ポートの転送を1件だけ変更します。現在の開始・終了を完全一致で指定し、新しい内外共通の範囲を `new_range_start` と `new_range_end` で指定します。単一から範囲への拡張と、範囲から単一への縮小では、単一側の開始と終了を同じ番号にします。端末・プロトコル・有効状態は変わりません。範囲拡大で意図しないサービスが公開されないよう、変更前後のポート数と範囲を確認してください。
@@ -1009,9 +1012,27 @@ python3 jcom_router.py apply add_static_forward --router 192.168.1.1 --target 19
 | kind | confirm 以外の必須引数 |
 |---|---|
 | `reserve_ip` | `kind`, `lan_ipv4` |
-| `add_static_forward` | `kind`, `lan_ipv4`, `external_port`, `internal_port`, `protocol`（TCPかUDP）, `rule_label` |
+| `add_static_forward` | `kind`, `lan_ipv4`, `external_port`, `internal_port`, `protocol`（TCP、UDP、TCP/UDP）, `rule_label` |
+| `add_static_forward`（定義済み） | `kind`, `lan_ipv4`, `service_preset` |
 
 範囲を追加する場合は、プレビュー・下書き・承認後の追加で同じ `external_port_end`（CLIは `--external-port-end`）を指定します。`external_port` と `internal_port` を同じ開始番号にし、終了番号は内外共通です。たとえば55000〜55010は両端を含む11ポートです。省略時は従来どおり単一ポートです。常設転送・UPnP・トリガーの着信範囲と重なる場合は同じプロトコルでの追加を拒否します。範囲全体が公開対象になるため、必要なポートを確認してください。
+
+### 常設転送のプロトコルと定義済みサービス
+
+`TCP/UDP` は両方の通信を1件の常設ルールで扱います。片方だけでも既存の転送と競合すれば追加できません。期限付きUPnPには使えません。
+
+管理画面と同じサービスを選ぶには、手入力のポート・プロトコル・ルール名を省き、`service_preset` を指定します。追加時は以下の下書きで転送先と公開範囲を確認し、実際の送信には通常の新規追加と同じ個別承認が必要です。実機書き込みは未検証です。
+
+```sh
+python3 jcom_router.py prepare add_static_forward --router 192.168.1.1 --target 192.168.1.20 --service-preset HTTPS
+```
+
+| プロトコル | サービス名と内外共通ポート |
+|---|---|
+| TCP | HTTP 80、HTTPS 443、FTP 20〜21、SMTP 25、POP3 110、NNTP 119、Telnet 23、IRC 194、Finger 79、Gopher 70、LDAP 389、UUCP 540、RDP 3389 |
+| UDP | TFTP 69、SNMP 161〜162 |
+
+定義は管理画面の選択肢です。公開の安全性やサービスの動作は保証されません。特に管理用サービスをインターネットへ直接公開しないでください。
 
 ### 送信結果の見方
 

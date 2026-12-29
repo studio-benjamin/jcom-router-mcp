@@ -9,6 +9,7 @@ import re
 
 from audit import ip_address, ports
 from change_plan import preview
+import forward_presets
 
 FIRMWARE = "2.1.5"
 CONTRACTS = {
@@ -78,6 +79,9 @@ def prepare(res, change, firmware):
     forwards = _table(res, "forwarded")
     upnp = _table(res, "upnp")
     result = preview(res, change)
+    preset = change.get("service_preset")
+    if preset is not None:
+        change = forward_presets.expand(change)
     kind = change["kind"]
     ip = result["lan_ipv4"]
     reasons = result["warnings"]
@@ -134,7 +138,7 @@ def prepare(res, change, firmware):
     else:
         proposed = result["after_proposed"]
         result["request_body_preview"] = {
-            "active": True, "serviceType": "<operator-defined rule label>",
+            "active": True, "serviceType": preset or "<operator-defined rule label>",
             "localPort": {"start": change["internal_port"], "end": proposed.get("internal_port_end", change["internal_port"])},
             "externalPort": {"start": change["external_port"], "end": proposed.get("external_port_end", change["external_port"])},
             "ipAddress": ip, "protocol": change["protocol"]}
@@ -151,6 +155,10 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         raise ValueError("実験的な設定追加を明示承認してください。")
     kind = change.get("kind") if isinstance(change, dict) else None
     if kind == "add_static_forward":
+        if "service_preset" in change:
+            if rule_label is not None:
+                raise ValueError("定義済みサービスの名前は変更できません。")
+            rule_label = change["service_preset"]
         if not isinstance(rule_label, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", rule_label):
             raise ValueError("ルール名は英数字・ハイフン・下線の1〜32文字で指定してください。")
     elif rule_label is not None:

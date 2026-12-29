@@ -1,12 +1,20 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
 from audit import ip_address, rows, ports
 import port_trigger
+import forward_presets
 
 KINDS=("reserve_ip","add_static_forward")
 
 def preview(res, change):
     if not isinstance(change, dict) or change.get("kind") not in KINDS:
         raise ValueError("変更種類は reserve_ip / add_static_forward のいずれかです。")
+    if "service_preset" in change:
+        expanded = forward_presets.expand(change)
+        result = preview(res, expanded)
+        result["after_proposed"]["service_preset"] = change["service_preset"]
+        if result["status"] == "ready_for_manual_apply":
+            forward_presets.ensure_unique(rows(res["forwarded"]), change["service_preset"])
+        return result
     kind=change["kind"]
     expected={"kind","lan_ipv4"}|({"external_port","internal_port","protocol"} if kind=="add_static_forward" else set())
     if kind == "add_static_forward" and "external_port_end" in change:
@@ -40,8 +48,8 @@ def preview(res, change):
         return result
 
     a,b,proto=change["external_port"],change["internal_port"],change["protocol"]
-    if any(type(p) is not int or not 1<=p<=65535 for p in (a,b)) or proto not in ("TCP","UDP"):
-        raise ValueError("ポートは1〜65535、プロトコルはTCPまたはUDPです。")
+    if any(type(p) is not int or not 1<=p<=65535 for p in (a,b)) or proto not in port_trigger.PROTOCOLS:
+        raise ValueError("ポートは1〜65535、プロトコルはTCP、UDP、TCP/UDPです。")
     end = change.get("external_port_end", a)
     if type(end) is not int or not a <= end <= 65535 or (end != a and a != b):
         raise ValueError("範囲転送は内外の開始ポートを揃え、終了を開始以上65535以下にしてください。")
@@ -60,14 +68,14 @@ def preview(res, change):
             if ext is None or ext[1] < a or end < ext[0]:
                 continue
             known=str(rule.get("protocol") or "").upper()
-            if known in ("TCP","UDP") and known!=proto:
+            if known in ("TCP","UDP") and proto in ("TCP","UDP") and known!=proto:
                 continue
             dst=ports(rule.get("localPort") if origin=="static" else rule.get("internalPort"))
             if (origin=="static" and rule.get("ipAddress")==ip and ext==[a,end]
                 and dst==[b,local_end] and known==proto and rule.get("active") is True):
                 exact_count+=1
             else:
-                conflicts.append({"source":origin,"protocol":known if known in ("TCP","UDP","BOTH") else None,
+                conflicts.append({"source":origin,"protocol":known if known in ("TCP","UDP","TCP/UDP","BOTH") else None,
                                   "external_range":ext,"active":rule.get("active") is True})
     if "triggers" in res:
         for trigger in port_trigger.describe(res["triggers"])["entries"]:

@@ -66,7 +66,8 @@ def coverage(section=None, screen=None):
                     status = "session"
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create"):
                     status = "experimental_create"
-                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update")):
+                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"),
+                                       ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "service" and name in (
                         "portforwarding_patch", "portforwarding_delete_one",

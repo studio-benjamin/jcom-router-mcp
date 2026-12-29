@@ -222,3 +222,47 @@ class Tests(unittest.TestCase):
         result = self.launch(["apply-rule", "delete_reservation", *ROUTER, "--target", IP, ENABLE, "--confirm"])
         self.assertTrue(result[1]["changes_applied"])
         self.assertEqual(self.writes, [("DELETE", R + "/7", {})])
+
+    def test_mcp_initial_frequency(self):
+        path = "/network/docsis/initialFrequency"
+        self.data[path] = {"initialFrequency": 100}
+        self.after[path] = {"initialFrequency": 101}
+        msg = call("preview_router_setting", {"kind": "initial_frequency", "frequency_mhz": 101})
+        first, last = self.launch(MCP + [ENABLE], msg, approval())
+        self.assertIn("再起動", first["content"][0]["text"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", path, self.after[path])])
+        self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli_frequency_defaults_and_lost_response(self):
+        path = "/network/docsis/initialFrequency"
+        self.data[path] = {"initialFrequency": "100"}
+        args = ["apply-setting", "initial_frequency", *ROUTER, "--frequency-mhz", "101"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.fail_write = True
+        self.after[path] = None
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
+        self.assertEqual(self.writes, [("PUT", path, {"initialFrequency": "101"})])
+
+    def test_cli_and_mcp_line_reports(self):
+        self.data.update({
+            "/network/docsis/channel": {"downstream": [{"channel": 1, "snrLevel": "36.5"}],
+                                        "upstream": [{"channel": 2, "powerLevel": 42}]},
+            "/network/docsis/procedure": {"registration": "Completed"},
+            "/network/docsis/initialFrequency": {"initialFrequency": 100},
+            "/network/docsis/mta/line": [{"lineno": 1, "hookState": False, "phone": "private-label"}],
+            "/network/docsis/mta/procedure": {"dhcp": "Completed", "callServer": "private-label"}})
+        for command, name in (("docsis", "read_docsis_signal"), ("mta", "read_mta_status")):
+            code, cli = self.launch([command, *ROUTER])
+            self.assertEqual(code, 0)
+            reply, = self.launch(MCP, call(name, {}))
+            self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+            if command == "docsis":
+                self.assertEqual(cli["downstream"][0]["snr_db"], 36.5)
+                self.assertEqual(cli["procedure"]["registration"], "Completed")
+            else:
+                self.assertEqual(cli["lines"], {"1": None, "2": "off_hook"})
+                self.assertIsNone(cli["procedure"]["callServer"])
+        self.assertFalse(self.writes)

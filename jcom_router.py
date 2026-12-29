@@ -17,6 +17,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
+from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
 from change_contract import prepare, apply_creation
@@ -95,7 +96,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, changes=None, approved=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, changes=None, approved=None, line_report=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -107,11 +108,15 @@ class Router:
         if not isinstance(self.token, str) or not self.token:
             raise RuntimeError("ログインできません。管理画面の認証情報を確認してください。")
         try:
-            if operation is not None or setting is not None or screen is not None:
+            if operation is not None or setting is not None or screen is not None or line_report is not None:
                 about = self._request("/gateway/about", auth=True)
                 model = about.get("modelName")
                 if model!="HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
+                if line_report is not None:
+                    if line_report not in ("docsis", "mta"):
+                        raise ValueError("未対応の回線照会です。")
+                    return read_docsis(self._request) if line_report == "docsis" else read_mta(self._request)
                 if screen is not None:
                     return read_screen(self._request, screen)
                 if setting is not None:
@@ -234,11 +239,19 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "再起動予定またはUPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
+                        "frequency_mhz": {"type": "integer", "minimum": FREQUENCY_MIN, "maximum": FREQUENCY_MAX},
                         "day": {"enum": list(DAYS)}, "start_time": {"type": "string", "description": "毎正時 HH:00"}},
-                       ["kind", "active"])
+                       ["kind"])
+SETTING_PREVIEW["inputSchema"]["oneOf"] = [
+    {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
+    {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
+    {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
+]
 LIVE = (
+    tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
+    tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
     tool("read_router_screen", "画面に関連する確認済みの読み取りだけをまとめ、匿名化した要約を取得。",
          {"screen": {"enum": list(READABLE_SCREENS)}}, ["screen"]),
     SETTING_PREVIEW,
@@ -408,11 +421,17 @@ def main():
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
     l=sub.add_parser("catalog",help="対応する操作の一覧。接続しない")
     l.add_argument("--category",choices=CATEGORIES)
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    for command, hint in (("docsis", "DOCSISの信号レベル・接続手順を確認"),
+                          ("mta", "電話回線の受話器状態・起動手順を確認")):
+        ds = sub.add_parser(command, help=hint)
+        ds.add_argument("--router", required=True)
+        ds.add_argument("--http", action="store_true")
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
-    sp.add_argument("--active", required=True, choices=("on", "off"))
+    sp.add_argument("--frequency-mhz", type=int)
+    sp.add_argument("--active", choices=("on", "off"))
     sp.add_argument("--day", choices=DAYS)
     sp.add_argument("--start-time")
     screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
@@ -489,6 +508,7 @@ def main():
                     keychain_password(args.keychain_account, args.keychain_service),
                     include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
                     audit=(audit or {}) if name=="audit_router_inventory" else None,
+                    line_report={"read_docsis_signal": "docsis", "read_mta_status": "mta"}.get(name),
                     screen=audit["screen"] if name == "read_router_screen" else None,
                     changes=changes,
                     setting=audit if name == SETTING_PREVIEW["name"] else None,
@@ -554,8 +574,10 @@ def main():
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
             setting = None
             if args.command in ("preview-setting", "apply-setting"):
-                setting = {"kind": args.kind, "active": args.active == "on"}
-                for key in ("day", "start_time"):
+                setting = {"kind": args.kind}
+                if args.active is not None:
+                    setting["active"] = args.active == "on"
+                for key in ("day", "start_time", "frequency_mhz"):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None
@@ -569,7 +591,9 @@ def main():
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
             changes = ChangeSession() if update_enabled else None
-            value = router.diagnostics(username, password, changes=changes, operation=getattr(args,"operation",None),change=change,
+            value = router.diagnostics(username, password, changes=changes,
+                                       line_report=args.command if args.command in ("docsis", "mta") else None,
+                                       operation=getattr(args,"operation",None),change=change,
                                        screen=getattr(args, "screen", None), setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
                                        rule_label=getattr(args,"rule_label",None))

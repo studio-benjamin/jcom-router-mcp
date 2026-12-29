@@ -3,9 +3,10 @@ import re
 
 from change_contract import FIRMWARE
 from inventory import CATALOG
+from docsis import frequency_mhz
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-READS = {"reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get"}
+READS = {"reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
 def valid_time(value):
@@ -16,6 +17,23 @@ def preview_setting(request, change, firmware, *, capture=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if kind == "initial_frequency":
+        mhz = change.get("frequency_mhz")
+        if (set(change) != {"kind", "frequency_mhz"} or type(mhz) is not int
+                or frequency_mhz({"initialFrequency": mhz}) is None):
+            raise ValueError("初期周波数は85〜1002 MHzの整数で指定してください。")
+        data = request(CATALOG[READS[kind]]["path"], auth=True)
+        current = frequency_mhz(data)
+        if current is None or set(data) != {"initialFrequency"}:
+            raise RuntimeError("初期周波数の単位または設定形式を確認できません。")
+        if capture is not None:
+            capture.update(data)
+        return {"kind": kind, "before": {"frequency_mhz": current},
+                "after_proposed": {"frequency_mhz": mhz},
+                "status": "already_configured" if mhz == current else "preview_only",
+                "changes_applied": False, "write_attempted": False, "can_apply": False,
+                "write_verified_on_device": False,
+                "warnings": ["初期周波数の変更で再起動や回線切断が起きる可能性があります。事業者の指定値を確認してください。"]}
     scheduled = kind == "reboot_schedule"
     fields = {"kind", "active"} | ({"day", "start_time"} if scheduled else set())
     if not isinstance(kind, str) or kind not in READS or set(change) != fields or type(change["active"]) is not bool:

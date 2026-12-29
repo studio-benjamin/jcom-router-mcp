@@ -60,6 +60,12 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind == "initial_frequency":
+        value = change["frequency_mhz"]
+        if isinstance(data["initialFrequency"], str):
+            value = str(value)
+        expected = {"initialFrequency": value}
+        return Plan(path, "PUT", dict(expected), path, data, expected, [])
     expected = dict(data, active=change["active"])
     if kind == "reboot_schedule":
         expected.update(day=[change["day"]], startTime=change["start_time"])

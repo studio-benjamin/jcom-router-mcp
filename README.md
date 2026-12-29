@@ -8,7 +8,9 @@
 | `read_router_screen` | 画面名から関連する確認済みの読み取りをまとめて実行 |
 | `apply_existing_change` | 実験用の起動オプション指定時のみ。承認済みの差分1件を再照合し送信（実機書込未検証） |
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
-| `preview_router_setting` | 再起動予定・UPnPの差分確認（送信不可） |
+| `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
+| `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
+| `preview_router_setting` | 初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -77,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、実験的な既存設定変更6、未確認207です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、実験的な既存設定変更7、未確認206です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -85,9 +87,22 @@ python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
 
+## 回線の信号値と電話回線の状態を調べる
+
+```sh
+python3 jcom_router.py docsis --router 192.168.1.1
+python3 jcom_router.py mta --router 192.168.1.1
+```
+
+MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます。確認済みの読み取り先を使い、画面コードで確認した項目に絞って表示します。新しい表示処理はモックで検証済みで、実機画面との数値照合は未実施です。
+
+- `docsis` は上下りの電力レベル（dBmV）、下りのSNR（dB）、訂正可能・訂正不能なエラー件数を返します。エラーの配列と下りチャネルの件数が一致しない場合は対応付けを行いません。周波数・帯域幅に単位の記載がない場合は単位を推測しません。エラー件数だけでは発生率や障害原因を判断できません。
+- `mta` の `on_hook` は受話器を置いた状態、`off_hook` は受話器を上げた状態です。通話成立は判別できません。電話番号や接続先は表示しません。
+- `null` は取得できなかった値や未対応の形式です。`unavailable` には取得できなかった操作や項目を記載します。
+
 ## 既存設定の変更を事前に確認する
 
-次の6操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の7操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -96,6 +111,7 @@ python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 | `preview_existing_rule` | `edit_reservation` | lan_ipv4, new_lan_ipv4 |
 | `preview_existing_rule` | `delete_reservation` | lan_ipv4 |
 | `preview_router_setting` | `reboot_schedule` | active（真偽値）, day（mon〜sun）, start_time（00:00〜23:00の毎正時） |
+| `preview_router_setting` | `initial_frequency` | frequency_mhz（85〜1002の整数） |
 | `preview_router_setting` | `upnp` | active（真偽値） |
 
 ```sh
@@ -106,6 +122,8 @@ python3 jcom_router.py preview-setting upnp --router 192.168.1.1 --active off
 ```
 
 `preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。単一ポートの転送のみ対象です。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
+
+初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。
 
 ### 実験的な既存設定の変更（実機書込未検証）
 
@@ -195,7 +213,7 @@ python3 jcom_router.py status --router 192.168.1.1
 |---|---|---|
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動予定変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
-| line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 回線設定変更は未実装 |
+| line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | SSID・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPの有効・無効を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | 許可リスト、制限、VPNなどの変更は未実装 |

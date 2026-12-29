@@ -215,7 +215,7 @@ class Tests(MockRouterCase):
                 self.assertEqual(code, 0)
                 reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
                 self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
-                self.assertEqual(cli["settings"], {"log_count": 1} if name == "log_get_type"
+                self.assertEqual(cli["settings"], {"log_count": 1, "severity_counts": {"unknown": 1}} if name == "log_get_type"
                                  else {"json_field_count": 2})
                 for secret in ("hidden", "Test_Log-1", "Xx"):
                     self.assertNotIn(secret, str(cli))

@@ -48,6 +48,33 @@ class LogScreenTests(MockRouterCase):
             self.assertNotIn(secret, str(reply))
         self.assertFalse(self.writes)
 
+    def test_severity_counts_are_separate_and_redacted(self):
+        rows = [dict(severity=value, datetime="private-time", msg="private-message")
+                for value in (" WARN ", "warning", "Err", "private-level", 3, True, {}, "critical error")]
+        self.data[LOG] = dict(FILTER, log=rows + [None, {}])
+        self.data[NAMED] = dict(FILTER, log=[dict(severity="Info"), dict(severity="DEBUG")])
+        code, result = self.launch(CLI + ["--named-log"])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen=SCREEN, named_log=True)))
+        self.assertEqual(result, json.loads(reply["content"][0]["text"]))
+        normal, named = (result["panels"][key] for key in ("log_get", "log_get_type"))
+        self.assertEqual(normal["severity_counts"], dict(warning=2, error=1, unknown=7))
+        self.assertEqual(named["severity_counts"], dict(info=1, debug=1))
+        self.assertTrue(named["filters_match"])
+        self.assertNotIn("private-", str(reply))
+        self.assertFalse(self.writes)
+
+    def test_empty_missing_and_failed_log_arrays(self):
+        for data, expected in [(dict(FILTER, log=[]), {}), (FILTER, None),
+                               (dict(FILTER, log=[], success=False), None),
+                               (dict(FILTER, log=[], error="private-message"), None)]:
+            self.data[LOG] = data
+            _, result = self.launch(CLI)
+            panel = result["panels"]["log_get"]
+            self.assertEqual(panel.get("severity_counts"), expected)
+            self.assertEqual(panel.get("entry_count"), 0 if expected == {} else None)
+        self.assertFalse(self.writes)
+
     def test_partial_and_different_filters(self):
         for data, expected in [(dict(FILTER, period=1, log=[]), False), ({"log": ["secret"]}, None)]:
             self.data[NAMED] = data

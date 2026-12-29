@@ -114,7 +114,7 @@ WAN接続方式の検出は回線側に通信が発生する可能性があり�
 
 | CLIの `get` / MCPの `read_router_configuration` の操作名 | 必要な環境変数 | 返す情報 |
 |---|---|---|
-| `log_get_type` | `JCOM_UI_LOG_NAME`（英字で始まる半角英数字・ハイフン・下線の計32文字以内。分類番号は不可） | `log` 配列の件数 |
+| `log_get_type` | `JCOM_UI_LOG_NAME`（英字で始まる半角英数字・ハイフン・下線の計32文字以内。分類番号は不可） | `log` 配列の件数と重要度別の内訳 |
 | `legaldoc_privacy_get` | `JCOM_UI_COUNTRY_CODE`（半角英字2〜3文字） | プライバシー文書照会のJSONの最上位項目数 |
 | `legaldoc_terms_get` | `JCOM_UI_COUNTRY_CODE`（半角英字2〜3文字） | 利用規約照会のJSONの最上位項目数 |
 
@@ -440,6 +440,10 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。
 
 ### 日時とログの抽出
+
+CLI の `get log_get` と MCP の `read_router_configuration`（`operation=log_get`）では、`settings.entry_count` が取得した行数、`settings.severity_counts` が重要度別の件数です。`LOG_ANALYSIS` 画面でも通常ログと種別指定ログを別々に集計します。追加の通信や抽出条件の変更は不要です。
+
+管理画面の `severity` 列の英字表記を大文字・小文字を区別せずに集計します。例えば `WARN` と `Warning` が各1行、数値が1行なら `{"warning":2,"unknown":1}` です。数値の意味は未確認です。欠損や未知の表記も `unknown` に含め、本文や日時は返しません。取得した配列が空なら `{}`、配列を取得できなければ集計項目を返しません。
 
 種別指定ログと通常ログを比較するには、管理画面で確認したログ名をローカルの `JCOM_UI_LOG_NAME` に設定し、HTTPSでCLIの `screen LOG_ANALYSIS --named-log` に接続先を指定するか、MCPの `read_router_screen` に `{"screen":"LOG_ANALYSIS","named_log":true}` を渡します。指定時だけ追加GETを1回行います。実機未検証です。
 

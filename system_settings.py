@@ -22,6 +22,24 @@ ZONE_COUNT = len(ZONES)
 DST = {z["zone_index"] for z in ZONES if z["dst_supported"]}
 
 
+# LogAnalysis displays severity verbatim. Do not infer a numeric encoding.
+_SEVERITIES = ("emergency", "alert", "critical", "error", "warning", "notice", "info", "debug")
+_ALIASES = {"emerg": "emergency", "crit": "critical", "err": "error",
+            "warn": "warning", "informational": "info"}
+
+
+def severity_counts(rows):
+    counts = {}
+    for row in rows:
+        value = row.get("severity") if isinstance(row, dict) else None
+        label = value.strip().lower() if isinstance(value, str) and value.isascii() else ""
+        label = _ALIASES.get(label, label)
+        if label not in _SEVERITIES:
+            label = "unknown"
+        counts[label] = counts.get(label, 0) + 1
+    return counts
+
+
 def _host(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 32 or not value.isascii():
         return False

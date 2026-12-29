@@ -41,7 +41,8 @@ def read(request, operation, firmware, *, compare_filters=False):
         if operation == "log_get_type":
             if not isinstance(data.get("log"), list):
                 raise ValueError
-            result["settings"] = {"log_count": len(data["log"])}
+            result["settings"] = {"log_count": len(data["log"]),
+                                  "severity_counts": system_settings.severity_counts(data["log"])}
             if compare_filters:
                 try:
                     result["settings"]["filters"] = system_settings.summary(system_settings.settings("log_get", data))

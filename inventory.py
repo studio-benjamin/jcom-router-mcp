@@ -141,8 +141,11 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
             settings = system_settings.summary(system_settings.settings(operation, data))
         except ValueError:
             settings = {"format_unavailable": True}
-        if operation == "log_get" and isinstance(data, dict) and isinstance(data.get("log"), list):
+        if (operation == "log_get" and isinstance(data, dict) and isinstance(data.get("log"), list)
+                and data.get("success", True) is True
+                and not {"error", "errors", "errorCode", "failure"}.intersection(data)):
             settings["entry_count"] = len(data["log"])
+            settings["severity_counts"] = system_settings.severity_counts(data["log"])
         return {"operation": operation, "category": "system", "settings": settings,
                 "changes_applied": False, "note": "ログ本文、現在時刻と同期先は非表示です。"}
     if operation == "ssid_bandsteering_get":

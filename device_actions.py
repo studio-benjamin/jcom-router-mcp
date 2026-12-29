@@ -6,6 +6,7 @@ import wifi_schedule
 import supplemental_reads
 import guest_delete
 import guest_edit
+import primary_edit
 import firewall
 import usb_eject
 import private_export
@@ -22,7 +23,7 @@ REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 NO_ARGUMENTS = (*FIXED, *parental.ACTIVE_MODES, *network_options.TIMER_ACTIONS, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
-ACTIONS = (*NO_ARGUMENTS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
+ACTIONS = (*NO_ARGUMENTS, ipv6_settings.ACTIVE, *network_options.PORT_ACTIONS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, *primary_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
 def identity(about):
@@ -42,6 +43,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
         fields = {"kind", "interface_id", "ssid_index"}
     if kind == usb_eject.KIND:
         fields = {"kind", "usb_id"}
+    if kind in primary_edit.FIELDS:
+        fields = {"kind", *primary_edit.FIELDS[kind]}
     if kind in guest_edit.FIELDS:
         fields = {"kind", *guest_edit.FIELDS[kind]}
     if kind == firewall.DELETE:
@@ -67,6 +70,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
         return network_options.preview_management(request, catalog, change, capture)
     if kind in wifi_schedule.FIELDS:
         return wifi_schedule.preview(request, supplemental_reads.READS[wifi_schedule.READ][1], change, capture)
+    if kind in primary_edit.FIELDS:
+        return primary_edit.preview(request, catalog, change, capture)
     if kind in guest_edit.FIELDS:
         return guest_edit.preview(request, catalog["interface_get"]["path"], change, capture)
     if kind == guest_delete.KIND:
@@ -126,6 +131,8 @@ def execute(request, catalog, plan, result, captured, fetch=None):
         return dlna.execute(request, plan, result, captured["share_payload"])
     if result["kind"] in dlna.ACTIONS:
         return dlna.execute(request, plan, result, captured["dlna_payload"])
+    if result["kind"] in primary_edit.FIELDS:
+        return primary_edit.execute(request, catalog, plan, result, captured["primary_payload"])
     if result["kind"] in guest_edit.FIELDS:
         return guest_edit.execute(request, plan, result, captured["guest_payload"])
     if result["kind"] == guest_delete.KIND:

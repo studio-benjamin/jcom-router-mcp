@@ -80,7 +80,8 @@ class Tests(MockRouterCase):
             self.assertEqual(data["without_screen"], 0)
             if screen == "UPNP":
                 group = data["groups"][-1]
-                self.assertIsNone(group["cli_apply"])
+                self.assertEqual((group["cli_preview"], group["cli_apply"]), ("preview-upnp", "apply-upnp"))
+                self.assertEqual({r["cli_operation"] for r in group["entries"]}, {"add", "remove"})
                 self.assertEqual(group["opt_in"], "--enable-temporary-forwarding")
                 self.assertEqual({r["mcp_apply"] for r in group["entries"]},
                                  {"apply_temporary_port_forward", "remove_own_port_forward"})

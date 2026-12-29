@@ -224,8 +224,8 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
-- `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作183件、既存ルール13件、新規予約・常設転送2件、MCP専用のUPnP操作2件の計200件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
+- 画面を絞らない場合は、設定や本体操作183件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計200件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -1450,9 +1450,20 @@ CLIでは `python3 jcom_router.py upnp-mapping --router 192.168.1.1 --port 55000
 
 ## 試験機能：この端末への期限付きポート転送
 
+CLIの比較例です。指定したルーターのUPnP転送を照会します。追加と削除は別々の例で、既存転送があれば追加を拒否し、自端末宛てで識別名が一致する転送がなければ削除を拒否します。
+
+```sh
+python3 jcom_router.py preview-upnp add --router 192.168.1.1 --protocol TCP --port 55000 --internal-port 5000 --seconds 300
+python3 jcom_router.py preview-upnp remove --router 192.168.1.1 --protocol TCP --port 55000
+```
+
+`preview-upnp` は常に照会のみです。`apply-upnp` も既定は比較のみです。実行には `--enable-temporary-forwarding` と `--confirm` の両方を付け、端末で管理者認証後に差分を確認し、`APPLY` と入力します。送信直前に再照会し、追加先が使用中になった場合や削除対象の内部ポート・有効状態・識別名が変わった場合は停止します。残り秒数の減少は許容し、増加や無期限への変更は拒否します。同じ内容のルールへの入れ替わりは検出できません。
+
+CLI・MCPとも変更にはHGJ310V4 2.1.5のHTTPS管理者認証が必要です。UPnP通信自体は暗号化されません。今回のCLI書き込みは実機未検証です。
+
 既にUPnPが有効で期限付きルールをサポートする機器に限り、実機MCPの起動引数に `--enable-temporary-forwarding` を追加すると、`apply_temporary_port_forward` と `remove_own_port_forward` を明示的に使えます。自分が管理するLANでのみ利用してください。
 
-- 開くのは1ルールずつ、MCPが動く端末宛てのみです。1024〜65535のポートとTCP/UDPの片方、60〜3600秒の有効期間を指定。既存ルールの上書き、人の端末への転送、UPnPの有効化、DMZ・WAN管理・ファイアウォールの変更は行いません。
+- 開くのは1ルールずつ、CLIまたはMCPが動く端末宛てのみです。1024〜65535のポートとTCP/UDPの片方、60〜3600秒の有効期間を指定。既存ルールの上書き、人の端末への転送、UPnPの有効化、DMZ・WAN管理・ファイアウォールの変更は行いません。
 - 追加の正常応答後に転送先・識別名・期限を読み直し、対象が一致して期限が0または指定秒数を超える場合に限り、既存の取り消し処理で削除して停止します。HGJ310V4の検証機（2.1.5）では**期限付きとして維持できず、取り消しを確認済み**です。恒久的な転送とIP予約はJ:COM公式アプリで設定してください。
 - 削除前に自端末宛て・識別名の一致・内部ポート1024以上を確認します。重複項目や不明な応答では削除しません。変更応答が不明な場合は1回読み戻し、再送しません。無期限の転送が残る可能性があるため、管理画面で状態を確認してください。
 - インターネットに公開してよいサービスだけを選び、所有者の明示承認を受けてください。管理者のID・パスワードそのものを書き換える機能はありません。

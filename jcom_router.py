@@ -149,7 +149,9 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None, temporary=False):
+        if temporary and not self.base.startswith("https://"):
+            raise ValueError("期限付き転送の管理者認証にはHTTPSが必要です。")
         if screen == "LOG_ANALYSIS" and (screen_options or {}).get("named_log"):
             scoped_reads.path_for("log_get_type", https=self.base.startswith("https://"))
         if operation in scoped_reads.READS:
@@ -165,7 +167,7 @@ class Router:
         if not isinstance(self.token, str) or not self.token:
             raise RuntimeError("ログインできません。管理画面の認証情報を確認してください。")
         try:
-            if operation is not None or setting is not None or screen is not None or line_report is not None:
+            if temporary or operation is not None or setting is not None or screen is not None or line_report is not None:
                 about = self._request("/gateway/about", auth=True)
                 model = about.get("modelName")
                 if model!="HGJ310V4":
@@ -176,6 +178,10 @@ class Router:
                     return read_docsis(self._request) if line_report == "docsis" else read_mta(self._request)
                 software = about.get("software")
                 version = software.get("version") if isinstance(software, dict) else None
+                if temporary:
+                    if version != "2.1.5" or reply.get("readOnly", False) is not False:
+                        raise ValueError("期限付き転送には2.1.5の管理者とHTTPSが必要です。")
+                    return True
                 if screen is not None:
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
@@ -635,15 +641,16 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
          EXISTING_WRITE["name"], "--enable-experimental-changes"),
         (KINDS, "prepare", "apply", "prepare_router_change",
          STATIC_WRITE["name"], "--enable-experimental-creation"),
-        ((WRITE["name"], REMOVE["name"]), None, None, None, None, "--enable-temporary-forwarding"),
+        ((WRITE["name"], REMOVE["name"]), "preview-upnp", "apply-upnp", None, None, "--enable-temporary-forwarding"),
     ):
         entries = []
         for kind in sorted(kinds):
             if screen not in (None, "all") and kind not in by_kind:
                 continue
             entry = {"screens": by_kind.get(kind, [])}
-            if cli_apply is None:
+            if mcp_apply is None:
                 entry["mcp_apply"] = kind
+                entry["cli_operation"] = "add" if kind == WRITE["name"] else "remove"
             else:
                 entry["kind"] = kind
                 if kind in device_actions.ACTIONS:
@@ -744,6 +751,59 @@ def mcp(live=None, writers=None):
                         "error": {"code": -32600, "message": "Invalid request"}}
         print(json.dumps(response, ensure_ascii=False), flush=True)
 
+def prompt_credentials():
+    if not sys.stdin.isatty():
+        raise ValueError("実機操作はパスワードを非表示で入力できる端末から実行してください。")
+    username = input("管理ユーザー名: ").strip()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        password = getpass.getpass("管理パスワード: ")
+    if not username or not password:
+        raise ValueError("管理ユーザー名とパスワードを入力してください。")
+    return username, password
+
+
+def temporary_cli(args):
+    adding = args.operation == "add"
+    port, protocol = args.port, args.protocol
+    plan(port, protocol, args.internal_port)
+    if port < 1024:
+        raise ValueError("外部ポートは1024以上を指定してください。")
+    if adding:
+        if (args.internal_port is None or args.internal_port < 1024
+                or args.seconds is None or not 60 <= args.seconds <= 3600):
+            raise ValueError("内部ポートは1024〜65535、期限は60〜3600秒で指定してください。")
+    elif args.internal_port is not None or args.seconds is not None:
+        raise ValueError("削除では内部ポートと期限を指定できません。")
+    router = Router(args.router, https=True)
+    igd = IGD(router.gateway, router.opener)
+    before = igd.inspect_mapping(port, protocol)
+    if adding and before["mapping_exists"]:
+        raise ValueError("既存の転送を上書きできません。")
+    if not adding:
+        igd.check_removal(before)
+    preview = dict(operation=args.operation, before=before, status="preview_only",
+                   changes_applied=False, write_attempted=False, write_verified_on_device=False,
+                   after_proposed=dict(mapping_exists=adding, external_port=port, protocol=protocol))
+    if adding:
+        preview["after_proposed"].update(internal_port=args.internal_port, seconds=args.seconds,
+                                         targets_this_host=True)
+        preview["warnings"] = ["実行端末のサービスを外部に公開します。期限が守られず無期限に残る可能性があります。"]
+    else:
+        preview["warnings"] = ["転送先と識別名の一致だけでは作成者を証明できません。転送中の通信が切れる可能性があります。"]
+    if not (args.command == "apply-upnp" and args.enable_temporary_forwarding and args.confirm):
+        return preview
+    username, password = prompt_credentials()
+    router.diagnostics(username, password, temporary=True)
+    print(json.dumps(preview, indent=2, ensure_ascii=False), file=sys.stderr)
+    print("この差分を送信する場合のみ APPLY と入力してください。", file=sys.stderr)
+    if input().strip() != "APPLY":
+        raise ValueError("期限付き転送の変更を中止しました。")
+    if adding:
+        return igd.add_mapping(port, protocol, args.internal_port, args.seconds)
+    return igd.remove_own_mapping(port, protocol, expected=before)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--version", action="version", version=VERSION)
@@ -756,6 +816,16 @@ def main():
     mapping.add_argument("--router", required=True)
     mapping.add_argument("--port", type=int, required=True)
     mapping.add_argument("--protocol", choices=("TCP", "UDP"), required=True)
+    for command in ("preview-upnp", "apply-upnp"):
+        up = sub.add_parser(command, allow_abbrev=False, help="期限付きUPnP転送の比較。apply-upnpのみ承認後に変更")
+        up.add_argument("operation", choices=("add", "remove"))
+        up.add_argument("--router", required=True)
+        up.add_argument("--protocol", choices=("TCP", "UDP"), required=True)
+        up.add_argument("--port", type=int, required=True)
+        up.add_argument("--internal-port", type=int)
+        up.add_argument("--seconds", type=int)
+        up.add_argument("--enable-temporary-forwarding", action="store_true")
+        up.add_argument("--confirm", action="store_true")
     d = sub.add_parser("status", help="LAN内のルーターを診断する。設定変更なし")
     d.add_argument("--router", required=True)
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
@@ -969,7 +1039,10 @@ def main():
                     change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
                     prepare_change=name=="prepare_router_change", rule_preview=name==RULE_PREVIEW["name"])
             def write(**kw):
-                live("get_router_status")
+                if kw.get("confirm") is not True:
+                    raise ValueError("期限付き転送の追加を明示承認してください。")
+                router.diagnostics(args.keychain_account, keychain_password(args.keychain_account, args.keychain_service),
+                                   temporary=True)
                 return apply_temporary(router,**kw)
             def remove(port=None,protocol=None,confirm=False,**extra):
                 if extra or confirm is not True:
@@ -977,7 +1050,8 @@ def main():
                 p=plan(port,protocol)
                 if p["external_port"]<1024:
                     raise ValueError("ポートは1024〜65535に限定しています。")
-                live("get_router_status")
+                router.diagnostics(args.keychain_account, keychain_password(args.keychain_account, args.keychain_service),
+                                   temporary=True)
                 return IGD(router.gateway,router.opener).remove_own_mapping(port,protocol)
             writers={}
             if args.enable_temporary_forwarding:
@@ -1014,6 +1088,8 @@ def main():
                           and args.enable_experimental_changes and args.confirm)
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
+        elif args.command in ("preview-upnp", "apply-upnp"):
+            value = temporary_cli(args)
         elif args.command == "upnp-mapping":
             plan(args.port, args.protocol)
             router = Router(args.router)
@@ -1033,14 +1109,7 @@ def main():
                     value is not None for value in (args.external_port, args.external_port_end, args.internal_port, args.protocol, args.service_preset, getattr(args, "rule_label", None))):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
-            if not sys.stdin.isatty():
-                raise ValueError("実機操作はパスワードを非表示で入力できる端末から実行してください。")
-            username = input("管理ユーザー名: ").strip()
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", getpass.GetPassWarning)
-                password = getpass.getpass("管理パスワード: ")
-            if not username or not password:
-                raise ValueError("管理ユーザー名とパスワードを入力してください。")
+            username, password = prompt_credentials()
             setting = None
             if args.command in ("preview-setting", "apply-setting"):
                 setting = {"kind": args.kind}

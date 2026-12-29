@@ -208,12 +208,20 @@ class IGD:
         if current["mapping_exists"]:
             raise RuntimeError("削除を確認できません。再実行せず設定を確認してください。")
 
-    def remove_own_mapping(self, port, protocol):
-        current = self.inspect_mapping(port, protocol)
-        if not current["mapping_exists"]:
-            return {"changes_applied": False, "mapping_exists": False}
-        if (not current["targets_this_host"] or not current["matches_tool_label"]
-                or current["internal_port"] < 1024):
+    @staticmethod
+    def check_removal(current):
+        if (not current["mapping_exists"] or not current["targets_this_host"]
+                or not current["matches_tool_label"] or current["internal_port"] < 1024):
             raise RuntimeError("転送先または当ツールの識別名を確認できないため、削除しません。")
+
+    def remove_own_mapping(self, port, protocol, *, expected=None):
+        current = self.inspect_mapping(port, protocol)
+        if not current["mapping_exists"] and expected is None:
+            return {"changes_applied": False, "mapping_exists": False}
+        self.check_removal(current)
+        if expected is not None:
+            lease = current["reported_lease_seconds"]
+            if lease > expected["reported_lease_seconds"] or current != dict(expected, reported_lease_seconds=lease):
+                raise RuntimeError("確認後に転送内容が変わったため、削除しません。")
         self._delete_and_check(port, protocol)
         return {"changes_applied": True, "mapping_exists": False, "verified": True}

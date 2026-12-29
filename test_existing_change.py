@@ -192,6 +192,16 @@ class Tests(MockRouterCase):
             self.assertTrue(self.apply(UPNP)["isError"])
         self.assertFalse(self.writes)
 
+    def test_lost_response_with_matching_upnp(self):
+        self.fail_write = True
+        self.after[U] = {"active": True}
+        code, result = self.launch(CLI + [ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
+        self.assertTrue(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", U))
+
     def test_lost_response_and_replay(self):
         self.fail_write = True
         self.after[U] = None

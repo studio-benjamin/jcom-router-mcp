@@ -28,13 +28,18 @@ CONTRACTS = {
 MAC = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")
 
 
+def response_ok(reply):
+    return (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+            and reply.get("success", True) is True)
+
+
 def _table(data, name):
     value = data.get(name)
     if name in ("devices", "upnp"):
         if not isinstance(value, list) or not all(isinstance(r, dict) for r in value):
             raise RuntimeError("照合用の一覧形式が確認できません。")
         return value
-    if not isinstance(value, dict) or not isinstance(value.get("rules"), list):
+    if not response_ok(value) or not isinstance(value.get("rules"), list):
         raise RuntimeError("照合用の設定形式が確認できません。")
     if not all(isinstance(r, dict) for r in value["rules"]):
         raise RuntimeError("設定の一覧に未対応の行があるため差分を判定できません。")
@@ -187,10 +192,9 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
     result.update(write_attempted=True, network_write_enabled=True, can_apply=False,
                   request_body_preview=None, changes_applied=None)
     try:
-        request(path, body, auth=True)
-        response_ok = True
+        reply = request(path, body, auth=True)
     except RuntimeError:
-        response_ok = False
+        reply = None
     try:
         after = request(path, auth=True)
         # Observe the requested rule exactly once and check that earlier rules
@@ -207,11 +211,11 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
                     sum(matches(row) for row in rows) == 1)
     except (RuntimeError, ValueError, KeyError, TypeError, StopIteration, RecursionError):
         verified = False
-    if verified:
-        result.update(status="applied_readback_verified", verification="exact_new_rule",
-                      changes_applied=True, post_response_received=response_ok)
+    result.update(settings_match=verified, post_response_received=isinstance(reply, dict),
+                  verification="exact_new_rule" if verified else "not_verified")
+    if verified and response_ok(reply):
+        result.update(status="applied_readback_verified", changes_applied=True)
     else:
-        result.update(status="write_outcome_uncertain", verification="not_verified",
-                      post_response_received=response_ok)
+        result.update(status="write_outcome_uncertain")
         result["warnings"].append("適用結果を確定できません。再送せず実機設定を確認してください。")
     return result

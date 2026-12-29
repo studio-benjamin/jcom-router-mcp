@@ -147,11 +147,19 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["status"], "write_outcome_uncertain")
             self.assertIsNone(result["changes_applied"])
             self.assertEqual(post.call_count,2)
-        post = Mock(side_effect=[RuntimeError("lost response"),dict(DATA["forwarded"],rules=[FWD])])
-        result = apply_creation(DATA,FORWARD,"2.1.5",post,confirm=True,rule_label="example")
-        self.assertTrue(result["changes_applied"])
-        self.assertFalse(result["post_response_received"])
-        self.assertEqual(post.call_count,2)
+
+    def test_matching_table_does_not_override_failed_post(self):
+        for reply in (RuntimeError("lost response"), {"success": False}, {"success": 1},
+                      {"error": "private-label"}, {"errors": ["private-label"]}):
+            with self.subTest(reply=reply):
+                post = Mock(side_effect=[reply, dict(DATA["forwarded"], rules=[FWD])])
+                result = apply_creation(DATA, FORWARD, "2.1.5", post, confirm=True, rule_label="example")
+                self.assertEqual(result["status"], "write_outcome_uncertain")
+                self.assertIsNone(result["changes_applied"])
+                self.assertTrue(result["settings_match"])
+                self.assertEqual(result["post_response_received"], isinstance(reply, dict))
+                self.assertNotIn("private-label", str(result))
+                self.assertEqual(post.call_count, 2)
 
     def test_apply_reject_invalid_and_duplicate(self):
         post = Mock()

@@ -5,7 +5,7 @@ import secrets
 import time
 from typing import Optional, Union
 
-from change_contract import _mac, _same
+from change_contract import _mac, _same, response_ok
 from inventory import CATALOG
 from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
@@ -289,7 +289,7 @@ class ChangeSession:
             except RuntimeError:
                 connected = None
             result.update(connected_after_request=connected, wake_verified=False)
-            if result["write_response_received"]:
+            if response_ok(reply):
                 result["status"] = "wake_response_received"
             else:
                 result["warnings"].append("送信結果は不明です。再送せず端末の状態を確認してください。")
@@ -323,19 +323,13 @@ class ChangeSession:
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif change["kind"] in firewall.READS or change["kind"] in METHODS:
-                result["settings_match"] = (_verify(plan.expected, actual) if change["kind"] in METHODS
-                                            else _same(plan.expected, state_snapshot(actual)))
-                verified = (result["write_response_received"] and isinstance(reply, dict)
-                            and "error" not in reply and not reply.get("errors")
-                            and reply.get("success", True) is True and result["settings_match"])
+                verified = (_verify(plan.expected, actual) if change["kind"] in METHODS
+                            else _same(plan.expected, state_snapshot(actual)))
             elif change["kind"] in dhcp.PREFIXES:
-                matches = _same(plan.expected, actual)
-                if matches:
+                verified = _same(plan.expected, actual)
+                if verified:
                     bindings = dhcp.subnet_bindings(request, CATALOG, actual, change["kind"], plan.original)
-                    matches = _same(plan.identity, bindings)
-                result["settings_match"] = matches
-                verified = (result["settings_match"] and isinstance(reply, dict) and "error" not in reply
-                            and not reply.get("errors") and reply.get("success", True) is True)
+                    verified = _same(plan.identity, bindings)
             elif list_response or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
@@ -348,12 +342,10 @@ class ChangeSession:
                 if change["kind"] == dmz.KIND:
                     if verified and change["active"]:
                         verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
-                    result["settings_match"] = verified
-                    verified = (verified and isinstance(reply, dict) and "error" not in reply
-                                and not reply.get("errors") and reply.get("success", True) is True)
         except (RuntimeError, RecursionError, ValueError):
             verified = False
-        if verified:
+        result["settings_match"] = verified
+        if verified and response_ok(reply):
             result.update(status="applied_readback_verified", changes_applied=True)
         else:
             result["warnings"].append("結果不明です。再送せず管理画面で確認してください。")

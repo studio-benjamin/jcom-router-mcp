@@ -17,7 +17,7 @@ TOOL = "apply_router_creation"
 
 
 class Entrypoints(unittest.TestCase):
-    def launch(self, args, messages=(), reserve=False, failure=None, after=None):
+    def launch(self, args, messages=(), reserve=False, failure=None, after=None, post_reply=None):
         replies = [{"web_key": "test"}, {"accessToken": "dummy-token"},
                    {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}}, {},
                    DATA["forwarded"], dict(DATA["reservation"], rules=[]) if reserve else DATA["reservation"],
@@ -37,7 +37,7 @@ class Entrypoints(unittest.TestCase):
             elif req.data:
                 if failure:
                     response.__enter__.return_value.read.side_effect = failure
-                value = {}
+                value = {} if post_reply is None else post_reply
             else:
                 value = after if after is not None else (
                     DATA["reservation"] if reserve else dict(DATA["forwarded"], rules=[FWD]))
@@ -114,6 +114,23 @@ class Entrypoints(unittest.TestCase):
                      dict(RESERVE, confirm=True, path="/invalid")):
             self.assertTrue(self.call(args)["isError"])
             self.assertFalse(self.writes)
+
+    def test_cli_lost_response_with_matching_forward(self):
+        code, result = self.launch(CLI + [ENABLE, "--confirm"], failure=TimeoutError())
+        self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
+        self.assertTrue(result["settings_match"])
+        self.assertFalse(result["post_response_received"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", "/service/portForwarding", None))
+
+    def test_mcp_rejected_post_with_matching_reservation(self):
+        reply = self.call(dict(RESERVE, confirm=True), reserve=True, post_reply={"success": False})
+        result = json.loads(reply["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertTrue(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", "/service/reservedIP", None))
 
     def test_mcp_reserve(self):
         reply = self.call(dict(RESERVE, confirm=True), reserve=True)

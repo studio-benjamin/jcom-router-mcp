@@ -328,14 +328,19 @@ FRONTEND_ARGUMENTS = json.loads(Path(__file__).with_name("frontend_arguments.jso
 UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(encoding="utf-8"))
 
 
-def coverage(section=None, screen=None, *, unverified_only=False):
+EVIDENCE = ("call_site", "mapped_only", "store_only", "wrapper_only")
+
+
+def coverage(section=None, screen=None, *, unverified_only=False, evidence=None):
+    if evidence is not None and (unverified_only is not True or evidence not in EVIDENCE):
+        raise ValueError("evidenceは未確認APIの確認範囲を指定してください。")
     if type(unverified_only) is not bool:
         raise ValueError("unverified_onlyには真偽値を指定してください。")
     if screen is not None:
         if section is not None or not isinstance(screen, str) or (screen != "all" and screen not in SCREENS):
             raise ValueError("screenには画面名またはallだけを指定してください。")
         if unverified_only:
-            return _screen_gaps(screen)
+            return _screen_gaps(screen, evidence)
         return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
                 "changes_applied": False,
                 "note": "menusはADMINの表示候補、menu_conditionsは各画面定義の動作モードと権限です。空のmodesは指定なし。実機の表示や操作権限は未確認です。"}
@@ -427,35 +432,39 @@ def coverage(section=None, screen=None, *, unverified_only=False):
                     continue
                 entry["mapped_ui_call_sites"] = FRONTEND_UI_CALLS[group][name]
                 entry["direct_dispatch_sites"] = FRONTEND_DISPATCH.get(group, {}).get(name, 0)
-                operations.append(entry)
+                if evidence is None or _evidence_level(entry) == evidence:
+                    operations.append(entry)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,
             **({"evidence_counts": _pending_evidence(operations)} if unverified_only else {}),
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
 
 
+def _evidence_level(row):
+    if row["mapped_ui_call_sites"] or row["direct_dispatch_sites"]:
+        return "call_site"
+    if row["mapped_ui_call_sites"] == 0:
+        return "mapped_only"
+    if row["frontend_arguments"] is not None:
+        return "store_only"
+    return "wrapper_only"
+
+
 def _pending_evidence(operations):
-    counts = dict(call_site=0, mapped_only=0, store_only=0, wrapper_only=0)
+    counts = dict.fromkeys(EVIDENCE, 0)
     for row in operations:
-        if row["mapped_ui_call_sites"] or row["direct_dispatch_sites"]:
-            counts["call_site"] += 1
-        elif row["mapped_ui_call_sites"] == 0:
-            counts["mapped_only"] += 1
-        elif row["frontend_arguments"] is not None:
-            counts["store_only"] += 1
-        else:
-            counts["wrapper_only"] += 1
+        counts[_evidence_level(row)] += 1
     return counts
 
 
-def _screen_gaps(screen):
+def _screen_gaps(screen, evidence):
     # Editorial links by feature, independent of the static Vuex call-site evidence.
     pages = SCREENS if screen == "all" else {screen: SCREENS[screen]}
     links = {}
     for page, details in pages.items():
         for name in details.get("candidate_apis", []):
             links.setdefault(name, []).append(page)
-    pending = coverage(unverified_only=True)["operations"]
+    pending = coverage(unverified_only=True, evidence=evidence)["operations"]
     operations = [dict(row, candidate_screens=links.get(row["name"], [])) for row in pending
                   if screen == "all" or row["name"] in links]
     return {"firmware": "2.1.5", "changes_applied": False,

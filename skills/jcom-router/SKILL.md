@@ -10,7 +10,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 比較前に `get_router_coverage` の `changes=true` と `kind`（UPnPは行の `mcp_apply` 名）で検索し、`preview_input_schema` の共通条件と `oneOf` の1組を満たす引数を `mcp_preview` に使う。検索だけでは実機の状態や適用可否は分からない。
 - 画面の表示条件は `get_router_coverage` の `screen` で確認する。`menus` はADMINの候補、`menu_conditions` は他権限も含む画面単体の条件。空の `modes` は指定なし。表示の可否や操作の許可を断言しない。
 - 画面ごとの残作業は `get_router_coverage` に `{"screen":"all","unverified_only":true}` または個別画面名を渡して調べる。`remaining` とAPIごとの `reason` を確認する。`candidate_screens` は機能別の関連候補で、実際の呼び出し元とは限らない。候補0件を実装完了と扱わない。
-- `get_router_coverage` の `unverified_only=true` で `evidence_counts` を参照する。呼び出し箇所、画面への割り当て、内部処理、関数定義のどこまで確認できたかを区別する。`direct_dispatch_sites` は保存済みコード内の直接呼び出し箇所数で、実機での実行回数や操作の許可を示さない。
+- `get_router_coverage` の `unverified_only=true` で `evidence_counts` を参照する。`evidence` に `call_site`、`mapped_only`、`store_only`、`wrapper_only` のいずれかを指定すると、該当する未確認APIだけを抽出できる。呼び出し箇所、画面への割り当て、内部処理、関数定義のどこまで確認できたかを区別する。`direct_dispatch_sites` は保存済みコード内の直接呼び出し箇所数で、実機での実行回数や操作の許可を示さない。
 - 未対応の確認には `get_router_coverage` の `unverified_only=true` を使う。必要に応じて `section` で絞り、`reason` にある未確認事項を説明する。`frontend_arguments` は内部呼び出しの引数名で、nullは呼び出し未特定。`frontend_bindings` はURLとHTTP関数の第3引数への割り当てを示す。送信本文や許容値を推定しない。API候補数を実機で動作する機能数として扱わない。
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `CABLEMODEM` の `docsis_get` で接続段階・BPI状態・証明書表示を確認する。運用状態だけで疎通を断定しない。`read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。

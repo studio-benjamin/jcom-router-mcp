@@ -15,7 +15,7 @@ import urllib.request
 import warnings
 from igd import IGD
 from audit import TARGET_SCREENS, combine, validate_options as validate_audit_options
-from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
+from inventory import (CATALOG, EVIDENCE, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import ALIGN, FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RESERVATION_EDITS, RULE_FIELDS, TOGGLES, preview_rule
 from existing_change import ChangeSession
@@ -394,6 +394,7 @@ COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候�
                  "kind": {"type": "string", "description": "changes=trueで操作名（UPnPはmcp_apply名）を指定し、比較用の入力形式を表示。"},
                  "reads": {"type": "boolean", "description": "画面別の照会方法を表示。screen指定で入力形式も表示。"},
                  "changes": {"type": "boolean", "description": "実装済み操作と許可条件を表示。screenで絞り込み可。"},
+                 "evidence": {"enum": list(EVIDENCE), "description": "unverified_only=true のとき保存済み画面コードの確認範囲で絞り込み。"},
                  "unverified_only": {"type": "boolean", "description": "未対応APIをsectionまたはscreenで絞り込み。screenでは画面別の残作業も表示。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・同じ端末の現在IPへの変更・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
@@ -762,7 +763,9 @@ def _screen_reads(screen):
                 note="照会方法の一覧です。各画面の引数の組み合わせは画面名を指定して確認してください。実機での利用可否は未確認です。")
 
 
-def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False, kind=None, reads=False):
+def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False, kind=None, reads=False, evidence=None):
+    if evidence is not None and unverified_only is not True:
+        raise ValueError("evidenceにはunverified_only=trueが必要です。")
     if type(reads) is not bool:
         raise ValueError("readsには真偽値を指定してください。")
     if reads:
@@ -775,7 +778,7 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
     if type(changes) is not bool:
         raise ValueError("changesには真偽値を指定してください。")
     if not changes:
-        return coverage(section, screen, unverified_only=unverified_only)
+        return coverage(section, screen, unverified_only=unverified_only, evidence=evidence)
     if section is not None or unverified_only is not False:
         raise ValueError("操作一覧はsectionやunverified_onlyと併用できません。")
     pages = coverage(screen="all" if screen is None else screen)["screens"]
@@ -899,7 +902,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
                         value=list_reads(**args)
                     elif name == COVERAGE["name"]:
                         if set(args) - COVERAGE["inputSchema"]["properties"].keys():
-                            raise ValueError("section、screen、unverified_only、reads、changes、kind以外は指定できません。")
+                            raise ValueError("section、screen、unverified_only、evidence、reads、changes、kind以外は指定できません。")
                         value = router_coverage(**args)
                     elif name == CANDIDATE["name"] and candidate_summary is not None:
                         if args:
@@ -1173,6 +1176,7 @@ def main():
     cov.add_argument("--kind", help="--changesの操作名で比較用MCP入力形式を表示（UPnPはmcp_apply名）")
     cov.add_argument("--reads", action="store_true", help="画面別の照会方法を表示（--screenで入力形式も表示）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
+    cov.add_argument("--evidence", choices=EVIDENCE, help="--unverified-onlyで保存済みコードの確認範囲を指定")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
     filters.add_argument("--section", choices=FRONTEND)
@@ -1392,7 +1396,7 @@ def main():
         elif args.command == "time-zones":
             value = system_settings.list_time_zones(args.query)
         elif args.command == "coverage":
-            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes, kind=args.kind, reads=args.reads)
+            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes, kind=args.kind, reads=args.reads, evidence=args.evidence)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:

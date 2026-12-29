@@ -84,6 +84,33 @@ class Tests(MockRouterCase):
                 self.assertTrue(row["reason"].strip())
                 self.assertIn(row["name"], FRONTEND[row["section"]][row["method"]])
 
+    def test_evidence_filters_partition_pending_definitions_offline(self):
+        seen = []
+        for level, count in (("call_site", 2), ("mapped_only", 2), ("store_only", 58), ("wrapper_only", 2)):
+            code, report = self.launch(["coverage", "--screen", "all", "--unverified-only", "--evidence", level])
+            args = dict(screen="all", unverified_only=True, evidence=level)
+            reply, = self.launch(["mcp"], call("get_router_coverage", args))
+            self.assertEqual(code, 0)
+            self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+            self.assertEqual(report["counts"], {"unverified": count})
+            self.assertEqual(report["evidence_counts"][level], count)
+            seen.extend(report["operations"])
+        self.assertCountEqual(seen, coverage(screen="all", unverified_only=True)["operations"])
+        self.assertFalse(self.calls)
+
+    def test_evidence_section_empty_and_invalid_combinations(self):
+        rows = coverage("gateway", unverified_only=True, evidence="call_site")["operations"]
+        self.assertEqual({row["name"] for row in rows}, {"user_validate", "change_password"})
+        empty = coverage(screen="GUESTWIRELESS", unverified_only=True, evidence="call_site")
+        self.assertFalse(empty["operations"])
+        self.assertTrue(empty["screens"]["GUESTWIRELESS"]["remaining"])
+        for args in (dict(evidence="call_site"), dict(evidence="bad", unverified_only=True),
+                     dict(evidence=[], unverified_only=True), dict(evidence="store_only", changes=True),
+                     dict(evidence="call_site", reads=True)):
+            reply, = self.launch(["mcp"], call("get_router_coverage", args))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
     def test_offline_cli_mcp_parity(self):
         for section in (None, *FRONTEND):
             args = {"unverified_only": True}

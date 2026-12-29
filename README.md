@@ -293,6 +293,8 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 | `store_only` | 58 | Vuexの内部処理からAPI関数への呼び出しまで |
 | `wrapper_only` | 2 | API関数の定義まで。サービス制限の除外端末の追加と削除が該当 |
 
+確認範囲を絞るには、CLI で `python3 jcom_router.py coverage --unverified-only --evidence call_site --screen all`、MCP で `get_router_coverage` に `{"unverified_only":true,"evidence":"call_site","screen":"all"}` を指定します。`evidence` には上表の項目を1つ指定します。`section` または `screen` と併用できます。絞り込みはAPI一覧と集計に適用し、画面ごとの残作業は該当APIが0件でも表示します。
+
 この照合は保存したJSの特定の記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
 
 開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。

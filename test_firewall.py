@@ -161,3 +161,61 @@ class Tests(MockRouterCase):
         self.assertTrue(result["settings_match"])
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+
+class RuleDisplayTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/security/firewall"] = {"active": True}
+        self.first = dict(RULE, id=3, protocol="tcp", startPort=80, endPort=81, address="private-label")
+        self.data[V4] = dict(TABLE4, rules={"high": [dict(self.first, id=9, startPort=22, endPort=22)],
+                                          "advanced": [self.first]})
+        self.data[V6] = dict(TABLE6, rules=[dict(self.first, protocol="udp", startPort=53, endPort=53)])
+
+    def test_cli_mcp_redacted_selected_tables(self):
+        code, cli = self.launch(["screen", "FIREWALL", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "FIREWALL"}))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        v4, v6 = (cli["panels"][key] for key in ("firewall_ipv4_get", "firewall_ipv6_get"))
+        self.assertEqual(v4["selected_rules"], [dict(rule_id=3, protocol="TCP", ports=[80, 81])])
+        self.assertEqual(v6["selected_rules"], [dict(protocol="UDP", ports=[53, 53])])
+        self.assertEqual(v4["level_policy"], dict(lan_to_wan="allow_all", wan_to_lan="ids_optional_blocks"))
+        self.assertEqual(v6["level_policy"]["wan_to_lan"], "ids_block_unrelated")
+        for path in (V4, V6):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_preview_uses_proposed_level_and_no_other_rows(self):
+        code, reply = self.launch(["preview-setting", "set_firewall_ipv4", *ROUTER, "--level", "high"])
+        self.assertEqual(code, 0)
+        after = reply["after_proposed"]
+        self.assertEqual(after["selected_rules"], [dict(protocol="TCP", ports=[22, 22])])
+        self.assertEqual(after["level_policy"]["lan_to_wan"], "allow_listed_services")
+        self.assertEqual(reply["before"]["selected_rules"][0]["rule_id"], 3)
+        self.assertFalse(self.writes)
+
+    def test_absent_empty_disabled_and_unknown_values(self):
+        for rules, expected in (({}, None), ({"low": []}, []),
+                                ({"low": [dict(RULE, protocol="ICMP", startPort=0, endPort=0)]},
+                                 [dict(protocol="ICMP", ports=[])]),
+                                ({"low": [dict(RULE, protocol="private-label", startPort=True, endPort=5)]},
+                                 [dict(protocol=None, ports=None)])):
+            summary = firewall.describe(dict(TABLE4, active=False, level="low", rules=rules), "ipv4")
+            self.assertFalse(summary["active"])
+            self.assertEqual(summary["selected_rules"], expected)
+            self.assertEqual(summary["level_policy"]["wan_to_lan"], "ids_block_listed_services")
+
+    def test_ids_suppressed_when_shared_between_levels(self):
+        self.data[V4]["rules"]["high"][0]["id"] = 3
+        summary = firewall.describe(self.data[V4], "ipv4")
+        self.assertNotIn("advanced_rule_ids", summary)
+        self.assertNotIn("rule_id", summary["selected_rules"][0])
+
+    def test_failed_rule_is_not_an_empty_list_or_valid_preview(self):
+        self.first["success"] = False
+        panel = read_panel(Mock(return_value=self.data[V4]), "firewall_ipv4_get")
+        self.assertEqual(panel["settings"], {"format_unavailable": True})
+        first, last = self.launch(MCP + [ENABLE], call("preview_router_setting", CHANGE), approval())
+        self.assertTrue(first["isError"] and last["isError"])
+        self.assertFalse(self.writes)

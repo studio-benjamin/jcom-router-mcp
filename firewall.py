@@ -13,6 +13,37 @@ EXPERIMENTAL = ("Multicast", "ipSpoofing", "ipFlood")
 READS = {"set_firewall_" + family: "firewall_" + family + "_get" for family in LEVELS}
 
 
+# Direction labels shown by changeWanAndLanStatus in the 2.1.5 UI.
+# These describe the selected level, not observed packet handling.
+LEVEL_POLICY = {
+    "ipv4": {
+        "high": ("allow_listed_services", "ids_block_unrelated"),
+        "medium": ("ids_block_unrelated", "ids_block_listed_services"),
+        "low": ("allow_all", "ids_block_listed_services"),
+        "advanced": ("allow_all", "ids_optional_blocks"),
+    },
+    "ipv6": {
+        "default": ("allow_all", "ids_block_unrelated"),
+        "advanced": ("allow_all", "ids_optional_blocks"),
+    },
+}
+
+
+def _public_rule(row, family):
+    protocol = row.get("protocol")
+    protocol = protocol.upper() if isinstance(protocol, str) and protocol.isascii() else None
+    if protocol not in ("TCP", "UDP", "TCP/UDP", "ICMP", "ICMPV6", "BOTH"):
+        protocol = None
+    start, end = row.get("startPort"), row.get("endPort")
+    ports = None
+    if type(start) is int and type(end) is int:
+        if 1 <= start <= end <= 65535:
+            ports = [start, end]
+        elif family == "ipv4" and start == end == 0:
+            ports = []  # The IPv4 table renders 0/0 as a dash.
+    return {"protocol": protocol, "ports": ports}
+
+
 def describe(data, family):
     if (not isinstance(data, dict) or set(data) - {"active", "level", "blocks", "rules"}
             or type(data.get("active")) is not bool or data.get("level") not in LEVELS[family]):
@@ -30,7 +61,9 @@ def describe(data, family):
             groups = rules.values()
         else:
             groups = [rules]
-        if any(not isinstance(group, list) or any(not isinstance(r, dict) for r in group) for group in groups):
+        if any(not isinstance(group, list) or any(
+                not isinstance(r, dict) or "error" in r or r.get("errors") or r.get("success", True) is not True
+                for r in group) for group in groups):
             raise ValueError("ルール一覧を確認できません。")
     summary = {"active": data["active"], "level": data["level"],
                "blocks": {k: blocks[k] for k in BLOCKS if k in blocks}}
@@ -40,6 +73,18 @@ def describe(data, family):
         ids = [row.get("id") for group in data["rules"].values() for row in group]
         if all(type(key) is int and key >= 0 for key in ids) and len(set(ids)) == len(ids):
             summary["advanced_rule_ids"] = [row["id"] for row in rows]
+    outbound, inbound = LEVEL_POLICY[family][data["level"]]
+    summary["level_policy"] = {"lan_to_wan": outbound, "wan_to_lan": inbound}
+    selected = data.get("rules")
+    if family == "ipv4" and selected is not None:
+        selected = selected.get(data["level"])
+    summary["selected_rules"] = None
+    if selected is not None:
+        entries = [_public_rule(row, family) for row in selected]
+        if data["level"] == "advanced" and "advanced_rule_ids" in summary:
+            for entry, key in zip(entries, summary["advanced_rule_ids"]):
+                entry["rule_id"] = key
+        summary["selected_rules"] = entries
     return summary
 
 

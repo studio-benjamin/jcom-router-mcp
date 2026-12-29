@@ -811,7 +811,24 @@ MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wi
 
 ### ファイアウォール
 
-`read_router_screen` の `FIREWALL` でIPv4とIPv6の状態を確認できます。MCPの `preview_router_setting` で `kind` に `set_firewall_ipv4` または `set_firewall_ipv6` を指定し、次のうち1項目だけを比較します。
+CLI の `screen FIREWALL` または MCP の `read_router_screen`（`screen=FIREWALL`）で、`panels.firewall_ipv4_get` と `panels.firewall_ipv6_get` を確認できます。
+
+`level_policy` は選択レベルに対する管理画面の説明です。`lan_to_wan` は外向き、`wan_to_lan` は内向きです。`active=false` でも表示されます。実際の通信可否は検証していません。
+
+| 値 | 方針 |
+|---|---|
+| `allow_all` | すべて許可 |
+| `allow_listed_services` | 一覧のサービスを許可 |
+| `ids_block_unrelated` | 侵入検知（IDS）と既存の通信に関連しない通信の遮断 |
+| `ids_block_listed_services` | IDSと一覧のサービスの遮断 |
+| `ids_optional_blocks` | IDSと個別に選択した項目の遮断 |
+
+`selected_rules` はIPv4では選択レベルの一覧、IPv6では共通の一覧です。レベル変更のプレビューでは変更案に対応する一覧を表示します。一覧がない場合は `null`、0件なら `[]` です。
+
+- 各行には `protocol` と `ports`（開始・終了の順）を表示します。判別できない値は `null`、IPv4のポート欄が「–」の場合は `[]` です。
+- サービス名とアドレスは表示しません。IPv4の `advanced` では全レベルを通じて有効なIDが重複なく揃う場合だけ、各行に `rule_id` を表示します。
+
+MCPの `preview_router_setting` で `kind` に `set_firewall_ipv4` または `set_firewall_ipv6` を指定し、次のうち1項目だけを比較します。
 
 | 操作 | 引数と条件 |
 |---|---|

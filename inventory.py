@@ -160,7 +160,7 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
         except ValueError:
             settings = {"format_unavailable": True}
         return {"operation": operation, "category": "security", "settings": settings,
-                "changes_applied": False, "note": "ルールの内容は非表示です。"}
+                "changes_applied": False, "note": "選択レベルの方針です。サービス名・アドレスは非表示です。実際の通信可否は未確認です。"}
     if operation == "alg_get":
         try:
             states = alg.describe(data)

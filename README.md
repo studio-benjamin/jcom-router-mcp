@@ -272,6 +272,8 @@ MCPでは `read_router_configuration` に `{"operation":"staticroute_list","rule
 
 [`frontend_bindings`](frontend_bindings.json) はHTTP関数の呼び出し方を分岐ごとに示します。`url_arguments` はURLの組み立てに使う引数、`body_argument` は通常本文を渡す第3引数です。`empty_object` は空のオブジェクト、`null` は呼び出し元の引数名が不明な箇所です。引数の値や実際に送信される本文は確認できません。
 
+管理パスワード画面はCLIの `coverage --screen CHANGE_PASSWORD --unverified-only`、MCPの `get_router_coverage` に `{"screen":"CHANGE_PASSWORD","unverified_only":true}` を指定してオフラインで確認できます。[`frontend_form`](frontend_forms.json) は画面が内部処理に渡すオブジェクトの項目名です。`fields` は常に組み立てる項目、`when_username_changes` は利用者名の変更時だけ加える項目です。`change_password` の `oldUserName` は後者です。利用者名の変更可否、実際の送信内容、機器の受理は未確認です。`user_validate` と `change_password` は実行できません。入力値や認証情報は不要です。
+
 例えば `log_clear` はログ名の指定あり・なしでURLが分かれ、どちらも第3引数は空のオブジェクトです。`managed_sites_trust_computer_delete` は第3引数に `options` を渡しています。ログの消去範囲や対象端末のIDは未確認で、どちらも実行できません。
 
 CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`mapped_ui_call_sites`](frontend_ui_calls.json) は、同じJSモジュールで画面メソッドに割り当てた処理を直接呼ぶ箇所の数です。実行回数や利用可否を表しません。

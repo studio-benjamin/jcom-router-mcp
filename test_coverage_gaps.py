@@ -98,6 +98,18 @@ class Tests(MockRouterCase):
         self.assertCountEqual(seen, coverage(screen="all", unverified_only=True)["operations"])
         self.assertFalse(self.calls)
 
+    def test_account_forms_offline_cli_mcp(self):
+        _, cli = self.launch(["coverage", "--screen", "CHANGE_PASSWORD", "--unverified-only"])
+        reply, = self.launch(["mcp"], call("get_router_coverage",
+                                           dict(screen="CHANGE_PASSWORD", unverified_only=True)))
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        forms = {row["name"]: row["frontend_form"] for row in cli["operations"]}
+        self.assertEqual(forms["user_validate"]["fields"], ["type", "userName", "password"])
+        self.assertEqual(forms["change_password"]["when_username_changes"], ["oldUserName"])
+        self.assertEqual(cli["counts"], {"unverified": 2})
+        self.assertEqual({row["name"] for row in coverage()["operations"] if "frontend_form" in row}, set(forms))
+        self.assertFalse(self.calls)
+
     def test_evidence_section_empty_and_invalid_combinations(self):
         rows = coverage("gateway", unverified_only=True, evidence="call_site")["operations"]
         self.assertEqual({row["name"] for row in rows}, {"user_validate", "change_password"})

@@ -1,0 +1,10 @@
+{
+  "user_validate": {
+    "fields": ["type", "userName", "password"],
+    "when_username_changes": []
+  },
+  "change_password": {
+    "fields": ["userName", "oldPassword", "newPassword", "level", "type"],
+    "when_username_changes": ["oldUserName"]
+  }
+}

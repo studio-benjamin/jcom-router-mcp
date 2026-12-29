@@ -148,3 +148,29 @@ class MenuTests(unittest.TestCase):
                 verify_menus(self.source.replace("[r,b]", changed), self.catalog)
         with self.assertRaises(ValueError):
             verify_menus(self.source, {"HOME": dict(self.catalog["HOME"], menus=[])})
+
+
+class AccountFormTests(unittest.TestCase):
+    source = (
+        'user_validate:function(e){var a={};return a={type:n["sb"].WEB,userName:e.userName,password:c},a},'
+        'change_password:function(e){var a=e.userName===e.originUserName,r=e.userName;a||(r=e.originUserName);'
+        'var x=1,h={userName:e.userName,oldPassword:d,newPassword:_,level:p,type:n["sb"].WEB};'
+        'return a||(h.oldUserName=r),h},'
+        'var t=m["a"].gateway_account_ex.user_validate({userName:u,password:q});'
+        'e.USER_VALIDATE({type:t.type,postData:t,options:{}});'
+        'var e=this,t=m["a"].gateway_account_ex.change_password({userName:u,newPassword:q});'
+        'this.USER_CHANGE_PASSWORD({type:t.type,postData:t,options:{}})'
+    )
+
+    def test_form_fields_and_dispatch_must_both_match(self):
+        from inventory import FRONTEND_FORMS
+        from verify_frontend import verify_account_forms
+        verify_account_forms(self.source, FRONTEND_FORMS)
+        for old, new in (("password:c", "private_label:c"), ("level:p,", ""),
+                         ("oldUserName", "otherName"), ("===", "!=="), ("postData:t", "postData:u"),
+                         ("password:c", "password:'private-label'")):
+            with self.subTest(old=old), self.assertRaises(ValueError) as caught:
+                verify_account_forms(self.source.replace(old, new), FRONTEND_FORMS)
+            self.assertNotIn("private", str(caught.exception))
+        with self.assertRaises(ValueError):
+            verify_account_forms(self.source * 2, FRONTEND_FORMS)

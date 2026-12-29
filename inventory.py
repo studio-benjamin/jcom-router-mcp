@@ -323,6 +323,7 @@ FRONTEND = json.loads(Path(__file__).with_name("frontend_catalog.json").read_tex
 SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(encoding="utf-8"))
 
 
+FRONTEND_FORMS = json.loads(Path(__file__).with_name("frontend_forms.json").read_text(encoding="utf-8"))
 FRONTEND_BINDINGS = json.loads(Path(__file__).with_name("frontend_bindings.json").read_text(encoding="utf-8"))
 FRONTEND_DISPATCH = json.loads(Path(__file__).with_name("frontend_dispatch.json").read_text(encoding="utf-8"))["api_sites"]
 FRONTEND_UI_CALLS = json.loads(Path(__file__).with_name("frontend_ui_calls.json").read_text(encoding="utf-8"))
@@ -428,6 +429,8 @@ def coverage(section=None, screen=None, *, unverified_only=False, evidence=None)
                 if status == "unverified":
                     entry["reason"] = UNVERIFIED[group][name]
                     entry["frontend_bindings"] = deepcopy(FRONTEND_BINDINGS[name])
+                    if group == "gateway" and name in FRONTEND_FORMS:
+                        entry["frontend_form"] = deepcopy(FRONTEND_FORMS[name])
                     arguments = FRONTEND_ARGUMENTS[name]
                     entry["frontend_arguments"] = list(arguments) if arguments is not None else None
                 elif unverified_only:

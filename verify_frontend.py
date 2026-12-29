@@ -186,6 +186,37 @@ def inspect_bindings(source, fields):
     return result
 
 
+def verify_account_forms(source, forms):
+    """Check only the known 2.1.5 form builders. Never return source text or values."""
+    endings = {
+        "user_validate": r'return a=\{([^{}]+)\},a',
+        "change_password": r',h=\{([^{}]+)\};return a\|\|\(h\.(\w+)=r\),h',
+    }
+    error = "管理者フォームの項目または呼び出しが一致しません。"
+    if set(forms) != set(endings):
+        raise ValueError(error)
+    for name, ending in endings.items():
+        builders = re.findall(r'\b' + name + r':function\(e\)\{([^{}]*(?:\{\}[^{}]*)?' + ending + r')\}', source)
+        if len(builders) != 1:
+            raise ValueError(error)
+        body, literal, *conditional = builders[0]
+        if conditional and 'a=e.userName===e.originUserName,r=e.userName;a||(r=e.originUserName);' not in body:
+            raise ValueError(error)
+        fields = []
+        for pair in literal.split(","):
+            match = re.fullmatch(r'(\w+):(?:\w+|e\.userName|n\["sb"\]\.WEB)', pair)
+            if not match:
+                raise ValueError(error)
+            fields.append(match[1])
+        method = "USER_VALIDATE" if name == "user_validate" else "USER_CHANGE_PASSWORD"
+        call = (r'\bvar (?:e=this,)?t=\w+\["a"\]\.gateway_account_ex\.' + name +
+                r'\(\{[^{}]+\}\)(?:,a="change_pass_success_confirm")?;\w+\.' +
+                method + r'\(\{type:t\.type,postData:t,options:\{')
+        if (len(re.findall(call, source)) != 1
+                or forms[name] != {"fields": fields, "when_username_changes": conditional}):
+            raise ValueError(error)
+
+
 def inspect_menus(source):
     """Read literal leaf declarations only. Never infer runtime access from a route."""
     screens = {}
@@ -256,6 +287,7 @@ def main():
         if args.emit:
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return
+        verify_account_forms(source, load("frontend_forms.json"))
         screen_count = verify_menus(source, load("screen_catalog.json"))
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")

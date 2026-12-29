@@ -109,7 +109,7 @@ WAN接続方式の検出は回線側に通信が発生する可能性があり�
 
 共通コードで利用者種別と一覧の処理を確認しました。管理用アカウントの一覧は対象外です。名前やID、認証情報は返しません。`settings.account_count` は登録件数です。空の配列は0件、番号の重複や想定外の応答は `unavailable` として扱います。実機応答は未確認です。
 
-未対応のGETは `get_router_coverage` の `reason` に理由を表示します。`log_get_type` はログ名、`legaldoc_privacy_get` と `legaldoc_terms_get` は国コードの指定値を確認できていません。任意の値やパスを補って実行する機能はありません。
+未対応のGETは次の3件です。`log_get_type` はログ名、`legaldoc_privacy_get` と `legaldoc_terms_get` は国コードの指定値を確認できていません。任意の値やパスを補って実行する機能はありません。
 
 ### 共有用・VPN用の利用者を1件追加（実験機能・実機書込未検証）
 
@@ -208,6 +208,10 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
+
+未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
+
+Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。画面別の `screen` とは併用できません。未対応の関数名は操作の引数として実行できません。
 
 引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り38、認証処理3、実験的な新規追加13、実験的な既存設定変更68、実験的な操作27（OpenVPN設定保存、Wi-Fi復元要求、手動ファームウェア更新、設定復元、WANのブリッジ化・ルーター化、保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認69です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 

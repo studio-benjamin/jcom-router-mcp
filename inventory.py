@@ -206,7 +206,12 @@ FRONTEND = json.loads(Path(__file__).with_name("frontend_catalog.json").read_tex
 SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(encoding="utf-8"))
 
 
-def coverage(section=None, screen=None):
+UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(encoding="utf-8"))
+
+
+def coverage(section=None, screen=None, *, unverified_only=False):
+    if type(unverified_only) is not bool or (unverified_only and screen is not None):
+        raise ValueError("unverified_onlyはAPI一覧専用の真偽値です。")
     if screen is not None:
         if section is not None or not isinstance(screen, str) or (screen != "all" and screen not in SCREENS):
             raise ValueError("screenには画面名またはallだけを指定してください。")
@@ -292,8 +297,10 @@ def coverage(section=None, screen=None):
                         "reservedip_patch", "reservedip_delete_one"):
                     status = "experimental_change"
                 entry = {"section": group, "name": name, "method": method, "status": status}
-                if method == "GET" and status == "unverified" and name in supplemental_reads.UNRESOLVED_GET:
-                    entry["reason"] = supplemental_reads.UNRESOLVED_GET[name]
+                if status == "unverified":
+                    entry["reason"] = UNVERIFIED[group][name]
+                elif unverified_only:
+                    continue
                 operations.append(entry)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,

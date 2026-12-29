@@ -1,0 +1,87 @@
+{
+  "gateway": {
+    "user_validate": "本人確認用の入力変換とセッションの対応、成功・失敗応答の判定が未検証",
+    "change_password": "現パスワードの検証から変更後のセッション終了までの処理と復旧方法が未検証",
+    "user_refresh": "更新対象の利用者種別、送信項目、既存セッションへの影響が未確認",
+    "user_hide_wizard": "対象の利用者種別、非表示の指定値、再表示の可否が未確認",
+    "mesh_device_command": "対象メッシュ機器の識別方法とコマンド別の送信項目が未確認",
+    "privacy_policy_set": "同意の対象文書と版、同意・撤回を表す値が未確認。activeだけでは判定不可",
+    "powersave_mode_change": "省電力モードの選択値と停止する機能の範囲が未確認",
+    "led_update": "LEDごとの指定項目と一括変更時に保持する設定が未確認",
+    "eco_update": "エコ設定の送信項目と省電力モードとの連動が未確認"
+  },
+  "network": {
+    "lan_ipv6_update": "LAN単独のIPv6送信項目が未確認。実装済みのWAN・LAN一括設定は別API",
+    "wan_ipv6_change": "WAN番号とIPv6接続方式別の必須項目、LAN側への影響が未確認",
+    "physical_interfaces_update": "物理ポートの識別方法とポートごとの送信項目が未確認",
+    "dualwan_update": "主回線・予備回線の割り当てと切替条件の送信形式が未確認",
+    "mobile_update": "モバイル回線の接続設定と既存の認証情報を保持する方法が未確認"
+  },
+  "wifi": {
+    "wps_activate_device_pin": "端末PINの送信項目と受付状態の照合方法が未確認",
+    "wps_activate_router_pin": "帯域を指定する要求は確認済み。ルーターPINの応答形式、有効期限と安全な受け渡しが未確認",
+    "ssid_accesscontrol_active": "SSID別の有効切替の送信データと既存ルールの保持条件が未確認",
+    "ssid_accesscontrol_create": "SSID別の新規許可・拒否ルールに必要な端末識別項目が未確認",
+    "ssid_create": "新規SSIDの認証方式別の必須項目と帯域ごとの登録上限が未確認",
+    "deactivation_activate": "停止予定全体の有効切替に渡すデータが未確認。個別予定のactiveとは別操作",
+    "restartIfList": "再起動する帯域リストの送信形式が未確認。単一帯域と全帯域には別APIを使用",
+    "scan_ssid": "SSID検索の開始条件と検索結果を対応付ける項目が未確認",
+    "easymesh_update": "EasyMeshの役割別の送信項目と既存の接続への影響が未確認",
+    "ssid_update": "SSID更新時に既存の暗号化済み認証情報を維持する方法と再起動条件が未検証",
+    "ssid_bandsteering_update": "バンドステアリングと各帯域のSSIDを整合させる更新順序・復旧方法が未検証",
+    "ssid_accesscontrol_update": "SSID別の制御一覧を一括更新する際の必須項目と既存行の扱いが未確認",
+    "ssid_accesscontrol_patch": "SSID別の制御ルールを1件編集する際の送信項目が未確認",
+    "network_type_change": "帯域別のネットワーク種別を指定するキーと送信項目が未確認",
+    "scan_result_ssid": "SSID検索結果を取得するPUTの送信項目と結果の識別方法が未確認",
+    "webaccess_update": "無線側からの管理画面アクセスを変更する項目と対象範囲が未確認"
+  },
+  "service": {
+    "log_get_type": "ログ名の指定値が未確認。ログ抽出条件の分類番号とは区別が必要",
+    "portforwarding_active": "転送機能の有効切替の送信項目と既存の転送ルールへの影響が未確認",
+    "porttriggering_active": "ポートトリガーの有効切替の送信項目と既存の動的転送への影響が未確認",
+    "staticroute_create": "IPv4経路の宛先・ネットマスク・次ホップの送信形式が未確認",
+    "staticroute_active": "IPv4静的経路の有効切替の指定値と適用範囲が未確認",
+    "staticroute_ipv6_create": "IPv6経路の宛先プレフィックスと次ホップの送信形式が未確認",
+    "staticroute_ipv6_active": "IPv6静的経路の有効切替の指定値と適用範囲が未確認",
+    "log_clear": "ログ名を省略した場合の消去範囲と個別指定可能なログ名が未確認",
+    "rip_update": "RIPの対象インターフェースと経路広告の指定形式が未確認",
+    "staticroute_patch": "IPv4経路の編集時に保持・再送する項目が未確認",
+    "staticroute_ipv6_patch": "IPv6経路の編集時に保持・再送する項目が未確認"
+  },
+  "security": {
+    "firewall_update": "ファイアウォール全体の送信形式が未確認。IPv4・IPv6別の更新は別API",
+    "vpn_server_update": "VPNサーバーの方式別の必須項目と鍵・認証情報の保持方法が未確認",
+    "vpn_client_update": "VPNクライアントの接続先・認証設定と既存経路への影響が未確認",
+    "parentalcontrol_set": "保護者制限全体の有効切替と個別制限への影響が未確認",
+    "parentalcontrol_auth_update": "保護者制限の認証情報の指定方法と変更結果の照合方法が未確認",
+    "parentalcontrol_update": "保護者設定の共通ルールを編集する際に必要な項目が未確認",
+    "access_control_ipv4_patch": "IPv4アクセス制御ルールを編集する際のアドレス・方向・動作の指定形式が未確認",
+    "access_control_ipv6_patch": "IPv6アクセス制御ルールを編集する際のプレフィックス・方向・動作の指定形式が未確認",
+    "firewall_ipv4_rule_create": "IPv4詳細ルールの追加項目、既存ルールとの優先順位が未確認",
+    "openvpn_upload": "OpenVPN設定を取り込む送信形式と既存設定の上書き範囲が未確認",
+    "parentalcontrol_ask_permission": "一時許可の対象端末・期間と失効条件が未確認",
+    "parentalcontrol_create": "保護者設定の共通ルールの追加項目が未確認。分類別の制限追加は別API",
+    "parentalcontrol_service_create": "保護者フィルターの分類番号とサービス追加の必須項目が未確認",
+    "managed_sites_trust_computer_add": "サイト制限の除外端末を新規登録する送信形式が未確認。登録済み端末の切替は別操作",
+    "managed_services_trust_computer_add": "サービス制限の除外端末を新規登録する呼び出し元と送信形式が未確認",
+    "access_control_ipv4_create": "IPv4アクセス制御の新規ルールに必要なアドレス・方向・動作の指定形式が未確認",
+    "access_control_ipv6_create": "IPv6アクセス制御の新規ルールに必要なプレフィックス・方向・動作の指定形式が未確認",
+    "parentalcontrol_filter_delete": "一覧から分類番号と削除対象のフィルター番号を一意に対応付ける方法が未確認",
+    "managed_sites_trust_computer_delete": "サイト制限の除外登録を削除するIDと一覧のdeviceIdとの対応が未確認",
+    "managed_services_trust_computer_delete": "サービス制限の除外登録を削除する呼び出し元と対象IDの対応が未確認"
+  },
+  "cpe": {
+    "legaldoc_privacy_get": "プライバシー文書の国コードの指定値が未確認",
+    "legaldoc_terms_get": "利用規約の国コードの指定値が未確認"
+  },
+  "mediashare": {
+    "printer_remove": "取り外すプリンターの識別項目と印刷中の判定方法が未確認"
+  },
+  "qos": {
+    "configuration_update": "QoS全体の有効状態と帯域制限の送信項目が未確認",
+    "rules_change": "QoSの優先種別と一覧番号の対応、編集時の送信項目が未確認",
+    "iptv_update": "IPTVのポート割り当てと送信に必要な設定項目が未確認",
+    "rules_create": "QoSの対象・優先順位を指定する新規ルールの送信形式が未確認",
+    "rules_delete_one": "QoSの優先種別と削除対象の一覧番号を一意に照合する方法が未確認"
+  }
+}

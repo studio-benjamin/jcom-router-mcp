@@ -3,6 +3,7 @@ name: jcom-router
 description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送の設定状況を読み取り、TCP/UDPポート転送の設定案を作る。検証環境では明示承認されたIP予約・常設転送の新規追加にも対応。
 ---
 
+- 未対応の確認には `get_router_coverage` の `unverified_only=true` を使う。必要に応じて `section` で絞り、`reason` にある未確認事項を説明する。API候補数を実機で動作する機能数として扱わない。
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
 - `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。

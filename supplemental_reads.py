@@ -68,11 +68,6 @@ def account_count(request, scope, firmware):
     return result
 
 
-UNRESOLVED_GET = {
-    "log_get_type": "ログ名の指定値が未確認",
-    "legaldoc_privacy_get": "国コードの指定値が未確認",
-    "legaldoc_terms_get": "国コードの指定値が未確認",
-}
 FAMILIES = {"access_control_ipv4_get": "ipv4", "access_control_ipv6_get": "ipv6"}
 PARENTAL_RULES = "parentalcontrol_rule_get"
 TABLES = {PARENTAL_RULES, "staticroute_list", "staticroute_ipv6_list", "deactivation_get", *FAMILIES}

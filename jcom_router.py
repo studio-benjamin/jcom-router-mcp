@@ -298,8 +298,9 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
             ["port", "protocol"])
 CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
-COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を分類別に確認。",
-                {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]}})
+COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
+                {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
+                 "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の内部ポート変更・削除、IP予約の移動・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
@@ -581,8 +582,8 @@ def mcp(live=None, writers=None):
                             raise ValueError("categoryのみ指定できます。")
                         value=list_reads(**args)
                     elif name == COVERAGE["name"]:
-                        if set(args) - {"section", "screen"}:
-                            raise ValueError("sectionまたはscreenを指定してください。")
+                        if set(args) - {"section", "screen", "unverified_only"}:
+                            raise ValueError("section、screen、unverified_only以外は指定できません。")
                         value = coverage(**args)
                     elif name in writers:
                         value = writers[name](**args)
@@ -712,6 +713,7 @@ def main():
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
+    cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項のみ表示（--sectionで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
     filters.add_argument("--section", choices=FRONTEND)
     filters.add_argument("--screen", choices=["all", *SCREENS])
@@ -863,7 +865,7 @@ def main():
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
         elif args.command == "coverage":
-            value = coverage(args.section, args.screen)
+            value = coverage(args.section, args.screen, unverified_only=args.unverified_only)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:

@@ -8,6 +8,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
+- `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。更新開始や再起動は行わない。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - 無線チャネルの既存結果は `read_router_screen` の `ADVANCED_SETTING` に `interface_id` を指定して確認する。件数から混雑度を断定しない。新規測定の `measure_wifi_channels` は通信への影響を説明し、明示承認後だけ要求する。共有結果の鮮度は不明。拒否・結果不明時は再送しない。
 - 無線詳細は `ADVANCED_SETTING` で帯域と番号を照合する。`set_radio_active`、`set_radio_wmm`、`set_radio_beamforming`、`set_radio_mumimo` は有効切替、`set_radio_beacon` と `set_radio_dtim` は間隔変更。帯域内の全SSIDへの影響と切断リスクを伝える。実機書き込みは未検証。再起動要求は送らず、設定の読み戻しだけで電波への反映を断定しない。

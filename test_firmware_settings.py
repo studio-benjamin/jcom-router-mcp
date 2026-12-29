@@ -1,0 +1,115 @@
+import io
+import json
+from unittest.mock import Mock
+
+from existing_change import ChangeSession
+from firmware_settings import AUTO, CHECK, CHECK_PATH, STATUS_PATH
+from inventory import coverage
+from jcom_router import SETTING_PREVIEW
+from test_existing_change import MockRouterCase, ENABLE, MCP, ROUTER, call, approval
+
+PATH = "/gateway/firmware"
+CHANGE = dict(kind=AUTO, active=True)
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[PATH] = dict(autoUpdate=False, url="private-label")
+        self.progress = dict(status=41, token="private-label")
+        self.check = dict(isUpgradable=True, version="private-label")
+        self.queries = []
+
+    def transport(self, req, timeout):
+        path = req.full_url.split("/api/v1")[1]
+        if path in (STATUS_PATH, CHECK_PATH):
+            self.assertEqual(req.get_method(), "POST")
+            self.assertEqual(req.get_header("Access-token"), "fake-token")
+            self.assertEqual(json.loads(req.data), {})
+            self.queries.append(path)
+            if self.fail_write:
+                raise TimeoutError
+            return io.BytesIO(json.dumps(self.progress if path == STATUS_PATH else self.check).encode())
+        return super().transport(req, timeout)
+
+    def perform(self, change):
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
+
+    def test_screen_never_checks_new(self):
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="FIRMWARE_UPDATE")))
+        data = json.loads(reply["content"][0]["text"])
+        self.assertEqual(data["panels"]["firmware_get"], {"auto_update": False})
+        self.assertEqual(data["panels"]["upgrade_status"], dict(reported_state="progress_value", percent=41))
+        self.assertEqual(self.queries, [STATUS_PATH])
+        self.assertFalse(self.writes)
+
+    def test_progress_limits(self):
+        for value, expected in [(-1, "error"), (101, "outside_progress_range"), (True, None)]:
+            self.progress["status"] = value
+            data = self.launch(["screen", "FIRMWARE_UPDATE", *ROUTER])[1]
+            if expected:
+                self.assertEqual(data["panels"]["upgrade_status"], {"reported_state": expected})
+            else:
+                self.assertEqual(data["unavailable"], ["upgrade_status"])
+
+    def test_check_only_with_approval(self):
+        args = ["apply-setting", CHECK, *ROUTER]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.queries)
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertTrue(result["update_available"])
+        self.assertFalse(result["upgrade_requested"])
+        self.assertEqual(self.queries, [CHECK_PATH])
+        self.assertFalse(self.writes)
+
+    def test_bad_or_missing_result(self):
+        self.check = dict(isUpgradable=1)
+        for timeout in (False, True):
+            self.queries.clear()
+            self.fail_write = timeout
+            _, last = self.perform(dict(kind=CHECK))
+            self.assertIn("firmware_check_uncertain", str(last))
+            self.assertNotIn("update_available", str(last))
+            self.assertEqual(self.queries, [CHECK_PATH])
+        self.assertFalse(self.writes)
+
+    def test_auto_update_minimal_put(self):
+        self.after[PATH] = dict(self.data[PATH], autoUpdate=True)
+        _, last = self.perform(CHANGE)
+        result = json.loads(last["content"][0]["text"])
+        self.assertTrue(result["changes_applied"])
+        self.assertFalse(result["upgrade_requested"])
+        self.assertEqual(self.writes, [("PUT", PATH, {"autoUpdate": True})])
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+        self.assertFalse(self.queries)
+
+    def test_hidden_changes(self):
+        self.stale[PATH] = dict(self.data[PATH], url="changed")
+        self.assertTrue(self.perform(CHANGE)[1]["isError"])
+        self.assertFalse(self.writes or self.queries)
+
+    def test_unexpected_readback(self):
+        self.after[PATH] = dict(autoUpdate=True, url="changed")
+        self.assertIn("write_outcome_uncertain", str(self.perform(CHANGE)[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_version_and_arguments(self):
+        for change in (dict(kind=CHECK, active=True), dict(CHANGE, active=1), dict(CHANGE, url="x")):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.data["/gateway/about"]["software"]["version"] = "other"
+        self.assertTrue(self.perform(CHANGE)[0]["isError"])
+        self.launch(["screen", "FIRMWARE_UPDATE", *ROUTER])
+        self.assertFalse(self.writes or self.queries)
+
+    def test_ticket_and_coverage(self):
+        session = ChangeSession()
+        session.evaluate(Mock(return_value=self.data[PATH]), CHANGE, "2.1.5")
+        self.assertNotIn("private-label", repr(vars(session.pending[3])))
+        ops = {r["name"]: r["status"] for r in coverage("gateway")["operations"]}
+        self.assertEqual(ops["upgrade_status"], "experimental_read")
+        self.assertEqual(ops["check_new_update"], "experimental_action")
+        self.assertEqual(ops["firmware_update"], "experimental_change")
+        self.assertEqual(ops["upgrade"], "unverified")
+        for kind in (CHECK, AUTO):
+            self.assertIn(kind, SETTING_PREVIEW["inputSchema"]["properties"]["kind"]["enum"])

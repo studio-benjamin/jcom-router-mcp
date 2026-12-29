@@ -7,6 +7,7 @@ from pathlib import Path
 import gateway_usage
 import wireless
 import channel_usage
+import firmware_settings
 import alg
 import screen_queries
 import network_options
@@ -50,6 +51,12 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "firmware_get":
+        try:
+            settings = firmware_settings.preference(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "system", "settings": settings, "changes_applied": False}
     if operation == dhcp.READ:
         settings = summarize_value(data) if isinstance(data, dict) else {}
         try:
@@ -160,7 +167,11 @@ def coverage(section=None, screen=None):
                     status = "read"
                 elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha")):
                     status = "experimental_read"
-                elif group == "gateway" and name in (*network_options.ACCOUNT_READS, *gateway_usage.PATHS):
+                elif group == "gateway" and name == "check_new_update":
+                    status = "experimental_action"
+                elif group == "gateway" and name == "firmware_update":
+                    status = "experimental_change"
+                elif group == "gateway" and name in ("upgrade_status", *network_options.ACCOUNT_READS, *gateway_usage.PATHS):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
@@ -244,6 +255,13 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
             unavailable.append(operation)
+    if screen == "FIRMWARE_UPDATE":
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            panels["upgrade_status"] = firmware_settings.progress(request)
+        except (RuntimeError, ValueError):
+            unavailable.append("upgrade_status")
     if screen == "HOMEPAGE":
         gateway_usage.populate(request, firmware, panels, unavailable)
     if screen == "INTERNET_SETTING":

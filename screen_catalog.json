@@ -30,7 +30,7 @@
   "FACTORY_RESET": {"title": "再起動・初期化", "menus": ["A", "B"], "related_reads": ["reboot_schedule_get"], "remaining": "即時再起動・初期化、実機書込検証", "experimental_change": ["reboot_schedule"]},
   "CAPTCHA": {"title": "画像認証", "menus": ["B"], "related_reads": [], "experimental_reads": ["get_login_captcha"], "remaining": "画像認証設定変更・実機照合"},
   "CHANGE_PASSWORD": {"title": "管理パスワード", "menus": ["A", "B"], "related_reads": [], "experimental_reads": ["user_check_default", "security_level_passoword_get"], "remaining": "管理パスワード変更・実機照合"},
-  "FIRMWARE_UPDATE": {"title": "ファームウェア", "menus": ["A"], "related_reads": ["firmware_get"], "remaining": "更新"},
+  "FIRMWARE_UPDATE": {"title": "ファームウェア", "menus": ["A"], "related_reads": ["firmware_get"], "experimental_reads": ["upgrade_status"], "experimental_action": "check_firmware_available", "experimental_change": ["set_firmware_auto_update"], "remaining": "更新の開始、ファイル指定、実機照合"},
   "REMOTE_ACCESS": {"title": "リモート管理", "menus": ["A"], "related_reads": ["remote_access_allow_list_get", "networkOption_get"], "remaining": "許可設定の変更"},
   "DATE_TIME": {"title": "日時", "menus": ["A", "B"], "related_reads": ["datetime_get"], "experimental_change": ["set_time_zone", "set_daylight_saving", "add_ntp_server", "edit_ntp_server", "delete_ntp_server"], "remaining": "実機書込検証"},
   "OPERATION_MODE": {"title": "動作モード", "menus": ["A"], "related_reads": ["qmode_get"], "remaining": "モード変更"}

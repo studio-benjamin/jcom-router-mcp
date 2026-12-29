@@ -10,7 +10,11 @@ import wireless
 READ = "networkOption_get"
 DISABLE = "disable_remote_management"
 PORT_ACTIONS = {"set_remote_management_port": "remoteAccess", "set_secure_management_port": "secureAccess"}
-TIMER_ACTIONS = {"set_nat_tcp_timer_1500": "natTcpTimer", "set_nat_udp_timer_1500": "natUdpTimer"}
+VARIABLE_TIMERS = {"set_nat_tcp_timer": "natTcpTimer", "set_nat_udp_timer": "natUdpTimer"}
+FIXED_TIMERS = {kind + "_1500": key for kind, key in VARIABLE_TIMERS.items()}
+# HGJ310V4 2.1.5 Network help gives these retention times in seconds.
+TIMER_LIMITS = {"set_nat_tcp_timer": (30, 432000), "set_nat_udp_timer": (30, 3600)}
+TIMER_ACTIONS = {**FIXED_TIMERS, **VARIABLE_TIMERS}
 MIN_PORT, MAX_PORT = 1025, 49151
 VPN = {"ipsec": "ipsecPassthrough", "pptp": "pptpPassthrough", "l2tp": "l2tpPassthrough"}
 SWITCHES = {
@@ -218,12 +222,16 @@ def preview_management(request, catalog, change, capture):
 def preview_timer(request, catalog, change, capture):
     kind = change["kind"]
     key = TIMER_ACTIONS[kind]
+    seconds = 1500
+    if kind in TIMER_LIMITS:
+        low, high = TIMER_LIMITS[kind]
+        seconds = change.get("timer_seconds")
+        if type(seconds) is not int or not low <= seconds <= high:
+            raise ValueError(f"NATタイマーは{low}〜{high}秒の整数で指定してください。")
     path = catalog[READ]["path"]
     data = request(path, auth=True)
     _validate_options(data)
-    # The UI initializes both timers to 1500 when absent. No other input range
-    # or unit is established. Require both current values before editing one.
-    expected = dict(data, **{key: 1500})
+    expected = dict(data, **{key: seconds})
     if capture is not None:
         capture.update(endpoint=path, method="PUT", body=expected,
                        original=snapshot(data), expected=snapshot(expected))
@@ -235,7 +243,7 @@ def preview_timer(request, catalog, change, capture):
                 status="already_configured" if expected == data else "preview_only",
                 changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
                 warnings=["ネットワーク詳細を一括送信します。NATの接続維持に影響する可能性があります。"
-                          "1500は管理画面の補完値です。単位と機器の初期値は未確認です。"])
+                          "単位は秒でIPv4とIPv6に共通です。実機書き込みは未検証です。"])
 
 
 def execute_management(request, catalog, plan, result):

@@ -226,7 +226,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作186件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計203件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作188件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計205件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -1198,9 +1198,11 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 
 `NETWORK` 画面でIPsec、PPTP、L2TPの通過設定を確認できます。例えば `python3 jcom_router.py preview-setting set_vpn_passthrough --router 192.168.1.1 --vpn ipsec --active on` はIPsecだけの変更案を表示します。変更によってVPN接続が切れる可能性があります。
 
-`networkOption_get` は取得できた正の整数のNATタイマーを `nat_tcp_timer` と `nat_udp_timer` に元の値で表示します。管理画面のコードで値がないときに補う `1500` だけを実験的に指定できます。単位、工場出荷値、任意の入力範囲、実機での受理は未確認です。
+`networkOption_get` は取得できた正の整数のNATタイマーを `nat_tcp_timer` と `nat_udp_timer` に元の値で表示します。管理画面のヘルプによると、保持時間はIPv4とIPv6に共通です。実機での受理と工場出荷値は未確認です。
 
-- TCPは `set_nat_tcp_timer_1500`、UDPは `set_nat_udp_timer_1500` を選びます。MCPの `preview_router_setting` では `kind` だけを渡します。CLIの比較例は `python3 jcom_router.py preview-setting set_nat_tcp_timer_1500 --router 192.168.1.1` です。
+- 秒数指定はTCPが `set_nat_tcp_timer`（30〜432000秒）、UDPが `set_nat_udp_timer`（30〜3600秒）です。CLI例は `python3 jcom_router.py preview-setting set_nat_udp_timer --router 192.168.1.1 --timer-seconds 600`、MCPの `preview_router_setting` では `{"kind":"set_nat_udp_timer","timer_seconds":600}` です。固定値操作の許可は流用できません。
+
+- 管理画面の補完値1500秒に固定する場合、TCPは `set_nat_tcp_timer_1500`、UDPは `set_nat_udp_timer_1500` を選びます。MCPの `preview_router_setting` では `kind` だけを渡します。CLIの比較例は `python3 jcom_router.py preview-setting set_nat_tcp_timer_1500 --router 192.168.1.1` です。
 - 両タイマーを含む全項目を取得できた場合のみ、選んだ側を変更します。NATの接続維持に影響する可能性があります。適用にはHTTPS、`--enable-experimental-changes`、`--enable-device-action` に対象の操作名、30秒以内の個別承認が必要です。応答が不明な場合は読み戻しが一致しても再送しません。
 
 管理画面はネットワーク詳細を一括送信します。変更対象以外の項目を維持できない場合や承認後に値が変わった場合は送信しません。送信後は全項目を照合します。実機書き込みは未検証です。VPNサーバーやクライアントの設定変更は未対応です。

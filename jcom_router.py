@@ -353,6 +353,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "effect": {"enum": ["allow", "block"]},
                         "device_name": {"type": "string", "minLength": 1, "maxLength": 32, "description": "新しい表示名。秘密情報を含めないでください"},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名・IPフィルター名。秘密の値は入力禁止"},
+                        "timer_seconds": {"type": "integer", "description": "NAT保持時間（秒）。TCPは30〜432000、UDPは30〜3600"},
                         "management_port": {"type": "integer", "minimum": network_options.MIN_PORT,
                                             "maximum": network_options.MAX_PORT},
                         "vpn": {"enum": list(network_options.VPN)},
@@ -409,6 +410,9 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": private_export.REPORT}}, "required": ["report_type", "period"], "maxProperties": 3},
     {"properties": {"kind": {"enum": list(network_options.PORT_ACTIONS)}},
      "required": ["management_port"], "maxProperties": 2},
+    *[{"properties": {"kind": {"const": kind}, "timer_seconds": {"minimum": low, "maximum": high}},
+       "required": ["timer_seconds"], "maxProperties": 2}
+      for kind, (low, high) in network_options.TIMER_LIMITS.items()],
     {"properties": {"kind": {"enum": list(device_actions.NO_ARGUMENTS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": wifi_restart.ALL}}, "maxProperties": 1},
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
@@ -853,6 +857,7 @@ def main():
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録・時間帯変更で常時適用")
+    sp.add_argument("--timer-seconds", type=int, help="NAT保持時間（秒）。TCPは30〜432000、UDPは30〜3600")
     sp.add_argument("--management-port", type=int, help="有効なリモート管理の変更先ポート（1025〜49151）")
     sp.add_argument("--vpn", choices=network_options.VPN)
     for field in wan_settings.PARAMS:
@@ -1137,7 +1142,7 @@ def main():
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "language", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "device_name", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes", "lan_prefix",
-                            "management_port", "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
+                            "timer_seconds", "management_port", "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
                             "interface_id", "ssid_index", *wireless.INTERVALS, *wireless.BASIC_OPTIONS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)

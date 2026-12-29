@@ -69,3 +69,57 @@ class Tests(MockRouterCase):
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
         self.assertEqual(len(self.writes), 1)
+
+    def test_custom_cli_requires_own_permission(self):
+        kind = "set_nat_tcp_timer"
+        args = ["apply-setting", kind, *ROUTER, "--timer-seconds", "432000"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for permission in (TCP, "set_nat_udp_timer"):
+            self.assertNotEqual(self.launch(args + [ENABLE, FLAG, permission, "--confirm"])[0], 0)
+        self.assertFalse(self.writes)
+        self.after[PATH] = dict(CURRENT, natTcpTimer=432000)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", PATH, self.after[PATH])])
+
+    def test_custom_udp_approval_and_readback(self):
+        kind = "set_nat_udp_timer"
+        self.after[PATH] = dict(CURRENT, natUdpTimer=30)
+        preview = call("preview_router_setting", dict(kind=kind, timer_seconds=30))
+        first, reply, replay = self.launch(MCP + [ENABLE, FLAG, kind], preview, approval(), approval())
+        proposal = json.loads(first["content"][0]["text"])
+        self.assertEqual(proposal["after_proposed"], dict(nat_tcp_timer=900, nat_udp_timer=30))
+        self.assertEqual(proposal["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(reply))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+        self.assertEqual(self.writes, [("PUT", PATH, self.after[PATH])])
+
+    def test_custom_range_and_shape(self):
+        for kind, maximum in (("set_nat_udp_timer", 3600), ("set_nat_tcp_timer", 432000)):
+            def preview(**fields):
+                return self.launch(MCP + [ENABLE, FLAG, kind],
+                                   call("preview_router_setting", dict(kind=kind, **fields)))[0]
+            for value in (30, maximum):
+                self.assertIn("preview_only", str(preview(timer_seconds=value)))
+            for value in (29, maximum + 1, None, True, 30.5, "60"):
+                self.assertTrue(preview(timer_seconds=value)["isError"])
+            self.assertTrue(preview()["isError"])
+            self.assertTrue(preview(timer_seconds=60, active=True)["isError"])
+        self.assertTrue(self.perform(timer_seconds=60)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_custom_noop_drift_and_uncertain_write(self):
+        kind = "set_nat_udp_timer"
+
+        def run(seconds):
+            self.calls.clear()  # Simulate drift only after this preview.
+            return self.launch(MCP + [ENABLE, FLAG, kind],
+                               call("preview_router_setting", dict(kind=kind, timer_seconds=seconds)), approval())
+        self.assertIn("already_configured", str(run(1200)[0]))
+        self.stale[PATH] = dict(CURRENT, natTcpTimer=300)
+        self.assertTrue(run(600)[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[PATH] = dict(CURRENT, natUdpTimer=600, multicast=not CURRENT["multicast"])
+        self.assertIn("write_outcome_uncertain", str(run(600)[1]))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(CURRENT, natUdpTimer=600))])

@@ -99,7 +99,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `DDNS` の有効状態と接続状態を区別する。既存設定の切替はHTTPSで `set_ddns_active` と `active` を指定する。有効化による外部へのIP通知や無効化による更新停止、既存認証項目をルーターに再送信する点を伝え、個別承認を得る。認証情報を求めない。読み戻しからDNS更新成功を断定しない。実機書込未検証。
 - `DMZ` に `lan_ipv4` を指定すると、`dmz_target.matches_active_destination` で有効な転送先との一致、`binding` で接続端末と予約の一致を確認できる。外部からの到達性は未検証。照合不能時は端末を推測しない。
 - `set_dmz` は広範な外部着信のリスクを伝え、対象端末を明示して承認を得る。有効化・転送先変更は `active=true` と `lan_ipv4` を指定し、接続中かつ既存DHCP予約と一致する端末だけに限る。無効化は `active=false` だけを指定する。外部接続停止の可能性を説明する。自動で予約を追加しない。実機書込未検証。
-- NATタイマーは `set_nat_tcp_timer_1500` または `set_nat_udp_timer_1500` で片方ずつ比較する。1500は管理画面の補完値で、単位と工場出荷値は未確認。接続への影響と全項目送信を説明し、HTTPS・実験機能・操作名の個別許可・30秒以内の明示承認を必須とする。
+- NATタイマーは `set_nat_tcp_timer_1500` または `set_nat_udp_timer_1500` で片方ずつ比較する。1500秒は管理画面の補完値で工場出荷値は未確認。秒数を指定する場合は別の操作名 `set_nat_tcp_timer`（30〜432000秒）または `set_nat_udp_timer`（30〜3600秒）と整数の `timer_seconds` を使う。IPv4とIPv6に共通で実機書き込みは未検証。接続への影響と全項目送信を説明し、HTTPS・実験機能・操作名の個別許可・30秒以内の明示承認を必須とする。
 - `set_wan_ping_blocking`、`set_icmpv6_blocking` は `active=true` で遮断、`set_multicast` は同じ指定で配信を有効にする。監視・IPv6通信・配信への影響とネットワーク詳細全体の送信を説明し、個別承認を得る。
 - `set_remote_management_port` と `set_secure_management_port`（HTTPS）は、既に有効で許可元が制限された管理接続のポートだけを変更する。`management_port` は1025〜49151。管理接続の切断と再起動確認の可能性を説明し、LAN側での復旧手段を確認する。HTTPS、通常の変更許可、起動時の `--enable-device-action` に対象操作名を指定し、プレビュー後に個別承認を得る。実機書込未検証。自動有効化・再起動・再送は行わない。
 - `disable_remote_management` は実機書込未検証。WAN側の管理接続を停止し、HTTPS管理項目がある専用形式では両方を停止する。管理画面の再起動確認と通信断の可能性を説明し、LAN側から復旧できることを確認する。HTTPS、通常の変更許可、起動時の `--enable-device-action disable_remote_management` とプレビュー後の個別承認が必要。許可元とポートを保持し、再起動や失敗時の再送は行わない。NATタイマーは読み取りのみ。

@@ -88,6 +88,10 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "devices_list":
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": connected_devices.summarize_connections(data), "changes_applied": False,
+                "note": "端末一覧の行数を接続状態とネットワーク別に集計します。"}
     if operation == mesh_status.READ:
         return {"operation": operation, "category": CATALOG[operation]["category"],
                 "settings": mesh_status.describe(data), "changes_applied": False,
@@ -428,7 +432,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 mesh = request(CATALOG[operation]["path"], auth=True, allow_list=True)
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
-                panels[operation] = summarize_value(devices)
+                panels[operation] = connected_devices.summarize_connections(devices)
             elif screen == "DMZ" and operation == "dmz_get" and "lan_ipv4" in options:
                 data = request(CATALOG[operation]["path"], auth=True)
                 try:

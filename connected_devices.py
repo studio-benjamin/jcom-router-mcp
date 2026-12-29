@@ -10,6 +10,41 @@ from state_snapshot import snapshot
 RENAME = "rename_connected_device"
 
 
+def _valid_device(row):
+    return (isinstance(row, dict) and row.get("success", True) is True
+            and not {"error", "errors", "failure", "errorCode"}.intersection(row))
+
+
+def _connection(row):
+    interface = row.get("interface")
+    if interface in ("lan", "eth"):
+        return "wired"
+    if interface not in ("2.4g", "5g", "5gl", "5gh", "6g"):
+        return "unknown"
+    network = row.get("networkType")
+    network = network.lower() if isinstance(network, str) and network.isascii() else None
+    if network not in ("primary", "guest"):
+        network = "unknown"
+    return network + "_" + interface
+
+
+def summarize_connections(rows):
+    if not isinstance(rows, list):
+        return {"format_unavailable": True}
+    groups = {}
+    disconnected = unknown = 0
+    for row in rows:
+        if not _valid_device(row) or type(row.get("connected")) is not bool:
+            unknown += 1
+        elif not row["connected"]:
+            disconnected += 1
+        else:
+            group = _connection(row)
+            groups[group] = groups.get(group, 0) + 1
+    return {"count": len(rows), "connected": sum(groups.values()), "disconnected": disconnected,
+            "unknown_status": unknown, "connected_by_network": groups}
+
+
 def resolve(devices, ip):
     if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
         raise RuntimeError("接続端末一覧の形式が不明です。")
@@ -36,15 +71,18 @@ def _target(rows, ip):
 def detail(request, path, rows, ip):
     row = _target(rows, ip)
     data = request(f"{path}/{row['id']}", auth=True)
-    if (not isinstance(data, dict) or any(item.get("success", True) is not True
-            or {"error", "errors", "failure", "errorCode"}.intersection(item) for item in (row, data))
+    if (not _valid_device(row) or not _valid_device(data)
             or not _same(data.get("id"), row["id"])
             or _mac(data.get("macAddress")) != _mac(row["macAddress"])
             or data.get("ipAddress") != ip or data.get("connected") is not True
             or not isinstance(data.get("name"), str) or data["name"] != row.get("name")):
         raise ValueError("端末詳細と一覧の対応を確認できません。")
-    return {"connected": True, "name_present": bool(data["name"].strip()),
-            "ipv6_present": bool(data["ipv6Address"]) if isinstance(data.get("ipv6Address"), (str, list)) else None}
+    result = {"connected": True, "name_present": bool(data["name"].strip()),
+              "ipv6_present": bool(data["ipv6Address"]) if isinstance(data.get("ipv6Address"), (str, list)) else None}
+    if "interface" in row or "interface" in data:
+        group = _connection(row)
+        result["network"] = group if group == _connection(data) else None
+    return result
 
 
 def read(request, catalog):

@@ -1,6 +1,6 @@
 import json
 
-from connected_devices import RENAME
+from connected_devices import RENAME, summarize_connections
 from inventory import coverage
 from test_change_contract import DEV, IP
 from test_existing_change import MockRouterCase, ENABLE, MCP, ROUTER, call, approval
@@ -23,6 +23,48 @@ class Tests(MockRouterCase):
         self.assertNotIn(IP, str(result))
         self.assertNotIn(CHANGE["device_name"], str(result))
         return result
+
+    def test_grouped_connections_cli_mcp(self):
+        self.data[DEVICES] = [
+            dict(ROW, interface="lan"), dict(ROW, interface="eth"),
+            dict(ROW, interface="2.4g", networkType="PRIMARY"),
+            dict(ROW, interface="5g", networkType="guest"),
+            dict(ROW, interface="5gh", networkType="private-label"),
+            dict(ROW, interface="private-label"), dict(ROW, connected=False),
+            dict(ROW, connected=1), dict(ROW, success=False), None]
+        code, cli = self.launch(["get", "devices_list", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_configuration", {"operation": "devices_list"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        expected = {"wired": 2, "primary_2.4g": 1, "guest_5g": 1, "unknown_5gh": 1, "unknown": 1}
+        self.assertEqual(cli["settings"], dict(count=10, connected=6, disconnected=1,
+                                               unknown_status=3, connected_by_network=expected))
+        _, home = self.launch(["screen", "HOMEPAGE", *ROUTER])
+        self.assertEqual(home["panels"]["devices_list"], cli["settings"])
+        for hidden in ("private-label", IP, ROW["macAddress"], ROW["name"]):
+            self.assertNotIn(hidden, str(home))
+        self.assertEqual(self.calls.count(("GET", DEVICES)), 3)
+        self.assertFalse(self.writes)
+
+    def test_target_network_must_match(self):
+        row = dict(ROW, interface="5g", networkType="guest")
+        self.data[DEVICES] = [row]
+        for detail, expected in [(row, "guest_5g"), (dict(row, networkType="primary"), None), (ROW, None)]:
+            self.data[ONE] = detail
+            reply, = self.launch(MCP, call("read_router_screen", HOME))
+            panels = json.loads(reply["content"][0]["text"])["panels"]
+            self.assertEqual(panels["devices_getOne"]["network"], expected)
+            self.assertEqual(panels["devices_list"]["connected_by_network"], {"guest_5g": 1})
+        self.assertFalse(self.writes)
+
+    def test_unavailable_list_and_invalid_fields(self):
+        self.assertEqual(summarize_connections({"error": True}), {"format_unavailable": True})
+        self.assertEqual(summarize_connections([])["connected"], 0)
+        rows = [dict(ROW, interface=[]), dict(ROW, interface="6g", networkType={}),
+                dict(ROW, interface="5gl", networkType="guest"), dict(ROW, error=True)]
+        result = summarize_connections(rows)
+        self.assertEqual(result["connected_by_network"], {"unknown": 1, "unknown_6g": 1, "guest_5gl": 1})
+        self.assertEqual(result["unknown_status"], 1)
 
     def test_lookup(self):
         result, = self.launch(MCP, call("read_router_screen", HOME))

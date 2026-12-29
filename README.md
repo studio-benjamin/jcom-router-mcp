@@ -285,6 +285,14 @@ CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `r
 
 読み取れない項目は `unavailable` に表示します。使用率は照会時点の値で、継続的な負荷や障害の有無は判定できません。
 
+## 接続端末のネットワーク別集計
+
+CLI の `get devices_list` と MCP の `read_router_configuration`（`operation=devices_list`）は `settings` に、ホーム画面は `panels.devices_list` に集計を返します。管理画面の区分を使い、取得した一覧をローカルで集計します。端末名やアドレス、先頭行の `sample_shape` は返しません。
+
+- `count` は一覧の総行数です。`connected` は接続中、`disconnected` は切断済み、`unknown_status` は状態不明またはエラーの行数です。同一端末の重複は統合しません。
+- `connected_by_network` は接続中の行だけを数えます。例えば `{"wired":2,"primary_2.4g":1,"guest_5g":3}` は有線2行、メイン2.4GHzが1行、ゲスト5GHzが3行です。帯域だけ確認できた場合は `unknown_5g` など、接続方式も不明な場合は `unknown` に数えます。
+- 一覧を確認できない場合の `format_unavailable` と、空の一覧の `count=0` は区別してください。実機画面との集計結果の一致は未検証です。
+
 ## メッシュの接続先と電波強度（読み取り専用・実機表示未照合）
 
 CLI の `get mesh_devices_list` と MCP の `read_router_configuration`（`operation=mesh_devices_list`）では `settings`、ホーム画面では `panels.mesh_devices_list` を確認します。端末名、IP、MACアドレスは返しません。
@@ -295,7 +303,7 @@ CLI の `get mesh_devices_list` と MCP の `read_router_configuration`（`opera
 
 ## 接続端末の照合と表示名（実験機能・実機未検証）
 
-MCPの `read_router_screen` に `{"screen":"HOMEPAGE","lan_ipv4":"192.168.1.20"}` を指定すると、接続中の端末一覧と個別の応答を照合します。`panels.devices_getOne` は接続状態、表示名とIPv6情報の有無だけを返します。対象が一意に決まらない場合や詳細が一致しない場合は `unavailable` に表示します。IPv4を省略すると個別照会は行いません。
+MCPの `read_router_screen` に `{"screen":"HOMEPAGE","lan_ipv4":"192.168.1.20"}` を指定すると、接続中の端末一覧と個別の応答を照合します。`panels.devices_getOne` は接続状態、表示名とIPv6情報の有無を返します。接続方式が取得できた場合は `network` を追加し、一覧と詳細の区分が一致しなければ `null` を返します。対象が一意に決まらない場合や詳細が一致しない場合は `unavailable` に表示します。IPv4を省略すると個別照会は行いません。
 
 `preview_router_setting` の `rename_connected_device` は `lan_ipv4` と `device_name` を指定します。端末名は文字・数字・空白・下線・ドット・ハイフンで1〜32文字、先頭と末尾の空白は不可です。名前は結果に表示しませんが、シェル履歴やMCPクライアントに残り得るため、秘密情報は入力しないでください。
 

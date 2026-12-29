@@ -89,6 +89,13 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "reboot_schedule_get":
+        try:
+            settings = system_settings.reboot_schedule(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "system", "settings": settings,
+                "changes_applied": False, "note": "ルーターに設定された曜日と時刻です。再起動は行いません。"}
     if operation in audit.RULE_TABLES:
         return {"operation": operation, "category": CATALOG[operation]["category"],
                 "settings": audit.rule_table(operation, data), "changes_applied": False,
@@ -483,7 +490,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
                 check_format = operation in docsis.PANELS or operation in audit.RULE_TABLES or operation in (
-                    "open_sync_get", "physical_interfaces_get")
+                    "open_sync_get", "physical_interfaces_get", "reboot_schedule_get")
                 if check_format and panels[operation].get("format_unavailable"):
                     unavailable.append(operation)
         except RuntimeError:

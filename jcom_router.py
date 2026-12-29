@@ -421,6 +421,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
+    {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
 ]
 FIREWALL_LEVELS = sorted(set().union(*firewall.LEVELS.values()))

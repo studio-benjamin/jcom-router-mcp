@@ -199,8 +199,9 @@ def _setting_plan(change, data):
         return Plan(path, "PUT", dict(expected), path, data, expected, [])
     expected = dict(data, active=change["active"])
     if kind == "reboot_schedule":
-        expected.update(day=[change["day"]], startTime=change["start_time"])
-        body = {"active": change["active"], "day": change["day"], "startTime": change["start_time"]}
+        if "day" in change:
+            expected.update(day=[change["day"]], startTime=change["start_time"])
+        body = {"active": expected["active"], "day": expected["day"][0], "startTime": expected["startTime"]}
     else:
         # The UI sends a copy of the current UPnP settings with only active changed.
         body = deepcopy(expected)

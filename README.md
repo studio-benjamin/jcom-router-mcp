@@ -429,6 +429,14 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 - `mta` の `on_hook` は受話器を置いた状態、`off_hook` は受話器を上げた状態です。通話成立は判別できません。電話番号や接続先は表示しません。
 - `null` は取得できなかった値や未対応の形式です。`unavailable` には取得できなかった操作や項目を記載します。
 
+## 再起動予定の照会と有効・無効の切替
+
+CLI の `get reboot_schedule_get` または MCP の `read_router_screen`（`screen=FACTORY_RESET`）で、保存済みの有効状態・曜日・時刻を確認できます。画面照会で再起動や初期化は行いません。
+
+曜日と時刻を保ったまま予定を無効にするプレビューは、CLI では `python3 jcom_router.py preview-setting reboot_schedule --router 192.168.1.1 --active off`、MCP では `preview_router_setting` に `{"kind":"reboot_schedule","active":false}` を渡します。有効化は `on` または `true` です。保存済みの予定が無効でも、再度有効にするとその曜日・時刻に通信が切れる可能性があります。
+
+`before` と `after_proposed` の `day` と `start_time` を照合してください。曜日と時刻の片方だけを指定した場合や、保存済みの曜日・時刻を一意に確認できない場合は送信しません。既定は比較のみで、実機書き込みは未検証です。
+
 ## 既存設定の変更を事前に確認する
 
 この節で説明する変更と操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
@@ -447,7 +455,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 | `preview_existing_rule` | `edit_reservation` | lan_ipv4（現在使用中の予約IP）, new_lan_ipv4（未使用の変更先） |
 | `preview_existing_rule` | `align_reservation_to_current_ip` | lan_ipv4（旧予約IP）, new_lan_ipv4（同じ端末が現在使用中のIP） |
 | `preview_existing_rule` | `delete_reservation` | lan_ipv4 |
-| `preview_router_setting` | `reboot_schedule` | active（真偽値）, day（mon〜sun）, start_time（00:00〜23:00の毎正時） |
+| `preview_router_setting` | `reboot_schedule` | active（真偽値）。曜日と時刻を変更するときは day（mon〜sun）と start_time（00:00〜23:00の毎正時）を両方指定 |
 | `preview_router_setting` | `initial_frequency` | frequency_mhz（85〜1002の整数） |
 | `preview_router_setting` | `upnp` | active（真偽値） |
 | `preview_router_setting` | `set_dmz` | active（真偽値）、有効化時のみ lan_ipv4 |

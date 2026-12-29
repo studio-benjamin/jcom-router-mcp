@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import re
 
+from parental import DAYS
+
 FIELDS = {
     "set_time_zone": ("zone_index",),
     "set_daylight_saving": ("active",),
@@ -38,6 +40,21 @@ def severity_counts(rows):
             label = "unknown"
         counts[label] = counts.get(label, 0) + 1
     return counts
+
+
+def valid_hour(value):
+    return isinstance(value, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", value) is not None
+
+
+def reboot_schedule(data):
+    if (not isinstance(data, dict) or type(data.get("active")) is not bool
+            or data.get("success", True) is not True
+            or {"error", "errors", "errorCode", "failure"}.intersection(data)):
+        raise ValueError("再起動予定の取得に失敗しました。")
+    days = data.get("day")
+    if not isinstance(days, list) or len(days) != 1 or days[0] not in DAYS or not valid_hour(data.get("startTime")):
+        raise ValueError("現在の再起動予定を単一の曜日・時刻として確認できません。")
+    return {"active": data["active"], "day": days[0], "start_time": data["startTime"]}
 
 
 def _host(value):

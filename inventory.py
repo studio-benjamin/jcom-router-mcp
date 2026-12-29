@@ -263,7 +263,10 @@ def coverage(section=None, screen=None):
                         "portforwarding_patch", "portforwarding_delete_one",
                         "reservedip_patch", "reservedip_delete_one"):
                     status = "experimental_change"
-                operations.append({"section": group, "name": name, "method": method, "status": status})
+                entry = {"section": group, "name": name, "method": method, "status": status}
+                if method == "GET" and status == "unverified" and name in supplemental_reads.UNRESOLVED_GET:
+                    entry["reason"] = supplemental_reads.UNRESOLVED_GET[name]
+                operations.append(entry)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}

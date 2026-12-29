@@ -11,7 +11,7 @@
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
 | `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・動的DNS・日時・ログ抽出・ゲストWi-Fi・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェアの更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末名・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
-| `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会16件の一覧（ネット接続なし） |
+| `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会21件の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
 | `apply_router_creation` | 実験用の起動オプション指定時のみ。明示承認でIP予約または常設転送を1件追加（実機書込未検証） |
@@ -92,7 +92,8 @@ HGJ310V4 2.1.5の共通画面コードで、次のGETの送信先と呼び出し
 
 | カテゴリ | 操作名と照会対象 |
 |---|---|
-| system | `powersave_mode_get` 省電力、`eco_get` エコ設定 |
+| system | `powersave_mode_get` 省電力、`eco_get` エコ設定、`privacy_policy_get` プライバシーポリシー設定 |
+| network | `wan_connection_type_detect` WAN接続方式の検出、`xpon_get` xPON、`gpon_get` GPON、`gpon_gem_get` GPONのGEM情報 |
 | wifi | `deactivation_get` 無線停止設定、`webaccess_get` 無線側Webアクセス、`easymesh_get` EasyMesh |
 | rules | `staticroute_list` IPv4静的経路、`staticroute_ipv6_list` IPv6静的経路 |
 | security | `access_control_ipv4_get` IPv4アクセス制御、`access_control_ipv6_get` IPv6アクセス制御 |
@@ -101,6 +102,10 @@ HGJ310V4 2.1.5の共通画面コードで、次のGETの送信先と呼び出し
 例としてCLIでは `python3 jcom_router.py get staticroute_list --router 192.168.1.1`、MCPでは `read_router_configuration` に `{"operation":"staticroute_list"}` を指定します。認証・機種・バージョンの確認後、選択した照会を1回だけ実行します。
 
 `catalog` と `list_router_operations` の `status` は、実機応答を確認した項目が `read`、追加照会が `experimental_read` です。追加照会は応答に含まれる真偽値の `active`、対象に応じてルール件数と有効件数、一意に確認できたルール番号（`rule_ids`）を返します。経路、端末、共有フォルダー、アカウントの内容は表示しません。`unavailable` は取得失敗または未対応の応答形式を示します。無効や0件とは判断できません。
+
+WAN接続方式の検出は回線側に通信が発生する可能性があります。応答に `connectionType` があれば `dynamic` または `static` のみ表示します。光回線用の共通処理はこの機種での対応が不明です。`status` は `connected`、`disconnected`、`up`、`down` のみ、GEMの一覧応答は件数のみ表示します。プライバシーポリシー設定は真偽値の `active` だけを返し、同意の有無は判定しません。これらの応答形式はモックでのみ検証しています。
+
+未対応のGETは `get_router_coverage` の `reason` に理由を表示します。`user_list` は利用者種別、`log_get_type` はログ名、`legaldoc_privacy_get` と `legaldoc_terms_get` は国コードの指定値を確認できていません。任意の値やパスを補って実行する機能はありません。
 
 ### 追加照会に対応する1件削除（実験機能・実機書込未検証）
 
@@ -124,7 +129,7 @@ HGJ310V4 2.1.5の共通画面コードで、次のGETの送信先と呼び出し
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り32、認証処理3、実験的な新規追加11、実験的な既存設定変更57、実験的な操作16（単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認99です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り37、認証処理3、実験的な新規追加11、実験的な既存設定変更57、実験的な操作16（単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認94です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -821,7 +826,7 @@ python3 jcom_router.py status --router 192.168.1.1
 
 ## 実装範囲
 
-確認済みの読み取りはCLIの `catalog` / `get`、MCPの `list_router_operations` / `read_router_configuration` で利用できます。下表の件数は [実機応答を確認した60操作](read_catalog.json) の内訳です。[固定の追加照会15件](supplemental_reads.py) と[本人の表示言語照会](admin_language.py) は別に集計し、カタログでは合計76件を表示します。管理画面の全機能との対応は調査中です。
+確認済みの読み取りはCLIの `catalog` / `get`、MCPの `list_router_operations` / `read_router_configuration` で利用できます。下表の件数は [実機応答を確認した60操作](read_catalog.json) の内訳です。[固定の追加照会20件](supplemental_reads.py) と[本人の表示言語照会](admin_language.py) は別に集計し、カタログでは合計81件を表示します。管理画面の全機能との対応は調査中です。
 
 | カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
 |---|---|---|

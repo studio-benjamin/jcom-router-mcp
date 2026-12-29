@@ -5,6 +5,11 @@ from state_snapshot import snapshot
 # These wrappers exist in the shared code. Firmware support and menu visibility vary.
 # Never include them in automatic diagnostic or screen reads.
 READS = {
+    "privacy_policy_get": ("system", "/gateway/privacyPolicy"),
+    "wan_connection_type_detect": ("network", "/network/wan/connectionTypeDetect"),
+    "xpon_get": ("network", "/network/xpon"),
+    "gpon_get": ("network", "/network/xpon/gpon"),
+    "gpon_gem_get": ("network", "/network/xpon/gpon/gem"),
     "powersave_mode_get": ("system", "/gateway/powersave"),
     "eco_get": ("system", "/gateway/eco"),
     "deactivation_get": ("wifi", "/wifi/deactivation"),
@@ -20,6 +25,15 @@ READS = {
     "webdav_get": ("media_qos", "/mediashare/webdav2"),
     "torrent_get": ("media_qos", "/mediashare/torrent2"),
     "timemachine_get": ("media_qos", "/mediashare/timemachine2"),
+}
+# Shared GET wrappers confirm the paths, not a device response schema.
+# Expose only literal allowlisted fields and never infer consent or link health.
+PON = {"xpon_get", "gpon_get", "gpon_gem_get"}
+UNRESOLVED_GET = {
+    "user_list": "利用者種別の指定値が未確認",
+    "log_get_type": "ログ名の指定値が未確認",
+    "legaldoc_privacy_get": "国コードの指定値が未確認",
+    "legaldoc_terms_get": "国コードの指定値が未確認",
 }
 FAMILIES = {"access_control_ipv4_get": "ipv4", "access_control_ipv6_get": "ipv6"}
 TABLES = {"staticroute_list", "staticroute_ipv6_list", "deactivation_get", *FAMILIES}
@@ -59,8 +73,16 @@ def _summary(operation, data, *, strict=False):
     # Only the frontend's native table shape can authorize deletion.
     if not strict and isinstance(data, list) and operation in TABLES - FAMILIES.keys():
         data = {"rules": data}
+    if operation == "gpon_gem_get" and isinstance(data, list):
+        for row in data:
+            _check(row)
+        return {"entry_count": len(data)}
     data = _table(operation, data)
     result = {}
+    if operation in PON and data.get("status") in ("connected", "disconnected", "up", "down"):
+        result["status"] = data["status"]
+    if operation == "wan_connection_type_detect" and data.get("connectionType") in ("static", "dynamic"):
+        result["connectionType"] = data["connectionType"]
     if "active" in data:
         if type(data["active"]) is not bool:
             raise ValueError("一覧の有効状態が不明です。")
@@ -119,8 +141,12 @@ def read(request, operation, firmware):
     result = {"operation": operation, "category": category, "status": "experimental_read",
               "device_verified": False, "changes_applied": False,
               "note": "共通画面コードの固定GETです。実機対応は未確認です。取得不能は無効や0件を意味しません。"}
+    if operation == "wan_connection_type_detect":
+        result["note"] += "接続方式の検出に伴い、回線側に通信が発生する可能性があります。"
+    elif operation == "privacy_policy_get":
+        result["note"] += "activeの値から同意の有無は判断できません。"
     try:
-        data = request(path, auth=True, allow_list=operation in TABLES)
+        data = request(path, auth=True, allow_list=operation in TABLES or operation == "gpon_gem_get")
         result["settings"] = _summary(operation, data)
     except (RuntimeError, ValueError):
         result.update(settings={}, unavailable=[operation])

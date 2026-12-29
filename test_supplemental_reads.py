@@ -6,6 +6,11 @@ from supplemental_reads import READS
 from test_existing_change import MCP, ROUTER, MockRouterCase, call
 
 PATHS = {
+    "privacy_policy_get": "/gateway/privacyPolicy",
+    "wan_connection_type_detect": "/network/wan/connectionTypeDetect",
+    "xpon_get": "/network/xpon",
+    "gpon_get": "/network/xpon/gpon",
+    "gpon_gem_get": "/network/xpon/gpon/gem",
     "powersave_mode_get": "/gateway/powersave",
     "eco_get": "/gateway/eco",
     "deactivation_get": "/wifi/deactivation",
@@ -91,4 +96,43 @@ class Tests(MockRouterCase):
                      {"operation": "ftp_get", "path": "/gateway/about"}):
             result, = self.launch(MCP, call("read_router_configuration", args))
             self.assertTrue(result["isError"])
+        self.assertFalse(self.calls)
+
+    def test_shared_network_read_allowlists(self):
+        for name, data, expected in (
+            ("wan_connection_type_detect", {"connectionType": "dynamic"}, {"connectionType": "dynamic"}),
+            ("xpon_get", {"status": "up"}, {"status": "up"}),
+            ("gpon_get", {"active": False, "status": "down"}, {"active": False, "status": "down"}),
+            ("gpon_gem_get", [{"serialNo": "private-label"}, {"id": 2}], {"entry_count": 2}),
+            ("gpon_gem_get", [], {"entry_count": 0}),
+        ):
+            if isinstance(data, dict):
+                data.update(serialNo="private-label", address="private-label")
+            self.data[PATHS[name]] = data
+            reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
+            self.assertEqual(json.loads(reply["content"][0]["text"])["settings"], expected)
+        self.assertFalse(self.writes)
+
+    def test_unknown_response_and_error_not_disclosed(self):
+        for name, data in (
+            ("wan_connection_type_detect", {"connectionType": "private-label"}),
+            ("privacy_policy_get", {"accepted": True, "policy": "private-label"}),
+            ("gpon_get", {"status": "private-label"}),
+            ("xpon_get", {"error": "private-label", "active": True}),
+            ("gpon_gem_get", [{"error": "private-label"}]),
+            ("gpon_gem_get", [None]),
+        ):
+            request = Mock(return_value=data)
+            result = read_panel(request, name, firmware="2.1.5")
+            self.assertEqual(result["unavailable"], [name])
+            self.assertNotIn("private-label", json.dumps(result))
+            request.assert_called_once()
+
+    def test_unresolved_gets_are_documented_and_not_executable(self):
+        pending = {row["name"]: row["reason"] for row in coverage()["operations"]
+                   if row["method"] == "GET" and row["status"] == "unverified"}
+        self.assertEqual(set(pending), {"user_list", "log_get_type", "legaldoc_privacy_get", "legaldoc_terms_get"})
+        for name in pending:
+            reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
+            self.assertTrue(reply["isError"])
         self.assertFalse(self.calls)

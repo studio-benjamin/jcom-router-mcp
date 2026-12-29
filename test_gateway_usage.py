@@ -10,10 +10,57 @@ class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data["/gateway/about"]["operationTime"] = "2 days 01:02:03"
-        self.data.update({"/gateway/connectivity": {}, "/gateway/meshDevices": [],
+        self.data.update({"/gateway/connectivity": {},
+                          "/network/interfaces": {"lan": [], "wan": []},
+                          "/service/opensync": {"validCAs": "Installed"}, "/gateway/meshDevices": [],
                           "/gateway/statuses/cpuUsage": [{"percentage": 25.125, "name": "private-label"},
                                                          {"percentage": 75}],
                           "/gateway/statuses/memoryUsage": {"free": 1, "total": 3, "extra": "private-label"}})
+
+    def test_home_link_usb_and_open_sync(self):
+        self.data["/network/interfaces"] = {
+            "lan": [dict(name="private-label", linkRate=dict(linked=v))
+                    for v in ("connected", "disconnected", "connecting", "private-label")],
+            "wan": [{"linkRate": {"linked": "connected", "error": True}}, None]}
+        self.data["/gateway/connectivity"] = {"usb": {"devices": 2}}
+        self.data["/service/opensync"] = {"validCAs": "Installed", "version": "3.4.5", "key": "private-label"}
+        code, cli = self.launch(["screen", "HOMEPAGE", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "HOMEPAGE"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        panels = cli["panels"]
+        self.assertEqual(panels["physical_interfaces_get"], {
+            "lan": ["connected", "disconnected", "connecting", None], "wan": [None, None]})
+        self.assertEqual(panels["connectivity"]["usb_device_count"], 2)
+        self.assertEqual(panels["open_sync_get"], dict(ca_installed=True, version="3.4.5"))
+        self.assertNotIn("private-label", str(reply))
+        for path in ("/network/interfaces", "/gateway/connectivity", "/service/opensync"):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_partial_status(self):
+        self.data["/network/interfaces"] = {"lan": []}
+        self.data["/service/opensync"] = {"validCAs": "Installed", "success": False}
+        self.data["/gateway/connectivity"] = {"usb": {"devices": True}}
+        _, home = self.launch(["screen", "HOMEPAGE", *ROUTER])
+        self.assertEqual(home["unavailable"], ["open_sync_get"])
+        self.assertEqual(home["panels"]["physical_interfaces_get"], {"lan": [], "wan": None})
+        self.assertIsNone(home["panels"]["connectivity"]["usb_device_count"])
+
+    def test_individual_status(self):
+        self.data["/service/opensync"] = {"validCAs": "Not Installed", "version": "private-label"}
+        self.data["/gateway/connectivity"] = {"usb": {"devices": 0}}
+        for op in ("physical_interfaces_get", "open_sync_get", "connectivity"):
+            code, cli = self.launch(["get", op, *ROUTER])
+            reply, = self.launch(MCP, call("read_router_configuration", {"operation": op}))
+            self.assertEqual(code, 0)
+            self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+            self.assertNotIn("private-label", str(reply))
+            if op == "open_sync_get":
+                self.assertEqual(cli["settings"], dict(ca_installed=False, version=None))
+            if op == "connectivity":
+                self.assertEqual(cli["settings"]["usb_device_count"], 0)
+        self.assertFalse(self.writes)
 
     def test_mcp(self):
         result, = self.launch(MCP, call("read_router_screen", {"screen": "HOMEPAGE"}))

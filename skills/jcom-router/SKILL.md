@@ -27,6 +27,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - USB取り外し `eject_usb` は機種対応・実機書込未検証。データ損失の危険を説明し、共有やバックアップを終了したうえで `usb_get` の番号と管理画面を照合する。`usb_id` は推測しない。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action eject_usb`、30秒以内のプレビューと所有者の個別承認が必要。一覧から消えても安全に抜けるとは断定せず、再送しない。
 - 既存の匿名共有の切替は実機未検証。`enable_anonymous_` または `disable_anonymous_` に `ftp`、`samba`、`webdav`、`torrent`、`timemachine` のいずれかを付ける。認証付き設定には使わない。管理画面で共有先と公開範囲を確認し、無認証での読み書き、Torrentの再配布、転送やバックアップの中断を説明する。HTTPSで通常の変更許可に加え、起動時に該当操作を `--enable-device-action` で指定し、30秒以内のプレビューと所有者の個別承認が必要。結果不明時は再送しない。
 - DLNAは共通コードに基づく実験機能で、機種対応・実機書込は未確認。`dlna_get` で状態を照会し、共有先を管理画面で確認する。`enable_dlna` と `scan_dlna` はLAN内への公開、`disable_dlna` は配信停止の影響を説明する。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で許可した操作だけを30秒以内のプレビューと所有者の個別承認で送信する。スキャン要求の応答から完了を断定せず、再送しない。
+- ホームの `physical_interfaces_get` はLAN・WANの物理リンク。配列順から筐体のポート番号を推測しない。`connectivity.usb_device_count` はUSB接続台数。`open_sync_get.ca_installed` はインストール表示だけで証明書の有効性は未確認。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - UPnPの期限は `read_upnp_mapping` に外部ポート `port` と `protocol`（TCPまたはUDP）を渡して照会する。`reported_lease_seconds` が0なら機器は無期限と報告している。`targets_this_host` は実行端末宛かを示し、作成者の証明には使えない。取得失敗を該当なしと扱わず、照会結果から追加や削除を行わない。
 - 端末ごとの保護者制限は `read_router_screen` に `lan_ipv4` を指定する。`MANAGED_DEVICES` は全体モードと例外・予定、`MANAGED_SITES` と `MANAGED_SERVICES` は除外登録の有無と有効状態を照合する。`feature_active` と個別設定を区別し、`unavailable` を登録なしと扱わない。通信可否は断定しない。

@@ -88,6 +88,16 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in ("open_sync_get", "physical_interfaces_get"):
+        describe_status = gateway_usage.open_sync if operation == "open_sync_get" else gateway_usage.physical_links
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": describe_status(data), "changes_applied": False,
+                "note": "管理画面の状態表示です。外部への疎通や証明書の有効性は未確認です。"}
+    if operation == "connectivity":
+        settings = summarize_value(data) if isinstance(data, dict) else {}
+        settings["usb_device_count"] = gateway_usage.usb_count(data)
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": settings, "changes_applied": False}
     if operation == "devices_list":
         return {"operation": operation, "category": CATALOG[operation]["category"],
                 "settings": connected_devices.summarize_connections(data), "changes_applied": False,
@@ -459,6 +469,8 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = summarize_value(data)
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
+                if operation in ("open_sync_get", "physical_interfaces_get") and panels[operation].get("format_unavailable"):
+                    unavailable.append(operation)
         except RuntimeError:
             unavailable.append(operation)
     if screen == "LOG_ANALYSIS" and options.get("named_log"):

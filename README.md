@@ -273,15 +273,21 @@ CLIでは `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --
 
 例えば、現在のIPを指定して `matching_rows` が0でも、`connected_device_reservation` が `different_ip` なら、その端末の予約行は別のIPにあります。予約の有効状態や次回の割り当てはこの判定だけでは分かりません。照会による設定変更はありません。
 
-## ホームの使用率と稼働時間（実験機能・実機未検証）
+## ホームの接続状態・使用率・稼働時間（実験機能・実機未検証）
 
-CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `read_router_screen` に `{"screen":"HOMEPAGE"}` を指定します。2.1.5では機器情報を再利用し、CPUとメモリをそれぞれ1回GETします。
+CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `read_router_screen` に `{"screen":"HOMEPAGE"}` を指定します。2.1.5では機器情報を再利用し、CPUとメモリをそれぞれ1回GETします。ホームでは物理インターフェースとOpenSyncも各1回GETします。
 
 | `panels` の項目 | 内容 |
 |---|---|
 | `cpu_usage.used_percent` | 管理画面と同じく応答の先頭の使用率（%） |
 | `memory_usage.used_percent` | 総容量に占める使用中の割合（%）。容量そのものは非表示 |
 | `uptime_seconds` | 機器の稼働時間を秒に換算 |
+| `physical_interfaces_get.lan` と `wan` | 応答順の物理リンク状態。接続中は `connected`、接続処理中は `connecting`、切断は `disconnected`。配列の順番と筐体のポート番号の対応は未確認 |
+| `connectivity.usb_device_count` | USB接続台数。0台と不明（`null`）を区別 |
+| `open_sync_get.ca_installed` | 管理画面のCAインストール表示。証明書の有効性は検証しません |
+| `open_sync_get.version` | 数字2〜3区分のバージョンのみ表示。ビルド識別子などを含む場合は `null` |
+
+個別に確認するときは CLI の `get` または MCP の `read_router_configuration` で `physical_interfaces_get`、`connectivity`、`open_sync_get` を指定します。物理リンクの状態だけでインターネットへの疎通は判断できません。物理リンク一覧の `[]` は空の配列、`null` は一覧または個別の状態が不明であることを示します。
 
 読み取れない項目は `unavailable` に表示します。使用率は照会時点の値で、継続的な負荷や障害の有無は判定できません。
 

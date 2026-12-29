@@ -43,3 +43,47 @@ def populate(request, firmware, panels, unavailable):
             panels[operation] = {"used_percent": _percent(operation, data)}
         except (ValueError, RuntimeError):
             unavailable.append(operation)
+
+
+def _valid(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "errorCode", "failure"}.intersection(data))
+
+
+def usb_count(data):
+    usb = data.get("usb") if _valid(data) else None
+    count = usb.get("devices") if _valid(usb) else None
+    return count if type(count) is int and 0 <= count <= 127 else None
+
+
+def open_sync(data):
+    if not _valid(data):
+        return {"format_unavailable": True}
+    ca, version = data.get("validCAs"), data.get("version")
+    installed = ca == "Installed" if ca in ("Installed", "Not Installed") else None
+    # Only expose simple release numbers, never free-form build identifiers.
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){1,2}", version):
+        version = None
+    if installed is None and version is None:
+        return {"format_unavailable": True}
+    return {"ca_installed": installed, "version": version}
+
+
+def physical_links(data):
+    if not _valid(data):
+        return {"format_unavailable": True}
+    result = {}
+    for side in ("lan", "wan"):
+        rows = data.get(side)
+        if not isinstance(rows, list):
+            result[side] = None
+            continue
+        links = []
+        for row in rows:
+            rate = row.get("linkRate") if _valid(row) else None
+            status = rate.get("linked") if _valid(rate) else None
+            links.append(status if status in ("connected", "connecting", "disconnected") else None)
+        result[side] = links
+    if all(value is None for value in result.values()):
+        return {"format_unavailable": True}
+    return result

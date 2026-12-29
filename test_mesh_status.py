@@ -18,6 +18,8 @@ class MeshTests(MockRouterCase):
                          station=[self.client, dict(macAddress="02:00:00:00:00:03", palmac=ROOT,
                                                     interface="5g", rssi=-76, linkrate=400)])
         self.data.update({PATH: self.mesh, DEVICES: [ROW], ONE: ROW, "/gateway/connectivity": {},
+                          "/network/interfaces": {"lan": [], "wan": []},
+                          "/service/opensync": {"validCAs": "Installed"},
                           "/gateway/statuses/cpuUsage": [], "/gateway/statuses/memoryUsage": {}})
 
     def test_home_target(self):

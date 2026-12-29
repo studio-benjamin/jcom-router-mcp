@@ -15,7 +15,9 @@ HOME = dict(screen="HOMEPAGE", lan_ipv4=IP)
 class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
-        self.data.update({DEVICES: [ROW], ONE: ROW, "/gateway/connectivity": {}, "/gateway/meshDevices": [],
+        self.data.update({DEVICES: [ROW], ONE: ROW, "/gateway/connectivity": {},
+                          "/network/interfaces": {"lan": [], "wan": []},
+                          "/service/opensync": {"validCAs": "Installed"}, "/gateway/meshDevices": [],
                           "/gateway/statuses/cpuUsage": [], "/gateway/statuses/memoryUsage": {}})
 
     def perform(self, change=CHANGE):

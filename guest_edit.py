@@ -13,11 +13,12 @@ FIELDS = dict.fromkeys(FLAGS, ("interface_id", "ssid_index", "active"))
 RENAME = "rename_guest_wifi"
 FIELDS[RENAME] = ("interface_id", "ssid_index")
 RESTRICT = {"isolate_active_guest": "APIsolate", "restrict_active_guest_to_internet": "internetOnly"}
+UNISOLATE = "disable_active_guest_isolation"
 LIVE_RENAME = "rename_active_guest_wifi"
 LIVE_HIDDEN = "set_active_guest_hidden"
-FIELDS.update(dict.fromkeys((*RESTRICT, LIVE_RENAME), FIELDS[RENAME]))
+FIELDS.update(dict.fromkeys((*RESTRICT, UNISOLATE, LIVE_RENAME), FIELDS[RENAME]))
 FIELDS[LIVE_HIDDEN] = FIELDS["set_guest_hidden"]
-ALL_BANDS = (RENAME, LIVE_RENAME, LIVE_HIDDEN)
+ALL_BANDS = (RENAME, LIVE_RENAME, LIVE_HIDDEN, UNISOLATE)
 REQUIRED = {"type", "index", "active", "name", "security", *FLAGS.values()}
 OPTIONAL = {"macAddress", "webUIAccess", "accessControl", "enterprise", "web"}
 
@@ -45,7 +46,7 @@ def _new_name(lists):
 
 def preview(request, path, change, capture):
     kind = change["kind"]
-    live = kind in (*RESTRICT, LIVE_RENAME, LIVE_HIDDEN)
+    live = kind in (*RESTRICT, UNISOLATE, LIVE_RENAME, LIVE_HIDDEN)
     bands, lists, summary, endpoint, row, acl, access = checked_guest(
         request, path, change, expected_active=live, all_bands=kind in ALL_BANDS)
     interface, index = change["interface_id"], change["ssid_index"]
@@ -70,6 +71,11 @@ def preview(request, path, change, capture):
             if row["internetOnly"]:
                 raise ValueError("インターネット専用設定が有効なゲストは対象外です。")
             edits, warning = profile_switch(row, RESTRICT[kind], True)
+        elif kind == UNISOLATE:
+            if row.get("webUIAccess") is not False or row["internetOnly"]:
+                raise ValueError("管理画面へのアクセスとインターネット専用設定の両方が無効だと確認できるゲストだけが対象です。")
+            edits, _ = profile_switch(row, "APIsolate", False)
+            warning = "端末間分離を解除します。認証なしのゲストに接続した第三者が他の端末と通信できる可能性があります。"
         elif kind == LIVE_HIDDEN:
             edits, warning = profile_switch(row, "hiddenSSID", change["active"])
             if not change["active"]:

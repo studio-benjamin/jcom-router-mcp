@@ -273,3 +273,62 @@ class ActiveGuestTests(MockRouterCase):
         self.assertIn("周囲", json.loads(first["content"][0]["text"])["warnings"][0])
         self.assertIn("write_outcome_uncertain", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+
+
+class GuestIsolationOffTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.kind = "disable_active_guest_isolation"
+        self.change = dict(RENAME, kind=self.kind)
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.row = dict(ROW, active=True, APIsolate=True, webUIAccess=False)
+        self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN],
+                          THIRD: [MAIN], TARGET: self.row, ACL: EMPTY})
+        self.expected = dict(self.row, APIsolate=False)
+        self.after.update({PATH: [MAIN, self.expected], TARGET: self.expected})
+
+    def perform(self, **extra):
+        return self.launch(MCP + [ENABLE, FLAG, self.kind],
+                           call("preview_router_setting", dict(self.change, **extra)), approval(), approval())
+
+    def test_scoped_mcp_release(self):
+        first, last, replay = self.perform()
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertTrue(preview["before"]["APIsolate"])
+        self.assertEqual(preview["after_proposed"], dict(active=True, APIsolate=False))
+        self.assertIn("第三者", str(preview["warnings"]))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", TARGET, self.expected)])
+        self.assertEqual(self.calls.count(("GET", THIRD)), 3)
+
+    def test_cli_requires_separate_permission(self):
+        args = ["apply-setting", self.kind, *ROUTER, "--interface-id", "0", "--ssid-index", "1"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE], [ENABLE, FLAG, "isolate_active_guest"], [ENABLE, FLAG, self.kind, "--http"]):
+            self.launch(args + flags + ["--confirm"])
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, self.kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, self.expected)])
+
+    def test_incompatible_or_already_off(self):
+        self.assertTrue(self.perform(active=False)[0]["isError"])
+        self.data[TARGET] = {k: v for k, v in self.row.items() if k != "webUIAccess"}
+        self.data[PATH] = [MAIN, self.data[TARGET]]
+        self.assertTrue(self.perform()[0]["isError"])
+        for override in (dict(internetOnly=True), dict(APIsolate=False), dict(webUIAccess=True),
+                         dict(accessControl=True), dict(active=False), dict(security=dict(type="WPA2-PSK"))):
+            row = dict(self.row, **override)
+            self.data.update({PATH: [MAIN, row], TARGET: row})
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_drift_and_failed_readback(self):
+        self.stale[THIRD] = [dict(MAIN, active=False)]
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[ACL] = dict(EMPTY, active=True)
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)

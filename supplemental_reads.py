@@ -36,7 +36,8 @@ UNRESOLVED_GET = {
     "legaldoc_terms_get": "国コードの指定値が未確認",
 }
 FAMILIES = {"access_control_ipv4_get": "ipv4", "access_control_ipv6_get": "ipv6"}
-TABLES = {"staticroute_list", "staticroute_ipv6_list", "deactivation_get", *FAMILIES}
+PARENTAL_RULES = "parentalcontrol_rule_get"
+TABLES = {PARENTAL_RULES, "staticroute_list", "staticroute_ipv6_list", "deactivation_get", *FAMILIES}
 
 
 def _check(data):
@@ -50,6 +51,8 @@ ROUTES = {"staticroute_list", "staticroute_ipv6_list"}
 ROUTE_WARNING = "静的経路を削除すると対象ネットワークへの通信が切れる場合があります。"
 ACCESS_WARNING = "アクセス制御の削除で通信が遮断されたり、許可範囲が広がったりする場合があります。"
 DELETIONS = {
+    "delete_parental_rule": (PARENTAL_RULES, "/security/parentalControl/", "parentalcontrol_delete",
+                             "保護者設定の共通ルールを削除すると、対象端末の通信制限が解除される可能性があります。"),
     "delete_static_route_ipv4": ("staticroute_list", "/service/staticRoute/", "staticroute_delete_one", ROUTE_WARNING),
     "delete_static_route_ipv6": ("staticroute_ipv6_list", "/service/staticRouteIpv6/", "staticroute_ipv6_delete_one", ROUTE_WARNING),
     "delete_access_control_ipv4": ("access_control_ipv4_get", "/security/accessControl/ipv4/", "access_control_ipv4_delete_one", ACCESS_WARNING),
@@ -83,6 +86,11 @@ def _summary(operation, data, *, strict=False):
         result["status"] = data["status"]
     if operation == "wan_connection_type_detect" and data.get("connectionType") in ("static", "dynamic"):
         result["connectionType"] = data["connectionType"]
+    if operation == PARENTAL_RULES:
+        if "list" in data or not isinstance(data.get("rules"), list):
+            raise ValueError("保護者設定の共通ルール一覧が不明です。")
+        for row in data["rules"]:
+            _check(row)
     if "active" in data:
         if type(data["active"]) is not bool:
             raise ValueError("一覧の有効状態が不明です。")
@@ -109,13 +117,20 @@ def _summary(operation, data, *, strict=False):
     return result
 
 
-def preview_delete(request, change, capture):
+def parental_rules(data):
+    try:
+        return _summary(PARENTAL_RULES, data, strict=True)
+    except ValueError:
+        return {"format_unavailable": True}
+
+
+def preview_delete(request, change, capture, catalog):
     kind = change["kind"]
     rule_id = change.get("rule_id")
     if set(change) != {"kind", "rule_id"} or type(rule_id) is not int or rule_id < 0:
         raise ValueError("削除するルール番号を1件だけ指定してください。")
     operation, prefix, _, warning = DELETIONS[kind]
-    path = READS[operation][1]
+    path = catalog[operation]["path"] if operation == PARENTAL_RULES else READS[operation][1]
     data = request(path, auth=True)
     before = _summary(operation, data, strict=True)
     if rule_id not in before["rule_ids"]:

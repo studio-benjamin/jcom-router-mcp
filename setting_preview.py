@@ -121,7 +121,7 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in supplemental_reads.DELETIONS:
-        return supplemental_reads.preview_delete(request, change, capture)
+        return supplemental_reads.preview_delete(request, change, capture, CATALOG)
     if isinstance(kind, str) and kind in remote_rules.FIELDS:
         return remote_rules.preview(request, CATALOG, change, capture)
     if kind == dmz.KIND:

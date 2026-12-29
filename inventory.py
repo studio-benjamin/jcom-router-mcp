@@ -71,6 +71,9 @@ def read_panel(request, operation, *, firmware=None, username=None):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == supplemental_reads.PARENTAL_RULES:
+        return {"operation": operation, "category": "security", "settings": supplemental_reads.parental_rules(data),
+                "changes_applied": False, "note": "共通ルールの番号です。サイト・サービス・端末別の番号とは異なります。"}
     if operation == ddns.READ:
         try:
             settings = ddns.describe(data)

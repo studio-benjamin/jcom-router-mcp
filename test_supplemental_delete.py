@@ -6,7 +6,9 @@ from inventory import coverage, list_reads, read_panel
 from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
 
 V4 = "/service/staticRoute"
+PARENT = "/security/parentalControl/rule"
 CASES = {
+    "delete_parental_rule": (PARENT, "/security/parentalControl/7", None, "rules"),
     "delete_static_route_ipv4": (V4, V4 + "/7", None, "list"),
     "delete_static_route_ipv6": ("/service/staticRouteIpv6", "/service/staticRouteIpv6/7", None, "list"),
     "delete_access_control_ipv4": ("/security/accessControl?filter=ipv4", "/security/accessControl/ipv4/7", "ipv4", "rules"),
@@ -71,8 +73,30 @@ class Tests(MockRouterCase):
             self.assertNotIn("private-label", json.dumps(info))
         ops = {o["name"]: o["status"] for o in coverage()["operations"]}
         for name in ("staticroute_delete_one", "staticroute_ipv6_delete_one", "access_control_ipv4_delete_one",
-                     "access_control_ipv6_delete_one", "deactivation_delete_one"):
+                     "access_control_ipv6_delete_one", "deactivation_delete_one", "parentalcontrol_delete"):
             self.assertEqual(ops[name], "experimental_change")
+
+    def test_parental_unknown_or_ambiguous_table(self):
+        for data in ([FIRST], {"list": [FIRST]}, {"rules": [FIRST], "list": []},
+                     {"rules": [FIRST, FIRST]}, {"rules": [dict(FIRST, id=True)]},
+                     {"rules": [dict(FIRST, error=True)]}, {"rules": [dict(FIRST, id="7")]}):
+            self.data[PARENT] = data
+            panel = read_panel(Mock(return_value=data), "parentalcontrol_rule_get")
+            self.assertEqual(panel["settings"], {"format_unavailable": True})
+            self.assertTrue(self.run_delete(dict(DELETE, kind="delete_parental_rule"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_parental_changed_rule_and_readback(self):
+        self.data[PARENT] = {"rules": [FIRST, OTHER]}
+        self.stale[PARENT] = {"rules": [dict(FIRST, name="changed"), OTHER]}
+        change = dict(DELETE, kind="delete_parental_rule")
+        self.assertTrue(self.run_delete(change)[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[PARENT] = {"rules": [dict(OTHER, active=True)]}
+        result = json.loads(self.run_delete(change)[1]["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(self.writes, [("DELETE", "/security/parentalControl/7", {})])
 
     def test_no_guessing_table_or_id(self):
         for data in ([FIRST], {"rules": [FIRST]}, {"list": [FIRST], "rules": []}, {"list": [FIRST, FIRST]},

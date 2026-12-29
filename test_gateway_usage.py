@@ -129,6 +129,15 @@ class Tests(MockRouterCase):
             populate(Mock(side_effect=[RuntimeError(), {"total": total, "free": 0}]), "2.1.5", {}, failed)
             self.assertEqual(failed, list(PATHS))
 
+    def test_failed_status_does_not_supply_measurements(self):
+        for marker in (dict(failure=True), dict(errorCode=1), dict(errors=[]), dict(success=False)):
+            request = Mock(side_effect=[[dict(marker, percentage=12)], dict(marker, free=1, total=2)])
+            panels, unavailable = {}, []
+            populate(request, "2.1.5", panels, unavailable)
+            self.assertEqual(panels, {})
+            self.assertEqual(unavailable, list(PATHS))
+            self.assertIsNone(uptime_seconds(dict(marker, operationTime=12345)))
+
     def test_uptime(self):
         for value in (False, -1, "1 days 24:00:00", "1 days 00:60:09", "private-label", None):
             self.assertIsNone(uptime_seconds({"operationTime": value}))

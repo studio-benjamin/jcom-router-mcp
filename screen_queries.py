@@ -15,8 +15,7 @@ CAPTCHA_CHANGE = "set_login_captcha"
 
 def captcha_status(request):
     reply = request(CAPTCHA_PATH, {}, auth=True, method="POST")
-    if (not isinstance(reply, dict) or type(reply.get("captcha_use")) is not bool
-            or reply.get("error") or reply.get("success", True) is not True):
+    if not response_ok(reply) or type(reply.get("captcha_use")) is not bool:
         raise ValueError("画像認証の状態が不明です。")
     return {"active": reply["captcha_use"]}
 

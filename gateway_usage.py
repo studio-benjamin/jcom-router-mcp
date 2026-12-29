@@ -5,7 +5,7 @@ PATHS = {"cpu_usage": "/gateway/statuses/cpuUsage", "memory_usage": "/gateway/st
 
 
 def uptime_seconds(about):
-    value = about.get("operationTime") if isinstance(about, dict) else None
+    value = about.get("operationTime") if _valid(about) else None
     if type(value) is int and 0 <= value < 10**13:
         return value // 1000
     if not isinstance(value, str):
@@ -21,11 +21,11 @@ def uptime_seconds(about):
 
 def _percent(operation, data):
     if operation == "cpu_usage":
-        if isinstance(data, list) and data and isinstance(data[0], dict):
+        if isinstance(data, list) and data and _valid(data[0]):
             percent = data[0].get("percentage")
             if type(percent) in (int, float) and 0 <= percent <= 100:
                 return round(percent, 2)
-    elif isinstance(data, dict):
+    elif _valid(data):
         free, total = data.get("free"), data.get("total")
         if (type(free) in (int, float) and type(total) in (int, float)
                 and 0 <= free <= total < float("inf") and total > 0):

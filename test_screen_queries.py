@@ -147,6 +147,19 @@ class Tests(MockRouterCase):
         self.assertTrue(self.apply(CHANGE)["isError"])
         self.assertFalse(self.writes)
 
+    def test_captcha_error_markers_block_approval(self):
+        for marker in (dict(failure=True), dict(errorCode=1), dict(errors=[]), dict(error="")):
+            self.data[CAPTCHA] = dict(marker, captcha_use=False)
+            reply, = self.launch(MCP + [ENABLE], preview(CHANGE))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.writes)
+
+    def test_captcha_failed_readback_is_not_success(self):
+        self.after[CAPTCHA] = dict(captcha_use=True, errorCode=1)
+        result = json.loads(self.apply(CHANGE)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
     def test_captcha_requires_opt_in_and_confirmation(self):
         for args, action in [(MCP, approval()), (MCP + [ENABLE], approval(confirm=False))]:
             _, result = self.launch(args, preview(CHANGE), action)

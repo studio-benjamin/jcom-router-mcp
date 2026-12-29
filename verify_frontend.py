@@ -42,6 +42,57 @@ def inspect_bundle(source, catalog, pending):
     return evidence
 
 
+# This build imports Vuex and the action constants separately. Short export
+# keys are reused by unrelated modules, so never search for a key globally.
+MODULE = re.compile(r'(?:^|[,{])"?[a-f0-9]{4}"?:function\(e,t,a\)\{')
+IMPORT = re.compile(r'\b(\w+)=(?:\((?:a\("\w+"\),)+)?a\("(7921|2f62)"\)')
+MAP = re.compile(r'Object\((\w+)\["b"\]\)\(\{([^{}]*)\}\)')
+BIND = re.compile(r'(?:^|,)([A-Z][A-Z0-9_]+):(\w+)\["(\w+)"\](?=,|$)')
+
+
+def inspect_ui_calls(source, fields):
+    """Count direct mapped method call sites only, never execute or emit JS."""
+    keys = {}
+    modules = MODULE.split(source)
+    for module in modules:
+        if 'a("7921")' not in module:
+            continue
+        imports = {alias: key for alias, key in IMPORT.findall(module)}
+        for call in CALL.finditer(module):
+            name = call[1]
+            if name not in fields:
+                continue
+            start = module.rfind('Object(R["a"])', max(0, call.start() - 400), call.start())
+            action = re.match(r'Object\(R\["a"\]\)\(\w+,(\w+)\["(\w+)"\],function\(e,t\)', module[start:call.start()])
+            if not action or imports.get(action[1]) != "7921" or action[2] in keys:
+                raise ValueError("内部処理の識別子を一意に確認できません。")
+            keys[action[2]] = name
+    if set(keys.values()) != {name for name, args in fields.items() if args is not None}:
+        raise ValueError("内部処理とAPI呼び出しの対応が一致しません。")
+
+    evidence = {}
+    for module in modules:
+        if 'a("7921")' not in module:
+            continue
+        imports = {alias: key for alias, key in IMPORT.findall(module)}
+        mapped = {}
+        for mapping in MAP.finditer(module):
+            if imports.get(mapping[1]) != "2f62":
+                continue
+            for method, alias, key in BIND.findall(mapping[2]):
+                if imports.get(alias) != "7921":
+                    continue
+                if method in mapped and mapped[method] != key:
+                    raise ValueError("同じ画面メソッドに異なる内部処理が割り当てられています。")
+                mapped[method] = key
+        for method, key in mapped.items():
+            if key in keys:
+                name = keys[key]
+                sites = len(re.findall(r'\.' + re.escape(method) + r'\(', module))
+                evidence[name] = evidence.get(name, 0) + sites
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description="保存済みの管理画面JSと対応表をオフライン照合")
     parser.add_argument("bundle", type=Path)
@@ -53,15 +104,21 @@ def main():
 
     try:
         catalog = load("frontend_catalog.json")
-        fields = inspect_bundle(args.bundle.read_text(encoding="utf-8"), catalog, load("unverified.json"))
+        source = args.bundle.read_text(encoding="utf-8")
+        fields = inspect_bundle(source, catalog, load("unverified.json"))
+        calls = inspect_ui_calls(source, fields)
         if args.emit:
             print(json.dumps(fields, ensure_ascii=False, indent=2))
             return
+        if calls != load("frontend_ui_calls.json"):
+            raise ValueError("画面メソッドの呼び出し記録が一致しません。")
         if fields != load("frontend_arguments.json"):
             raise ValueError("引数の記録が一致しません。")
     except (OSError, ValueError):
         parser.error("管理画面JSとAPI定義または引数の記録を照合できません。版とファイルを確認してください。")
     print(json.dumps({"definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+                      "pending_with_ui_call": sum(count > 0 for count in calls.values()),
+                      "pending_mapped_without_ui_call": sum(count == 0 for count in calls.values()),
                       "pending_with_call": sum(v is not None for v in fields.values()),
                       "pending_without_call": sum(v is None for v in fields.values())}))
 

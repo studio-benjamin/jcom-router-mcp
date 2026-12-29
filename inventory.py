@@ -217,6 +217,7 @@ FRONTEND = json.loads(Path(__file__).with_name("frontend_catalog.json").read_tex
 SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(encoding="utf-8"))
 
 
+FRONTEND_UI_CALLS = json.loads(Path(__file__).with_name("frontend_ui_calls.json").read_text(encoding="utf-8"))
 FRONTEND_ARGUMENTS = json.loads(Path(__file__).with_name("frontend_arguments.json").read_text(encoding="utf-8"))
 UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(encoding="utf-8"))
 
@@ -311,6 +312,7 @@ def coverage(section=None, screen=None, *, unverified_only=False):
                 entry = {"section": group, "name": name, "method": method, "status": status}
                 if status == "unverified":
                     entry["reason"] = UNVERIFIED[group][name]
+                    entry["mapped_ui_call_sites"] = FRONTEND_UI_CALLS.get(name)
                     arguments = FRONTEND_ARGUMENTS[name]
                     entry["frontend_arguments"] = list(arguments) if arguments is not None else None
                 elif unverified_only:

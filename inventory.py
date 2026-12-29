@@ -8,6 +8,7 @@ import wireless
 import alg
 import screen_queries
 import network_options
+import link_diagnostics
 import system_settings
 import firewall
 import ip_filter
@@ -148,6 +149,10 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "gateway" and name in network_options.ACCOUNT_READS:
                     status = "experimental_read"
+                elif (group, name) in (("network", "wan_get_one"), ("service", "diagnostics_routehops")):
+                    status = "experimental_read"
+                elif group == "service" and name in link_diagnostics.ACTIONS:
+                    status = "experimental_action"
                 elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
                     status = "experimental_read"
                 elif group == "wifi" and name == "ssid_active":
@@ -198,6 +203,8 @@ def read_screen(request, screen, *, firmware=None, username=None, **options):
         return {"screen": screen, "title": page["title"],
                 **network_options.account_status(request, firmware, username),
                 "note": "ログイン中のアカウントの状態のみ照会します。パスワード変更は未対応です。"}
+    if screen == "DIAGNOSTICS":
+        return link_diagnostics.screen(request, page["title"], firmware, CATALOG["lan_get"]["path"])
     if screen == "CHECK":
         return network_options.checklist(request, CATALOG, page, firmware, username)
     panels = {}

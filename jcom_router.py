@@ -20,6 +20,7 @@ from existing_change import ChangeSession
 import alg
 import screen_queries
 import network_options
+import link_diagnostics
 import system_settings
 import firewall
 import ip_filter
@@ -81,7 +82,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Router:
-    def __init__(self, address, https=False):
+    def __init__(self, address, https=False, *, diagnostic_target=None):
+        self.diagnostic_target = diagnostic_target
         self.gateway = local_ip(address)
         self.base = ("https" if https else "http") + "://" + self.gateway + "/api/v1"
         # Never route LAN credentials via a proxy or redirect.
@@ -134,8 +136,8 @@ class Router:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
                     if changes is not None:
-                        return changes.evaluate(self._request, setting, version, approved=approved)
-                    return preview_setting(self._request, setting, version)
+                        return changes.evaluate(self._request, setting, version, approved=approved, diagnostic_target=self.diagnostic_target)
+                    return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target)
                 return read_panel(self._request,operation)
             res = {}
             for name, path in READ:
@@ -252,7 +254,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
@@ -283,6 +285,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "days", "start_time", "end_time"],
      "maxProperties": 5},
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
+    {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": "set_guest_wifi"}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
     {"properties": {"kind": {"const": "set_vpn_passthrough"}}, "required": ["vpn", "active"], "maxProperties": 3},
@@ -325,7 +328,7 @@ for _kind, _fields in ADD_FIELDS.items():
         "required": [*_fields, "days", "start_time", "end_time"], "maxProperties": len(_fields) + 4,
     })
 
-SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
+SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
           "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
           "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])
@@ -399,13 +402,13 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、疎通診断・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
                     "required": ["preview_id", "confirm"]},
     "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
-                    "openWorldHint": False}}
+                    "openWorldHint": True}}
 
 
 def apply_existing(router, session, username, password, **approval):
@@ -511,7 +514,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -594,9 +597,11 @@ def main():
     m.add_argument("--http", action="store_true")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
+    for parser in (sp, m):
+        parser.add_argument("--diagnostic-target", help="疎通診断専用。所有者が許可した単一のグローバルIP")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
-                            help="端末起動要求・登録・設定変更の実験機能を許可。プレビューコマンドは常に読み取りのみ")
+                            help="疎通診断・端末起動要求・登録・設定変更の実験機能を許可。プレビューコマンドは常に読み取りのみ")
     for parser in (sp, rp):
         parser.add_argument("--confirm", action="store_true", help="apply-* のみ。差分表示後に端末で再確認")
     m.add_argument("--enable-experimental-creation", action="store_true",
@@ -613,12 +618,17 @@ def main():
                 raise ValueError("Macのターミナルで実行してください。")
             return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
                                     "-s",args.service,"-U","-w"])
+        diagnostic_target = None
+        if getattr(args, "diagnostic_target", None) is not None:
+            if args.command != "mcp" and args.kind not in link_diagnostics.ACTIONS:
+                raise ValueError("診断先は疎通診断のみに指定できます。")
+            diagnostic_target = link_diagnostics.target(args.diagnostic_target)
         if args.command == "mcp":
-            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
+            if not any((diagnostic_target, args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
                 return mcp()
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
-            router = Router(args.router, https=not args.http)
+            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target)
             changes = ChangeSession() if args.enable_experimental_changes else None
             def live(name, audit=None):
                 if changes is not None and name in (RULE_PREVIEW["name"], SETTING_PREVIEW["name"]):
@@ -687,7 +697,7 @@ def main():
             if args.command == "apply" and args.kind == "reserve_ip" and any(
                     value is not None for value in (args.external_port, args.internal_port, args.protocol, args.rule_label)):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
-            router = Router(args.router, https=not args.http)
+            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target)
             if not sys.stdin.isatty():
                 raise ValueError("実機操作はパスワードを非表示で入力できる端末から実行してください。")
             username = input("管理ユーザー名: ").strip()
@@ -734,7 +744,7 @@ def main():
                     raise ValueError("設定変更を中止しました。")
                 value = apply_existing(router, changes, username, password, preview_id=ticket, confirm=True)
         print(json.dumps(value, indent=2, ensure_ascii=False))
-        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain"):
+        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain"):
             return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

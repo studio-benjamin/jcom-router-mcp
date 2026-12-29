@@ -10,6 +10,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - ファイアウォールは `FIREWALL` で対象を確認し、`set_firewall_ipv4` または `set_firewall_ipv6` で有効状態、保護レベル、個別遮断のうち1項目だけを比較する。通信断や外部公開の影響を説明する。個別遮断のために自動でカスタム設定に切り替えない。
 - IP・ポートフィルターは `port_ipfiltering_list` のモードとIDを管理画面で照合する。名前とIPは非表示。メニュー表示は未確認。対象が分かる場合だけ `preview_router_setting` の `add_ip_filter`、`edit_ip_filter`、`set_ip_filter`、`delete_ip_filter` で通信制限への影響を確認する。
+- `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。既存診断の停止や再送をしない。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。

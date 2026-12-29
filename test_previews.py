@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
             coverage(section="wifi", screen="all")
 
     def test_all_screen_reads_are_allowlisted(self):
-        self.assertEqual(len(READABLE_SCREENS), 34)
+        self.assertEqual(len(READABLE_SCREENS), 35)
         paths = {entry["path"] for entry in CATALOG.values()}
         for screen in READABLE_SCREENS:
             request = Mock(return_value={"password": "private", "active": True})
@@ -61,7 +61,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["unavailable"], ["upnp_get"])
         self.assertNotIn("private", json.dumps(result))
         with self.assertRaises(ValueError):
-            read_screen(request, "DIAGNOSTICS")
+            read_screen(request, "UNKNOWN_SCREEN")
         self.assertEqual(request.call_count, 2)
 
     def test_forward_edit_delete(self):

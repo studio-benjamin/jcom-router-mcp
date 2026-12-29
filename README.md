@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | 疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -77,15 +77,30 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
-`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。31画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面中34画面で関連情報の一部を表示できます。診断画面の実行・結果取得は未対応です。
+`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り7、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な端末起動要求1、未確認166です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り9、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な操作3（端末起動要求・Ping・経路診断）、未確認162です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
 python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
+
+## 疎通診断（実験機能・実機未検証）
+
+`screen DIAGNOSTICS` とMCPの `read_router_screen` の `DIAGNOSTICS` は、LAN側のIPv6アドレスの有無、WAN 0のIP設定と、照会用POSTによる経路診断の共有結果を確認します。新たな診断通信や停止要求は送りません。共有結果には宛先との対応を確認できるIDがなく、他の利用者の診断結果の可能性があります。
+
+診断を開始するには、所有者が通信を許可した単一のグローバルIPをCLIまたはMCP起動時の `--diagnostic-target` に指定します。ホスト名、範囲、LAN内のプライベートアドレスは受け付けません。実際の宛先は出力しないため、承認前に起動引数を確認してください。
+
+```sh
+python3 jcom_router.py screen DIAGNOSTICS --router 192.168.1.1
+python3 jcom_router.py preview-setting diagnostics_ping --router 192.168.1.1 --diagnostic-target "$APPROVED_IP"
+```
+
+- `diagnostics_ping` は管理画面の既定値（64バイト、4回、間隔1000ミリ秒）を使います。`diagnostics_traceroute` は最大TTL 20です。
+- MCPの `preview_router_setting` には `kind` のみを渡します。ツール引数で宛先や回数を変更できません。実行には `--enable-experimental-changes` と、通常の明示承認手順が必要です。CLIは `apply-setting` に `--confirm` も付けて端末で再確認します。
+- 開始要求は1回だけです。既存のPingを停止せず、結果待ちの再送もしません。`diagnostic_response_received` は応答の受信を示します。`Requested` は処理中の可能性があり、`Complete` でも疎通成功とは限りません。結果本文と経路上のIPは非表示です。`diagnostic_outcome_uncertain` の場合は再送せず管理画面で確認してください。
 
 ## 保護者向けレポート・画像認証・管理者の状態
 
@@ -127,7 +142,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限11操作、端末関連9操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限11操作、端末関連9操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -331,7 +346,7 @@ python3 jcom_router.py preview-setting add_mac_passthrough --router 192.168.1.1 
 
 起動要求の場合、`wake_response_received` はルーターが応答したことだけを示します。`connected_after_request` は送信直後に1回照会した接続状態で、不明なら `null` です。起動成功を示すものではありません。応答断の場合も自動再送しません。
 
-### 実験的な設定変更・端末起動要求（実機書込未検証）
+### 実験的な設定変更・端末起動要求・疎通診断（実機書込未検証）
 
 既定はdry-runです。所有者の検証環境でのみ使用してください。常設転送の変更でサービスの公開範囲が変わり、削除すると通信が途切れる場合があります。予約の変更は次回のIP取得に影響します。UPnPを有効にするとLAN端末が自動でポート転送を要求できます。再起動予定を有効にすると、指定した曜日・時刻に通信が切断される可能性があります。即時再起動は実装していません。
 

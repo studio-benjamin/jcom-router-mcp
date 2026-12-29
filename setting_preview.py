@@ -6,6 +6,7 @@ from inventory import CATALOG
 import wireless
 import alg
 import network_options
+import link_diagnostics
 import system_settings
 import firewall
 import ip_filter
@@ -17,6 +18,7 @@ from parental import ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, previ
 READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
+READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(system_settings.READS)
 READS.update(firewall.READS)
 READS.update(dict.fromkeys(ip_filter.OPERATIONS, ip_filter.READ))
@@ -27,10 +29,12 @@ def valid_time(value):
     return isinstance(value, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", value) is not None
 
 
-def preview_setting(request, change, firmware, *, capture=None):
+def preview_setting(request, change, firmware, *, capture=None, diagnostic_target=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:
+        return link_diagnostics.preview(request, change, diagnostic_target, capture)
     if isinstance(kind, str) and kind in ip_filter.OPERATIONS:
         return ip_filter.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in firewall.READS:

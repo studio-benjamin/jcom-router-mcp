@@ -8,6 +8,7 @@ from typing import Union
 from change_contract import _mac, _same
 from inventory import CATALOG
 import wireless
+import link_diagnostics
 import system_settings
 import firewall
 import ip_filter
@@ -67,6 +68,8 @@ def _rule_plan(snapshot, change, row):
 
 def _setting_plan(change, data):
     kind = change["kind"]
+    if kind in link_diagnostics.ACTIONS:
+        return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
     path = CATALOG[READS[kind]]["path"]
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
@@ -132,11 +135,11 @@ class ChangeSession:
             raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
         return pending[2], pending[3], pending[1]
 
-    def evaluate(self, request, change, firmware, snapshot=None, approved=None):
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None):
         self.pending = None
         captured = {}
         if snapshot is None:
-            result = preview_setting(request, change, firmware, capture=captured)
+            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target)
         else:
             result = preview_rule(snapshot, change, firmware, capture=captured)
         result["write_verified_on_device"] = False
@@ -153,6 +156,8 @@ class ChangeSession:
         old, deadline = approved
         if time.monotonic() >= deadline or not _same(vars(old), vars(plan)):
             raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
+        if change["kind"] in link_diagnostics.ACTIONS:
+            return link_diagnostics.execute(request, plan, result)
         result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")
         try:
             request(plan.path, plan.body, auth=True, method=plan.method)

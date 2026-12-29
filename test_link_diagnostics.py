@@ -1,0 +1,105 @@
+import io
+import json
+from unittest.mock import Mock
+
+from inventory import coverage, read_screen
+from link_diagnostics import ACTIONS, HOPS, WAN, target
+from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call
+
+IP = "1.1.1.1"
+IP6 = "2606:4700:4700::1111"
+STATE = {"id": 0, "ipv4": {"active": True}, "ipv6": {"active": False, "mode": "pass-through"}}
+PING = {"kind": "diagnostics_ping"}
+TRACE = {"kind": "diagnostics_traceroute"}
+ARGS = [ENABLE, "--diagnostic-target", IP]
+REPLY = {"status": "Requested", "msg": ["private-label"]}
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[WAN] = STATE
+        self.result = REPLY
+        self.probes = []
+
+    def transport(self, req, timeout):
+        path = req.full_url.split("/api/v1")[1]
+        if path.startswith("/service/diagnostics/"):
+            self.assertEqual(req.get_method(), "POST")
+            self.assertEqual(req.get_header("Access-token"), "fake-token")
+            self.probes.append((path, json.loads(req.data)))
+            if self.fail_write:
+                raise TimeoutError()
+            return io.BytesIO(json.dumps(self.result).encode())
+        return super().transport(req, timeout)
+
+    def test_screen_no_start_or_stop(self):
+        result = self.launch(["screen", "DIAGNOSTICS", *ROUTER])[1]
+        self.assertEqual(result["panels"]["diagnostics_routehops"], {"status": "Requested", "message_count": 1})
+        self.assertTrue(result["panels"]["wan_get_one"]["ipv6_passthrough"])
+        self.assertEqual(self.probes, [(HOPS, {})])
+
+    def test_screen_version(self):
+        request = Mock(return_value={"ipv6": {"ipAddress": ""}})
+        result = read_screen(request, "DIAGNOSTICS", firmware="other")
+        self.assertEqual(result["unavailable"], ["wan_get_one", "diagnostics_routehops"])
+        request.assert_called_once_with("/network/lan", auth=True)
+
+    def test_unknown_lan_is_not_disabled(self):
+        request = Mock(return_value={})
+        result = read_screen(request, "DIAGNOSTICS", firmware="2.1.5")
+        self.assertIn("lan_get", result["unavailable"])
+        self.assertIsNone(result["panels"]["lan_get"]["ipv6_address_present"])
+
+    def test_mcp_preview_and_single_use(self):
+        first, second, third = self.launch(MCP + ARGS, call("preview_router_setting", PING), approval(), approval())
+        self.assertNotIn(IP, json.dumps([first, second]))
+        self.assertTrue(third["isError"])
+        self.assertEqual(json.loads(second["content"][0]["text"])["diagnostic"]["status"], "Requested")
+        self.assertEqual(self.probes, [(ACTIONS[PING["kind"]], dict(target=IP, ipVersion="ipv4", count=4,
+                          size=64, interval=1000, ipv6SrcAddress="global"))])
+        self.assertEqual(self.calls.count(("GET", WAN)), 2)
+
+    def test_cli_trace(self):
+        args = ["apply-setting", TRACE["kind"], *ROUTER, "--diagnostic-target", IP6]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertFalse(self.probes)
+        self.result = {"status": "Complete", "msg": ["private-label"]}
+        code, report = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertFalse(report["changes_applied"])
+        self.assertEqual(report["diagnostic"]["status"], "Complete")
+        self.assertEqual(self.probes, [(ACTIONS[TRACE["kind"]], dict(target=IP6, ipVersion="ipv6", maxTTL=20))])
+
+    def test_no_override(self):
+        for args, params in (([ENABLE], PING), (ARGS, dict(PING, target=IP6)),
+                             (ARGS, dict(PING, count=100)), (ARGS, dict(PING, diagnostic_target=IP6))):
+            result, = self.launch(MCP + args, call("preview_router_setting", params))
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.probes)
+
+    def test_reject_non_unicast(self):
+        for value in ("localhost", "127.0.0.1", "192.168.1.1", "::1", "fe80::1%en0",
+                      "224.0.0.1", "::ffff:1.1.1.1", "1.1.1.1/24", "1.1.1.1:80", True):
+            with self.assertRaises(ValueError):
+                target(value)
+
+    def test_wan_drift(self):
+        self.stale[WAN] = dict(STATE, ipv6={"active": True})
+        _, last = self.launch(MCP + ARGS, call("preview_router_setting", PING), approval())
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.probes)
+
+    def test_timeout_no_retry(self):
+        self.fail_write = True
+        _, last = self.launch(MCP + ARGS, call("preview_router_setting", PING), approval())
+        self.assertEqual(json.loads(last["content"][0]["text"])["status"], "diagnostic_outcome_uncertain")
+        self.assertEqual(len(self.probes), 1)
+
+    def test_coverage(self):
+        ops = {r["name"]: r["status"] for r in coverage()["operations"]}
+        for name in ACTIONS:
+            self.assertEqual(ops[name], "experimental_action")
+        self.assertEqual(ops["diagnostics_routehops"], "experimental_read")
+        self.assertEqual(ops["diagnostics_stop_ping"], "unverified")

@@ -8,6 +8,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
 - `read_router_configuration` の追加照会は個別指定時に限る。`wan_connection_type_detect` は回線側の通信が発生し得る。`xpon_get`、`gpon_get`、`gpon_gem_get` は光回線向け共通処理で実機対応は未確認。`privacy_policy_get` の `active` から同意の有無は判断しない。取得不能を無効・0件と扱わない。
+- DLNAは共通コードに基づく実験機能で、機種対応・実機書込は未確認。`dlna_get` で状態を照会し、共有先を管理画面で確認する。`enable_dlna` と `scan_dlna` はLAN内への公開、`disable_dlna` は配信停止の影響を説明する。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で許可した操作だけを30秒以内のプレビューと所有者の個別承認で送信する。スキャン要求の応答から完了を断定せず、再送しない。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
 - `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。更新開始や再起動は行わない。

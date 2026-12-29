@@ -3,12 +3,13 @@ from state_snapshot import snapshot
 import wan_connection
 import wifi_defaults
 import guest_delete
+import dlna
 import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS)
+NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS)
 ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND)
 
 
@@ -32,6 +33,8 @@ def preview(request, catalog, change, about, username, capture):
         capture["identity"] = snapshot([device, username])
     if kind == guest_delete.KIND:
         return guest_delete.preview(request, catalog["interface_get"]["path"], change, capture)
+    if kind in dlna.ACTIONS:
+        return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:
         return operation_mode.preview(request, catalog[operation_mode.READ]["path"], kind, capture)
     if kind in wifi_defaults.ACTIONS:
@@ -50,7 +53,9 @@ def preview(request, catalog, change, about, username, capture):
                 write_verified_on_device=False, action_verified=False)
 
 
-def execute(request, catalog, plan, result):
+def execute(request, catalog, plan, result, captured):
+    if result["kind"] in dlna.ACTIONS:
+        return dlna.execute(request, plan, result, captured["dlna_payload"])
     if result["kind"] == guest_delete.KIND:
         return guest_delete.execute(request, plan, result)
     if result["kind"] in operation_mode.TARGETS:

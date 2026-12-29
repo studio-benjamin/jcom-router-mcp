@@ -222,6 +222,10 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
+                elif group == "mediashare" and name == "dlna_update":
+                    status = "experimental_change"
+                elif group == "mediashare" and name == "dlna_scan":
+                    status = "experimental_action"
                 elif group == "network" and name == "qmode_update":
                     status = "experimental_change"
                 elif group == "network" and name in ("connect_wan", "disconnect_wan"):

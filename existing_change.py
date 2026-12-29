@@ -232,7 +232,7 @@ class ChangeSession:
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
         if change["kind"] in device_actions.ACTIONS:
-            return device_actions.execute(request, CATALOG, plan, result)
+            return device_actions.execute(request, CATALOG, plan, result, captured)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:

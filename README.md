@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り10、認証処理3、実験的な新規追加10、実験的な既存設定変更34、実験的な操作3（端末起動要求・Ping・経路診断）、未確認158です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り10、認証処理3、実験的な新規追加10、実験的な既存設定変更35、実験的な操作3（端末起動要求・Ping・経路診断）、未確認157です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -142,7 +142,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限11操作、端末関連9操作、WAN側IPv4の4操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限11操作、端末関連9操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -239,7 +239,7 @@ python3 jcom_router.py preview-setting set_firewall_ipv6 --router 192.168.1.1 --
 python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule-name demo --protocol TCP --source-ipv4 192.168.1.20 --source-start 50000 --source-end 50000 --destination-ipv4 192.168.1.21 --destination-start 80 --destination-end 80
 ```
 
-### WAN側のIPv4とDNS
+### WAN側のIPv4、DNS、MACクローン
 
 `read_router_screen` の `INTERNET_SETTING` で `panels.wan_summary` にWAN 0の接続方式、IPv4の有効状態、DNS自動取得とMACクローンの有効状態を表示します。ルーターモードのみが対象です。プレビューではIPやMACの値を伏せ、変更項目を `changed_fields` に表示します。
 
@@ -249,14 +249,17 @@ python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule
 | `use_automatic_dns` | 追加引数なし。動的IPでのみDNS自動取得に変更 |
 | `set_wan_static` | `wan_address`、`wan_subnet`（ドット区切りのマスク）、`wan_gateway` と手動DNSの2項目を指定。LANとの重複を拒否 |
 | `set_wan_dynamic` | 追加引数なし。既存のDNS方式を維持して動的IPに変更 |
+| `set_wan_mac_clone` | `lan_ipv4` で接続中のLAN端末を1台指定し、そのMACをWAN側で使用。任意のMACの直接指定は不可 |
+| `disable_wan_mac_clone` | 追加引数なし。登録済みのMACを残して無効化 |
 
-次は説明用アドレスでの比較例です。適用には使えません。
+次は説明用アドレスでの比較例です。MACクローンの比較には実際に接続中の端末が必要です。
 
 ```sh
 python3 jcom_router.py preview-setting set_wan_dns --router 192.168.1.1 --primary-dns 192.0.2.10 --secondary-dns 0.0.0.0
+python3 jcom_router.py preview-setting set_wan_mac_clone --router 192.168.1.1 --target 192.168.1.20
 ```
 
-**通信断や名前解決停止のリスクがあり、実機書き込みは未検証です。** 既定は比較のみです。実験機能の有効化と明示承認後、WAN 0・MACクローン・LANの状態を再確認します。管理画面が別途送るMACクローンの更新は行わず、`dynamicIp` を除くWAN 0の設定だけを1回PUTします。単独送信の受理は未確認です。読み戻しでは動的な取得情報も比較し、差異や通信断があれば結果不明として再送しません。
+**通信断や名前解決停止のリスクがあり、実機書き込みは未検証です。** 既定は比較のみです。実験機能の有効化と明示承認後、WAN 0・MACクローン・LANの状態を再確認します。管理画面では2つの設定を別々に送信します。ここではIPv4・DNS操作なら `dynamicIp` を除くWAN 0の設定、MACクローン操作なら有効状態とMACだけを1回PUTします。端末を指定した場合は送信直前にも接続状態・端末ID・MACを照合します。単独送信の受理は未確認です。読み戻しでは動的な取得情報も比較し、差異や通信断があれば結果不明として再送しません。
 
 ### LAN側のIPv6設定
 
@@ -489,7 +492,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
 |---|---|---|
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
-| network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | WAN側IPv4接続方式・DNS、LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・MACクローン・WAN側IPv6・端末・メッシュ設定の変更は未実装 |
+| network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | WAN側IPv4接続方式・DNS・MACクローン、LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・WAN側IPv6・端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |

@@ -74,7 +74,8 @@ def _setting_plan(change, data):
     if kind in link_diagnostics.ACTIONS:
         return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
     if kind in wan_settings.FIELDS:
-        return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN, data["original"], data["expected"], [])
+        return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN,
+                    data["original"], data["expected"], data.get("identity", []))
     path = CATALOG[READS[kind]]["path"]
     if kind in ipv6_settings.FIELDS:
         return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])

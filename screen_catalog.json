@@ -1,6 +1,6 @@
 {
   "HOMEPAGE": {"title": "ホーム", "menus": ["A", "B"], "related_reads": ["about", "connectivity", "devices_list", "mesh_devices_list"], "remaining": "-"},
-  "INTERNET_SETTING": {"title": "インターネット", "menus": ["A", "B"], "related_reads": ["wan_get", "connectivity"], "experimental_reads": ["wan_get_one", "macclone_get"], "experimental_change": ["set_wan_dns", "use_automatic_dns", "set_wan_static", "set_wan_dynamic"], "remaining": "MACクローン変更、実機照合"},
+  "INTERNET_SETTING": {"title": "インターネット", "menus": ["A", "B"], "related_reads": ["wan_get", "connectivity"], "experimental_reads": ["wan_get_one", "macclone_get"], "experimental_change": ["set_wan_dns", "use_automatic_dns", "set_wan_static", "set_wan_dynamic", "set_wan_mac_clone", "disable_wan_mac_clone"], "remaining": "実機照合"},
   "PRIMARYWIRELESS": {"title": "メインWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get", "ssid_bandsteering_get", "wps_get"], "experimental_reads": ["ssid_get"], "remaining": "SSID・パスワード変更、WPS、実機照合"},
   "GUESTWIRELESS": {"title": "ゲストWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get"], "experimental_reads": ["ssid_list_all"], "experimental_change": ["set_guest_wifi"], "remaining": "名前・認証・分離設定、実機照合"},
   "ADVANCED_SETTING": {"title": "無線詳細", "menus": ["A", "B"], "related_reads": ["interface_get"], "experimental_reads": ["radio_get"], "remaining": "無線詳細変更、実機照合"},

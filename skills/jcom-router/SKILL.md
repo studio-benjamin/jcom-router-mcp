@@ -13,7 +13,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。既存診断の停止や再送をしない。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
-- WAN側IPv4は `INTERNET_SETTING` の `wan_summary` と利用者の指定を照合する。`set_wan_static` は固定IPと手動DNS、`set_wan_dynamic` はDNS方式を維持した動的IP、`set_wan_dns` は手動DNS、`use_automatic_dns` は動的IPでのDNS自動取得。通信断や名前解決停止の可能性と実機書き込み未検証を伝える。MACクローンは参照のみ。復旧に必要な値を推測しない。
+- WAN側IPv4は `INTERNET_SETTING` の `wan_summary` と利用者の指定を照合する。`set_wan_static` は固定IPと手動DNS、`set_wan_dynamic` はDNS方式を維持した動的IP、`set_wan_dns` は手動DNS、`use_automatic_dns` は動的IPでのDNS自動取得。通信断や名前解決停止の可能性と実機書き込み未検証を伝える。復旧に必要な値を推測しない。
+- WAN側MACクローンは `set_wan_mac_clone` に利用者が指定した接続中の端末の `lan_ipv4` を渡す。無効化は `disable_wan_mac_clone` で登録値を残す。端末の選び直しも通信断のリスクがあるため、対象と影響を提示する。IPv4・DNS変更は同時に送らない。実機書き込みは未検証。
 - LAN側IPv6は `IPV6` の `ipv6_summary` を確認し、`set_ipv6_lan_mode` または `set_dhcpv6_pool` の差分を提示する。配布範囲は末尾1バイトを16進数2桁で指定する。WANとLANが一括送信され、再起動や通信断の可能性があることを伝える。
 - DHCPは `LANSETTING` で状態を確認し、`set_dhcp_pool`、`set_dhcp_lease`、`set_dhcp_active` のいずれか1件を比較する。再接続・リース更新時の通信断、一覧にない固定IPの競合、他のDHCPサーバーの有無を確認する。ルーターのLANアドレス変更や再起動を伴う操作は行わない。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。

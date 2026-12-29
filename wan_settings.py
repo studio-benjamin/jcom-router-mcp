@@ -1,7 +1,9 @@
-"""Internet form for router mode. Never submit the separate MAC clone form."""
+"""Internet form for router mode. Submit only the form being changed."""
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
+from change_contract import _check_lan, _mac
+from parental import _connected_device
 from ipv6_settings import WAN_FIELDS
 from link_diagnostics import WAN
 from state_snapshot import snapshot
@@ -10,6 +12,8 @@ CLONE = WAN + "/macClone"
 DNS = ("primary_dns", "secondary_dns")
 PARAMS = ("wan_address", "wan_subnet", "wan_gateway", *DNS)
 FIELDS = {"set_wan_dns": DNS, "use_automatic_dns": (), "set_wan_static": PARAMS, "set_wan_dynamic": ()}
+CLONE_FIELDS = {"set_wan_mac_clone": ("lan_ipv4",), "disable_wan_mac_clone": ()}
+FIELDS.update(CLONE_FIELDS)
 V4 = {"active", "address", "subnet", "gateway", "dnsAuto", "dnsServer1", "dnsServer2"}
 
 
@@ -60,14 +64,51 @@ def _validate_static(v4, lan):
         raise ValueError("WAN側の固定IP、ゲートウェイ、LANとの重複を確認してください。")
 
 
+def _clone_preview(request, catalog, change, capture, original, before):
+    kind = change["kind"]
+    expected = deepcopy(original)
+    clone = expected["clone"]
+    if set(clone) != {"active", "mac"} or (clone["mac"] not in ("", None) and not _mac(clone["mac"])):
+        raise ValueError("MACクローンの設定形式を確認できません。")
+    identity = []
+    changed = []
+    enable = kind == "set_wan_mac_clone"
+    if enable:
+        target = change["lan_ipv4"]
+        if not isinstance(target, str) or not _check_lan(original["lan"], target):
+            raise ValueError("LAN内の接続端末を指定してください。")
+        device = _connected_device(request, catalog["devices_list"]["path"], target)
+        mac = device["macAddress"]
+        if int(mac[:2], 16) & 1 or mac == "00:00:00:00:00:00":
+            raise ValueError("対象端末のMACアドレスを確認できません。")
+        identity = [device["id"]]
+        if _mac(clone["mac"]) != _mac(mac):
+            clone["mac"] = mac
+            changed.append("mac")
+    if clone["active"] != enable:
+        clone["active"] = enable
+        changed.append("active")
+    clone["mac"] = clone["mac"] or ""
+    if capture is not None:
+        capture.update(endpoint=CLONE, body=clone, original=snapshot(original),
+                       expected=snapshot(expected), identity=identity)
+    return {"kind": kind, "before": before, "after_proposed": describe(expected["wan"], clone),
+            "changed_fields": changed, "status": "preview_only" if changed else "already_configured",
+            "write_attempted": False, "changes_applied": False, "can_apply": False,
+            "write_verified_on_device": False,
+            "warnings": ["WAN側のMACアドレス変更により回線の接続が切れる可能性があります。"]}
+
+
 def preview(request, catalog, change, capture):
     kind = change["kind"]
     if set(change) != {"kind", *FIELDS[kind]}:
         raise ValueError("WAN設定の引数を確認してください。")
     original = read(request, catalog)
+    before = describe(original["wan"], original["clone"])
+    if kind in CLONE_FIELDS:
+        return _clone_preview(request, catalog, change, capture, original, before)
     expected = deepcopy(original)
     wan, clone = expected["wan"], expected["clone"]
-    before = describe(wan, clone)
     v4, v6 = wan["ipv4"], wan.get("ipv6", {})
     if (not v4["active"] or set(v4) != V4 or not isinstance(v6, dict) or set(v6) - WAN_FIELDS
             or set(wan) - {"id", "switchMode", "connectionType", "ipv4", "ipv6", "macAddress", "dynamicIp"}

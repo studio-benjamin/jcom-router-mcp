@@ -177,7 +177,7 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("service", "networkOption_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
-                                       ("network", "wan_change"), ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):
+                                       ("network", "macclone_set"), ("network", "wan_change"), ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"

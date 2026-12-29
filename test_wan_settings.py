@@ -3,9 +3,11 @@ import json
 from unittest.mock import Mock
 
 from inventory import read_screen
+from test_change_contract import DEV, IP, MAC
 from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, call, approval
 from wan_settings import WAN, CLONE
 
+CLONE_CHANGE = dict(kind="set_wan_mac_clone", lan_ipv4=IP)
 DNS = dict(kind="set_wan_dns", primary_dns="192.0.2.10", secondary_dns="0.0.0.0")
 STATIC = dict(DNS, kind="set_wan_static", wan_address="198.51.100.2",
               wan_subnet="255.255.255.0", wan_gateway="198.51.100.1")
@@ -101,4 +103,66 @@ class Tests(MockRouterCase):
         self.fail_write = True
         self.after[WAN] = None
         self.assertIn("write_outcome_uncertain", str(self.perform(DNS)[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_clone_cli(self):
+        self.data[CLONE] = dict(active=False, mac="")
+        args = ["apply-setting", "set_wan_mac_clone", *ROUTER, "--target", IP]
+        result = self.launch(args)[1]
+        self.assertEqual(result["status"], "preview_only")
+        self.assertNotIn(IP, json.dumps(result))
+        self.assertFalse(self.writes)
+        self.after[CLONE] = dict(active=True, mac=MAC)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", CLONE, self.after[CLONE])])
+
+    def test_clone_disable_keeps_mac(self):
+        self.data[CLONE] = dict(active=True, mac=MAC)
+        self.after[CLONE] = dict(active=False, mac=MAC)
+        first, last = self.perform(dict(kind="disable_wan_mac_clone"))
+        self.assertEqual(json.loads(first["content"][0]["text"])["changed_fields"], ["active"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", CLONE, self.after[CLONE])])
+
+    def test_clone_reselect(self):
+        self.data[CLONE] = dict(active=True, mac="02:00:00:00:00:02")
+        self.after[CLONE] = dict(active=True, mac=MAC)
+        first, last = self.perform(CLONE_CHANGE)
+        self.assertEqual(json.loads(first["content"][0]["text"])["changed_fields"], ["mac"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertNotIn(IP, str(first))
+        self.assertEqual(self.writes, [("PUT", CLONE, self.after[CLONE])])
+
+    def test_clone_rejects_invalid_or_ambiguous_target(self):
+        self.data[CLONE] = dict(active=False, mac=None)
+        for devices in ([], [DEV, DEV], [dict(DEV, connected=False)], [dict(DEV, macAddress="01:00:00:00:00:01")],
+                        [dict(DEV, macAddress="00:00:00:00:00:00")], [DEV, dict(DEV, id=10, ipAddress="192.168.1.21")]):
+            self.data["/gateway/devices"] = devices
+            self.assertTrue(self.perform(CLONE_CHANGE)[0]["isError"])
+        self.data["/gateway/devices"] = [DEV]
+        for change in (dict(CLONE_CHANGE, lan_ipv4="192.168.1.1"), dict(CLONE_CHANGE, mac=MAC),
+                       dict(CLONE_CHANGE, lan_ipv4="203.0.113.4"), dict(CLONE_CHANGE, kind="disable_wan_mac_clone")):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_clone_noop_and_unknown_format(self):
+        self.data[CLONE] = dict(active=True, mac=MAC)
+        self.assertIn("already_configured", str(self.perform(CLONE_CHANGE)[0]))
+        self.data[CLONE].update(extra=True)
+        self.assertTrue(self.perform(dict(kind="disable_wan_mac_clone"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_clone_stale_device(self):
+        self.data[CLONE] = dict(active=False, mac="")
+        for device in (dict(DEV, id=10), dict(DEV, macAddress="02:00:00:00:00:02"), dict(DEV, connected=False)):
+            self.calls.clear()
+            self.stale["/gateway/devices"] = [device]
+            self.assertTrue(self.perform(CLONE_CHANGE)[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_clone_other_wan_drift(self):
+        self.data[CLONE] = dict(active=False, mac="")
+        self.after[CLONE] = dict(active=True, mac=MAC)
+        self.after[WAN] = dict(self.data[WAN], connectionType="static")
+        self.assertIn("write_outcome_uncertain", str(self.perform(CLONE_CHANGE)[1]))
         self.assertEqual(len(self.writes), 1)

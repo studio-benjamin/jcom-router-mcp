@@ -41,6 +41,15 @@ def describe(data):
             or wan.get("mode") not in ("dhcpv6", "static", "pass-through", "")):
         raise ValueError("IPv6の動作モードが不明です。")
     result = {"wan_active": wan["active"], "wan_mode": wan["mode"], "lan_mode": lan["mode"] or "off"}
+    for key, name in (("dnsAuto", "automatic_dns"), ("requestPD", "request_pd")):
+        if type(wan.get(key)) is bool:
+            result[name] = wan[key]
+    for settings, name in ((wan, "wan_prefix_length"), (lan, "lan_prefix_length")):
+        length = settings.get("prefixLength")
+        if isinstance(length, str) and re.fullmatch("[0-9]{1,3}", length):
+            length = int(length)
+        if type(length) is int and 0 <= length <= 128:
+            result[name] = length
     if lan["mode"] == "dhcpv6":
         pool = lan.get("dhcpv6")
         start, end = (_suffix(pool, key) for key in ("startIP", "endIP"))
@@ -95,12 +104,21 @@ def _form(data):
     return {"active": True, "wan": wan, "lan": lan}
 
 
+def _read_for_change(request, catalog):
+    original = read(request, catalog)
+    before = describe(original)
+    if (len(original["wan"]["interfaces"]) != 1
+            or any("error" in side or side.get("errors") or side.get("success", True) is not True
+                   for side in original.values())):
+        raise ValueError("単一WAN 0とLANの設定を確認できません。")
+    return original, before
+
+
 def preview(request, catalog, change, capture):
     kind = change["kind"]
     if set(change) != {"kind", *FIELDS[kind]}:
         raise ValueError("IPv6操作の引数を確認してください。")
-    original = read(request, catalog)
-    before = describe(original)
+    original, before = _read_for_change(request, catalog)
     expected = deepcopy(original)
     lan, _ = _parts(expected)
     if kind == "set_ipv6_lan_mode":
@@ -133,13 +151,10 @@ def preview_active(request, catalog, change, capture):
     active = change["active"]
     if type(active) is not bool:
         raise ValueError("IPv6の有効状態は真偽値で指定してください。")
-    original = read(request, catalog)
-    before = describe(original)
+    original, before = _read_for_change(request, catalog)
     lan, wan = _parts(original)
-    if (len(original["wan"]["interfaces"]) != 1 or before["wan_mode"] not in ("dhcpv6", "static")
-            or before["lan_mode"] == "pass-through" or set(lan) - LAN_FIELDS or set(wan) - WAN_FIELDS
-            or any("error" in side or side.get("errors") or side.get("success", True) is not True
-                   for side in original.values())):
+    if (before["wan_mode"] not in ("dhcpv6", "static") or before["lan_mode"] == "pass-through"
+            or set(lan) - LAN_FIELDS or set(wan) - WAN_FIELDS):
         raise ValueError("単一WAN 0の対応IPv6設定を確認できません。")
     expected = deepcopy(original)
     _parts(expected)[1]["active"] = active
@@ -153,7 +168,7 @@ def preview_active(request, catalog, change, capture):
                 warnings=["IPv6の有効状態だけを送信します。再起動や通信断の可能性があります。"])
 
 
-def execute_active(request, catalog, plan, result):
+def execute(request, catalog, plan, result):
     result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, settings_match=None)
     accepted = False

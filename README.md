@@ -736,9 +736,9 @@ CLIでの比較例は `python3 jcom_router.py preview-setting set_ipv6_active --
 
 既定は比較のみです。適用にはHTTPS、`--enable-experimental-changes --enable-device-action set_ipv6_active` と個別承認が必要です。CLIは `apply-setting` で `--confirm` と対話確認、MCPは30秒以内に同一セッションの `apply_existing_change` でプレビューIDと `confirm=true` を指定します。WAN・LANの再照合後、`/network/ipv6` に `active` だけを1回PUTします。応答の失敗や読み戻しで対象外の差分があれば結果不明とし、再送や再起動要求は行いません。
 
-### LAN側のIPv6設定
+### IPv6の状態確認とLAN側の設定
 
-`read_router_screen` の `IPV6` で `panels.ipv6_summary` にWAN側とLAN側の方式を表示します。DHCPv6の場合は配布範囲の末尾1バイトとアドレス数も確認できます。完全なアドレスは表示しません。
+`read_router_screen` の `IPV6` で `panels.ipv6_summary` にWAN側とLAN側の方式を表示します。CLIでは `screen IPV6` を使用します。取得できた場合はDNS自動取得（`automatic_dns`）、プレフィックス委任の要求（`request_pd`）、WAN・LANのプレフィックス長（`wan_prefix_length`、`lan_prefix_length`）も表示します。項目の省略は無効を意味しません。DHCPv6の場合は配布範囲の末尾1バイトとアドレス数も確認できます。完全なアドレスは表示しません。
 
 | `preview_router_setting` の kind | 引数と条件 |
 |---|---|
@@ -751,7 +751,7 @@ python3 jcom_router.py preview-setting set_ipv6_lan_mode --router 192.168.1.1 --
 python3 jcom_router.py preview-setting set_dhcpv6_pool --router 192.168.1.1 --start-byte 10 --end-byte fe
 ```
 
-**適用時に再起動や通信断が発生する可能性があります。実機書き込みは未検証です。** WAN側のIPv6が有効で設定形式を確認できる場合に限ります。パススルー中は変更しません。管理画面はWANとLANのIPv6設定をまとめて送信します。承認後は両方を再照合し、PUTは1回のみです。読み戻しで他の項目や表記が変わった場合も結果不明とし、自動再送や再起動要求は行いません。
+**適用時に再起動や通信断が発生する可能性があります。実機書き込みは未検証です。** 単一のWAN 0でIPv6が有効で設定形式を確認できる場合に限ります。パススルー中は変更しません。管理画面はWANとLANのIPv6設定をまとめて送信します。承認後は両方を再照合し、PUTは1回のみです。送信応答が失われた場合は読み戻しが一致しても結果不明です。読み戻しで他の項目や表記が変わった場合も結果不明とし、自動再送や再起動要求は行いません。
 
 ### LANのDHCPサーバー
 

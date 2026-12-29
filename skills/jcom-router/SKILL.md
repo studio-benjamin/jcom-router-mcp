@@ -52,6 +52,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - WAN側IPv4は `INTERNET_SETTING` の `wan_summary` と利用者の指定を照合する。`set_wan_static` は固定IPと手動DNS、`set_wan_dynamic` はDNS方式を維持した動的IP、`set_wan_dns` は手動DNS、`use_automatic_dns` は動的IPでのDNS自動取得。通信断や名前解決停止の可能性と実機書き込み未検証を伝える。復旧に必要な値を推測しない。
 - WAN側MACクローンは `set_wan_mac_clone` に利用者が指定した接続中の端末の `lan_ipv4` を渡す。無効化は `disable_wan_mac_clone` で登録値を残す。端末の選び直しも通信断のリスクがあるため、対象と影響を提示する。IPv4・DNS変更は同時に送らない。実機書き込みは未検証。
 - IPv6全体の切替は `set_ipv6_active` の `active` だけを指定する。単一WAN 0のdhcpv6・staticが対象。再起動や通信断、実機書き込み未検証を説明し、現地復旧手段を確認する。適用にはHTTPSと実験機能の有効化、`--enable-device-action set_ipv6_active`、30秒以内の個別承認が必要。結果不明時は再送しない。
+- IPv6のDNS自動取得、プレフィックス委任の要求、WAN・LANのプレフィックス長は `IPV6` の `ipv6_summary` を参照する。省略された値は不明として扱う。
 - LAN側IPv6は `IPV6` の `ipv6_summary` を確認し、`set_ipv6_lan_mode` または `set_dhcpv6_pool` の差分を提示する。配布範囲は末尾1バイトを16進数2桁で指定する。WANとLANが一括送信され、再起動や通信断の可能性があることを伝える。
 - DHCPは `LANSETTING` で状態を確認し、`set_dhcp_pool`、`set_dhcp_lease`、`set_dhcp_active` のいずれか1件を比較する。再接続・リース更新時の通信断、一覧にない固定IPの競合、他のDHCPサーバーの有無を確認する。ルーターのLANアドレス変更や再起動を伴う操作は行わない。
 - `DDNS` の有効状態と接続状態を区別する。既存設定の切替はHTTPSで `set_ddns_active` と `active` を指定する。有効化による外部へのIP通知や無効化による更新停止、既存認証項目をルーターに再送信する点を伝え、個別承認を得る。認証情報を求めない。読み戻しからDNS更新成功を断定しない。実機書込未検証。

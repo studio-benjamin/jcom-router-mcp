@@ -49,6 +49,46 @@ class Tests(MockRouterCase):
         self.assertEqual(result["panels"]["ipv6_summary"]["address_count"], 240)
         self.assertEqual(request.call_count, 2)
 
+    def test_cli_mcp_summary(self):
+        code, cli = self.launch(["screen", "IPV6", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "IPV6"}))
+        for output in (cli, json.loads(reply["content"][0]["text"])):
+            self.assertNotIn("2001:", str(output))
+            summary = output["panels"]["ipv6_summary"]
+            self.assertTrue(summary["request_pd"])
+            self.assertTrue(summary["automatic_dns"])
+            self.assertEqual(summary["lan_prefix_length"], 64)
+        self.assertFalse(self.writes)
+
+    def test_summary_optional_fields(self):
+        summary = ipv6_settings.describe(dict(lan=self.data[LAN], wan=self.data[WAN]))
+        self.assertIs(summary["automatic_dns"], True)
+        self.assertIs(summary["request_pd"], True)
+        self.assertEqual((summary["wan_prefix_length"], summary["lan_prefix_length"]), (64, 64))
+        self.data[WAN]["interfaces"][0]["ipv6"].update(dnsAuto="private-label", requestPD=1, prefixLength=True)
+        self.data[LAN]["ipv6"]["prefixLength"] = "129"
+        summary = ipv6_settings.describe(dict(lan=self.data[LAN], wan=self.data[WAN]))
+        self.assertTrue(set(summary).isdisjoint({"automatic_dns", "request_pd", "wan_prefix_length", "lan_prefix_length"}))
+
+    def test_ambiguous_or_failed_reads_block_full_form(self):
+        self.data[WAN]["interfaces"].append(dict(id=1))
+        self.assertTrue(self.perform(MODE)[0]["isError"])
+        self.data[WAN]["interfaces"].pop()
+        self.data[LAN]["success"] = False
+        self.assertTrue(self.perform(POOL)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_lost_ack_with_matching_readback(self):
+        self.fail_write = True
+        self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, mode="slaac"))
+        _, last = self.perform(MODE)
+        result = json.loads(last["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
     def test_pool_preserves_upper_byte(self):
         pool = dict(startIP="ab11", endIP="abfe")
         self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, dhcpv6=pool))

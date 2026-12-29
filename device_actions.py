@@ -100,7 +100,7 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 def execute(request, catalog, plan, result, captured, fetch=None):
     if result["kind"] == ipv6_settings.ACTIVE:
-        return ipv6_settings.execute_active(request, catalog, plan, result)
+        return ipv6_settings.execute(request, catalog, plan, result)
     if result["kind"] in (network_options.DISABLE, *network_options.PORT_ACTIONS):
         return network_options.execute_management(request, catalog, plan, result)
     if result["kind"] in wifi_schedule.FIELDS:

@@ -262,6 +262,8 @@ class ChangeSession:
             return firmware_settings.check(request, plan, result)
         if change["kind"] in device_actions.ACTIONS:
             return device_actions.execute(request, CATALOG, plan, result, captured, fetch)
+        if change["kind"] in ipv6_settings.FIELDS:
+            return ipv6_settings.execute(request, CATALOG, plan, result)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:
@@ -308,8 +310,6 @@ class ChangeSession:
                 actual = wireless.radio_state(request, CATALOG, change["interface_id"])
             elif change["kind"] in wan_settings.FIELDS:
                 actual = wan_settings.read(request, CATALOG)
-            elif change["kind"] in ipv6_settings.FIELDS:
-                actual = ipv6_settings.read(request, CATALOG)
             elif list_response:
                 actual = request(plan.read_path, auth=True, allow_list=True)
             else:
@@ -323,7 +323,7 @@ class ChangeSession:
             elif change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
             elif change["kind"] in ("set_guest_wifi", *supplemental_reads.DELETIONS, *ssid_access.FIELDS,
-                                   connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
+                                   connected_devices.RENAME, firmware_settings.AUTO,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif change["kind"] in firewall.READS or change["kind"] in METHODS:

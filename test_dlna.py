@@ -52,6 +52,7 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, dlna.DISABLE, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", PATH, OFF)])
+        self.check_mcp(dict(kind=dlna.DISABLE), device_action=True)
 
     def test_scan_only_when_enabled(self):
         self.assertTrue(self.perform(dlna.SCAN)[0]["isError"])

@@ -65,6 +65,7 @@ class Tests(MockRouterCase):
             self.assertIn("Wi-Fi再起動", str(first))
             self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
             self.assertEqual(self.writes, [("PUT", RADIO, body)])
+            self.check_cli(dict(kind="set_radio_" + suffix, interface_id=1, **{prop: value}))
 
     def test_air_mode_preserved_on_detail_put(self):
         for band, mode in (("5g", 4), ("2.4g", 2)):
@@ -187,6 +188,8 @@ class BasicTests(MockRouterCase):
         body = deepcopy(expected)
         del body["channelList"]
         self.assertEqual(self.writes, [("PUT", path, body)])
+        field = "active" if name == "protection" else name
+        self.check_cli(dict(kind="set_radio_" + name, interface_id=index, **{field: value}))
         return json.loads(first["content"][0]["text"])
 
     def test_fixed_channel_forces_sideband(self):
@@ -218,6 +221,7 @@ class BasicTests(MockRouterCase):
         self.after[RADIO]["basic"]["outputPower"] = "low"
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(len(self.writes), 1)
+        self.check_mcp(dict(kind="set_radio_output_power", interface_id=1, output_power="low"))
 
     def test_invalid_combinations(self):
         for name, value, index in (("wireless_mode", "802.11a", 0), ("channel", "44", 1),

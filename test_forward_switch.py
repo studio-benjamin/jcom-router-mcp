@@ -65,6 +65,7 @@ class Tests(MockRouterCase):
                     protocol="udp", localPort=ports, externalPort=ports)
         self.verify(dict(OFF, external_port_end=50010), "PUT", F + "/4", body,
                     F, dict(self.data[F], rules=[dict(GROUP, active=False)]))
+        self.check_cli(dict(OFF, external_port_end=50010))
 
     def test_conflicts_or_inactive_reservation(self):
         for path, value in (("/network/lan", dict(self.data["/network/lan"], success=False)),

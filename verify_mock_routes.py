@@ -163,7 +163,8 @@ def main():
             "unverified": [".".join(k) for k in sorted(keys - expected - {None})],
             "unmatched": None in keys,
         }
-    failed = any(row["body_mismatches"] or row["missing"] or row["unverified"] or row["unmatched"]
+    failed = any(row["missing_change_kinds"] or row["body_mismatches"] or row["missing"]
+                 or row["unverified"] or row["unmatched"]
                  for row in report.values())
     if args.check_schemas:
         report["schemas"] = schema_report

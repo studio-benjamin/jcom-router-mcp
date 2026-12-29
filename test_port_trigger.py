@@ -183,6 +183,7 @@ class Tests(MockRouterCase):
             triggered=dict(startRange="3040", endRange="3050", protocol="tcp"),
             forwarded=dict(startRange="50000", endRange="50010", protocol="udp")))])
         self.assertNotIn(("GET", STATIC), self.calls)
+        self.check_cli(dict(kind="set_port_trigger", rule_id=7, active=False))
 
     def test_rename_preserves_disabled_rule_and_hides_names(self):
         row = dict(ROW, active=False, triggered=dict(ROW["triggered"], startRange="3040"))

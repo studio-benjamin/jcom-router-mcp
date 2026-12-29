@@ -95,6 +95,7 @@ class Tests(MockRouterCase):
         self.assertEqual(code, 0)
         self.assertTrue(result["mode_matches"])
         self.assertEqual(self.writes, [("PUT", MODE, BASE)])
+        self.check_mcp(dict(kind=ROUTER), device_action=True, status="operation_mode_observed")
 
     def test_reject_unsupported_or_duplicate(self):
         for state in (ACCESS, {}, dict(BASE, operation="mesh router"), dict(BASE, qmode="extender"),

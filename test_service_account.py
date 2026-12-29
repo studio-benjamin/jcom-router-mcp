@@ -56,6 +56,19 @@ class Tests(MockRouterCase):
             self.assertTrue(denied["isError"])
             self.assertEqual(self.writes, [("DELETE", "/gateway/users/" + scope + "/9831", {})])
 
+            if kind == SHARE:
+                previous = self.writes
+                self.writes = []
+                args = ["apply-setting", kind, *ROUTER]
+                with patch.dict(os.environ, ENV):
+                    self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+                self.assertFalse(self.writes)
+                with patch.dict(os.environ, ENV):
+                    code, result = self.launch(args + [ENABLE, FLAG, kind, "--confirm"])
+                self.assertEqual(code, 0)
+                self.assertTrue(result["changes_applied"])
+                self.assertEqual(self.writes, previous)
+
     def test_cli_permissions(self):
         args = ["apply-setting", VPN, *ROUTER]
         with patch.dict(os.environ, {"JCOM_DELETE_VPN_USER": ""}):
@@ -179,6 +192,19 @@ class CreateTests(MockRouterCase):
             self.assertNotIn(encoded, repr((first, reply)))
             self.assertEqual(self.writes, [("POST", "/gateway/users/" + scope,
                                            {"userName": "private-label", "password": encoded})])
+
+            if scope == "mediashare":
+                previous = self.writes
+                self.writes = []
+                args = ["apply-setting", self.kind, *ROUTER]
+                with patch.dict(os.environ, self.env):
+                    self.assertEqual(self.launch(args, keychain=self.lookup)[1]["status"], "preview_only")
+                    self.assertFalse(self.writes)
+                with patch.dict(os.environ, self.env):
+                    code, result = self.launch(args + [ENABLE, FLAG, self.kind, "--confirm"], keychain=self.lookup)
+                self.assertEqual(code, 0)
+                self.assertFalse(result["password_verified"])
+                self.assertEqual(self.writes, previous)
 
     def test_cli(self):
         cmd = ["apply-setting", self.kind, *ROUTER]

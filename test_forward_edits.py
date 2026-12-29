@@ -22,6 +22,7 @@ class Tests(MockRouterCase):
         updated = dict(GROUP, protocol="TCP")
         self.verify(dict(PROTOCOL, external_port_end=50010), "PUT", F + "/4", updated,
                     F, dict(self.data[F], rules=[updated]))
+        self.check_cli(dict(PROTOCOL, external_port_end=50010))
 
     def test_cli_external(self):
         args = ["apply-rule", EXTERNAL["kind"], *ROUTER, "--target", IP, "--protocol", "UDP",
@@ -33,10 +34,12 @@ class Tests(MockRouterCase):
         self.after[F] = dict(self.data[F], rules=[updated])
         self.assertEqual(self.launch(args + [ENABLE, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", F + "/4", updated)])
+        self.check_mcp(EXTERNAL)
 
     def test_rename_no_label_in_results(self):
         updated = dict(FORWARD, serviceType="private-label")
         self.verify(RENAME, "PUT", F + "/4", updated, F, dict(self.data[F], rules=[updated]))
+        self.check_cli(RENAME)
 
     def test_rename_duplicate(self):
         self.data[F]["rules"].append(dict(FORWARD, id=5, serviceType="PRIVATE-LABEL",

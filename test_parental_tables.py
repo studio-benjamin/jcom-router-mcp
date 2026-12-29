@@ -100,12 +100,14 @@ class Tests(MockRouterCase):
         self.after[DEVICE] = dict(self.data[DEVICE], active=True)
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(self.writes, [("PUT", DEVICE, self.after[DEVICE])])
+        self.check_mcp(dict(kind="set_managed_devices_active", active=True, effect="allow"))
 
     def test_mode_single_put(self):
         self.after[DEVICE] = dict(self.data[DEVICE], type="block")
         _, last = self.perform(MODE)
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", DEVICE, dict(type="block", devices=[], active=False))])
+        self.check_cli(MODE)
 
     def test_unsafe_mode_or_invalid_args(self):
         for change in (dict(MODE, effect="invalid"), dict(MODE, active=True),
@@ -164,6 +166,7 @@ class ActiveModeTests(MockRouterCase):
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", DEVICE, dict(active=True, devices=[], type="block"))])
         self.assertEqual(self.calls.count(("GET", DEVICE)), 3)
+        self.check_cli(dict(kind=BLOCK), device_action=True)
 
     def test_cli_allow_requires_matching_permission(self):
         self.data[DEVICE], self.after[DEVICE] = self.after[DEVICE], self.data[DEVICE]
@@ -174,6 +177,7 @@ class ActiveModeTests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, ALLOW, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", DEVICE, dict(active=True, devices=[], type="allow"))])
+        self.check_mcp(dict(kind=ALLOW), device_action=True)
 
     def test_ineligible_state(self):
         self.assertTrue(self.perform(active=True)[0]["isError"])

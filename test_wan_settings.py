@@ -144,6 +144,7 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", WAN, expected)])
         for path in (WAN, CLONE, "/network/lan"):
             self.assertEqual(self.calls.count(("GET", path)), 3)
+        self.check_cli(STATIC)
 
     def test_cli_dns(self):
         args = ["apply-setting", DNS["kind"], *ROUTER, "--primary-dns", DNS["primary_dns"],
@@ -162,12 +163,14 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(kind="set_wan_dynamic"))
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes[0][2]["ipv4"], MANUAL)
+        self.check_cli(dict(kind="set_wan_dynamic"))
 
     def test_auto(self):
         self.data[WAN].update(ipv4=MANUAL)
         self.after[WAN] = dict(self.data[WAN], ipv4=dict(MANUAL, dnsAuto=True))
         _, last = self.perform(dict(kind="use_automatic_dns"))
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.check_cli(dict(kind="use_automatic_dns"))
 
     def test_bad_values(self):
         for change in (dict(DNS, primary_dns="0.0.0.0"), dict(DNS, secondary_dns=DNS["primary_dns"]),
@@ -221,6 +224,7 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(first["content"][0]["text"])["changed_fields"], ["active"])
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", CLONE, self.after[CLONE])])
+        self.check_cli(dict(kind="disable_wan_mac_clone"))
 
     def test_clone_reselect(self):
         self.data[CLONE] = dict(active=True, mac="02:00:00:00:00:02")

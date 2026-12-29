@@ -84,6 +84,7 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=expected["ipv4"], ipv6=None))])
         for path in (DEVICES, R, F, UPNP):
             self.assertEqual(self.calls.count(("GET", path)), 3)
+        self.check_cli(POOL)
 
     def test_end_only_preserves_start(self):
         self.after[LAN] = table(endIP=POOL["pool_end"])
@@ -127,6 +128,7 @@ class Tests(MockRouterCase):
     def test_toggle_off(self):
         self.after[LAN] = table(active=False)
         self.verify(OFF, "PUT", LAN, dict(ipv4=table(active=False)["ipv4"], ipv6=None), LAN, self.after[LAN])
+        self.check_cli(OFF)
 
     def test_toggle_on(self):
         self.data[LAN] = table(active=False)

@@ -74,6 +74,7 @@ class Tests(MockRouterCase):
                                         internal_port=443, active=True, lan_ipv4=IP))
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", F + "/4", updated)])
+        self.check_cli(dict(EDIT, external_port_end=50010))
 
     def test_duplicate_label_and_mixed_input(self):
         for change in (dict(ADD, protocol="TCP"), dict(ADD, rule_label="manual"),

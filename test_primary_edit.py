@@ -61,6 +61,7 @@ class Tests(MockRouterCase):
         self.assertTrue(result["changes_applied"])
         self.assertFalse(result["restart_requested"])
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+        self.check_cli(dict(NAME, kind="rename_active_primary_wifi"), device_action=True)
 
     def test_active_visibility_cli_requires_separate_flag(self):
         self.live_setup(hiddenSSID=True)
@@ -75,6 +76,7 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, "--confirm", FLAG, kind])[0], 0)
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+        self.check_mcp(dict(HIDDEN, kind=kind, active=False), device_action=True)
 
     def test_active_isolation(self):
         self.live_setup()
@@ -82,6 +84,7 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(NAME, kind="isolate_active_primary"))
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+        self.check_cli(dict(NAME, kind="isolate_active_primary"), device_action=True)
 
     def test_release_internet_only_keeps_isolation(self):
         self.live_setup(APIsolate=True, internetOnly=True, webUIAccess=False)
@@ -93,6 +96,7 @@ class Tests(MockRouterCase):
         self.assertEqual(preview["expires_in_seconds"], 30)
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+        self.check_cli(dict(NAME, kind="disable_active_primary_internet_only"), device_action=True)
 
     def test_release_isolation_cli_separate_permissions(self):
         self.live_setup(APIsolate=True, webUIAccess=False)
@@ -106,6 +110,7 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+        self.check_mcp(dict(NAME, kind=kind), device_action=True)
 
     def test_release_guards(self):
         for kind in ("disable_active_primary_isolation", "disable_active_primary_internet_only"):
@@ -123,6 +128,13 @@ class Tests(MockRouterCase):
         _, last = self.perform(dict(NAME, kind="disable_active_primary_internet_only"))
         self.assertIn("write_outcome_uncertain", str(last))
         self.assertEqual(len(self.writes), 1)
+
+    def test_active_internet_only_parity(self):
+        self.live_setup()
+        self.expect(active=True, internetOnly=True, APIsolate=True)
+        change = dict(NAME, kind="restrict_active_primary_to_internet")
+        self.assertIn("applied_readback_verified", str(self.perform(change)[1]))
+        self.check_cli(change, device_action=True)
 
     def test_active_internet_only_partial_readback(self):
         self.live_setup()
@@ -250,6 +262,7 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, dict(MAIN, hiddenSSID=True, security={"type": "NONE"}))])
+        self.check_cli(HIDDEN, device_action=True)
 
     def test_cli_isolation(self):
         kind = "set_primary_isolation"
@@ -261,6 +274,7 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
+        self.check_mcp(dict(HIDDEN, kind=kind), device_action=True)
 
     @patch.dict(os.environ, JCOM_PRIMARY_SSID="new-private")
     def test_name_summary_only(self):
@@ -270,6 +284,7 @@ class Tests(MockRouterCase):
         self.after[PATH] = [dict(summary, name=body["name"])]
         self.assertIn("applied_readback_verified", str(self.perform(NAME)[1]))
         self.assertEqual(self.writes, [("PUT", TARGET, dict(body, security={"type": "NONE"}))])
+        self.check_cli(NAME, device_action=True)
 
     def test_refuse_conflicts(self):
         for name in ("", "THIRD", "a b", "x"*33):
@@ -393,6 +408,7 @@ class SharedTests(MockRouterCase):
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
         self.assertEqual(self.calls.count(("GET", STEERING)), 3)
+        self.check_cli(dict(kind=self.isolate), device_action=True)
 
     def test_cli_restrict(self):
         self.after[STEERING]["internetOnly"] = True
@@ -406,6 +422,7 @@ class SharedTests(MockRouterCase):
         self.assertEqual(code, 0)
         self.assertFalse(result["restart_requested"])
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+        self.check_mcp(dict(kind=self.restrict), device_action=True)
 
     def test_refuse_unsafe_profiles(self):
         for override in (dict(active=False), dict(security={"type": "WPA2-PSK"}),
@@ -519,6 +536,7 @@ class SharedTests(MockRouterCase):
         self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"], {"hiddenSSID": True})
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+        self.check_cli(dict(kind="hide_shared_wifi"), device_action=True)
 
     def test_shared_show_requires_separate_opt_in(self):
         self.data[STEERING] = dict(self.profile, hiddenSSID=True)
@@ -530,6 +548,7 @@ class SharedTests(MockRouterCase):
         self.assertEqual(code, 0)
         self.assertIn("第三者", str(result["warnings"]))
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.profile, security={"type": "NONE"}))])
+        self.check_mcp(dict(kind="show_shared_wifi"), device_action=True)
 
     def prepare_release(self, internet_only):
         current = dict(self.profile, APIsolate=True, internetOnly=internet_only)
@@ -712,6 +731,7 @@ class SharedTests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
         for index in range(2):
             self.assertEqual(self.calls.count(("GET", f"/wifi/{index}/ssid/0/accessControl")), 3)
+        self.check_cli(dict(kind="disable_shared_wifi_internet_only"), device_action=True)
 
     def test_shared_isolation_release_cli(self):
         self.prepare_release(False)
@@ -726,6 +746,7 @@ class SharedTests(MockRouterCase):
         self.assertFalse(result["restart_requested"])
         self.assertIn("第三者", str(result["warnings"]))
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.profile, security={"type": "NONE"}))])
+        self.check_mcp(dict(kind=kind), device_action=True)
 
     def test_shared_release_guards(self):
         self.prepare_release(True)

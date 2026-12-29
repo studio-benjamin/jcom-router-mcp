@@ -133,6 +133,7 @@ class Tests(MockRouterCase):
     def test_toggle_table_protocol(self):
         self.verify(TOGGLE, "PUT", PATH + "/3", dict(BODY, active=False, protocol="TCP"),
                     PATH, dict(TABLE, rules=[dict(ROW, active=False)]))
+        self.check_cli(TOGGLE)
 
     def test_mcp_rename_preserves_conditions_and_disabled_state(self):
         original = dict(ROW, active=False, protocol="TCP/UDP")

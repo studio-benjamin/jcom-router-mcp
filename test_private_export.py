@@ -164,6 +164,16 @@ class Tests(MockRouterCase):
                 self.assertNotEqual(self.launch(args)[0], 0)
         self.assertFalse(self.calls or self.writes or self.downloads)
 
+    def test_mcp_log(self):
+        self.mime = "text/plain"
+        _, reply, replay = self.run_export(export.LOG)
+        result = json.loads(reply["content"][0]["text"])
+        self.assertEqual(result["status"], "private_file_saved")
+        self.assertTrue(result["filename"].startswith("jcom-log-"))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", "/service/log/save", {})])
+        self.assertEqual(len(self.downloads), 1)
+
     def test_cli_log(self):
         args = ["apply-setting", export.LOG, *ROUTER]
         for flags in ([], [ENABLE, FLAG, export.LOG], [FLAG, export.LOG, "--confirm"]):

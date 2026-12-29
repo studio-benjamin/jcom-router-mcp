@@ -101,6 +101,7 @@ class Tests(MockRouterCase):
                          dict(active=False, hiddenSSID=True))
         self.assertEqual(json.loads(reply["content"][0]["text"])["status"], "applied_readback_verified")
         self.assertEqual(self.writes, [("PUT", TARGET, self.expected)])
+        self.check_cli(CHANGE, device_action=True)
 
     def test_cli_isolation(self):
         kind = "set_guest_isolation"
@@ -112,6 +113,7 @@ class Tests(MockRouterCase):
         self.after.update({PATH: [MAIN, body], TARGET: body})
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.check_mcp(dict(CHANGE, kind=kind), device_action=True)
 
     def test_reject_unknown_or_protected(self):
         for override in (dict(active=True), dict(type="primary"), dict(password="private-label"),
@@ -150,6 +152,7 @@ class Tests(MockRouterCase):
                          dict(active=False, name_changed=True))
         self.assertIn("applied_readback_verified", str(replies[1]))
         self.assertEqual(self.writes, [("PUT", TARGET, body)])
+        self.check_cli(RENAME, device_action=True)
 
     @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
     def test_rename_cli_preview(self):
@@ -275,6 +278,7 @@ class ActiveGuestTests(MockRouterCase):
         self.assertIn("途切れる", str(result["warnings"]))
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+        self.check_cli(self.change, device_action=True)
 
     def test_cli_isolate_requires_own_opt_in(self):
         kind = "isolate_active_guest"
@@ -287,6 +291,7 @@ class ActiveGuestTests(MockRouterCase):
         self.after.update({PATH: [MAIN, expected], TARGET: expected})
         self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+        self.check_mcp(dict(RENAME, kind=kind), device_action=True)
 
     def test_reject_other_states_and_extra_fields(self):
         self.assertTrue(self.perform(active=False)[0]["isError"])
@@ -321,6 +326,7 @@ class ActiveGuestTests(MockRouterCase):
         self.assertIn("applied_readback_verified", str(last))
         self.assertEqual(self.writes, [("PUT", TARGET, expected)])
         self.assertEqual(self.calls.count(("GET", THIRD)), 3)
+        self.check_cli(self.change, device_action=True)
 
     @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
     def test_third_band_collision_after_approval(self):

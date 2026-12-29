@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from jcom_router import main
+from jcom_router import METHODS, main
 from test_change_contract import DATA, DEV, FWD, IP, MAC, RES
 from test_previews import SCHEDULE, EDIT, MOVE
 
@@ -104,11 +104,29 @@ class MockRouterCase(unittest.TestCase):
         self.assertEqual(self.writes, [("PUT", path, expected)])
         self.check_cli(change, device_action=device_action)
 
+    def check_mcp(self, change, *, device_action=False, status="applied_readback_verified"):
+        """Repeat a CLI fixture in a fresh mock session, including a rejected replay."""
+        previous, expected = self.calls, self.writes
+        self.assertEqual(len(expected), 1)
+        self.calls, self.writes = [], []
+        try:
+            args = MCP + [ENABLE]
+            if device_action:
+                args.extend(["--enable-device-action", change["kind"]])
+            tool = "preview_existing_rule" if change["kind"] in METHODS else "preview_router_setting"
+            first, last, replay = self.launch(args, call(tool, change), approval(), approval())
+            self.assertEqual(json.loads(first["content"][0]["text"])["status"], "preview_only")
+            self.assertEqual(json.loads(last["content"][0]["text"])["status"], status)
+            self.assertTrue(replay["isError"])
+            self.assertEqual(self.writes, expected)
+        finally:
+            self.calls, self.writes = previous, expected
+
     def check_cli(self, change, *, device_action=False, status="applied_readback_verified"):
         """Replay one successful MCP fixture through the CLI with fresh transport logs."""
         expected = self.writes
         self.assertEqual(len(expected), 1)
-        args = ["apply-setting", change["kind"], *ROUTER]
+        args = ["apply-rule" if change["kind"] in METHODS else "apply-setting", change["kind"], *ROUTER]
         for field, value in change.items():
             if field == "kind":
                 continue
@@ -163,6 +181,7 @@ class Tests(MockRouterCase):
         self.data[F]["rules"] = [old]
         updated = dict(old, localPort={"start": 50002, "end": 50002})
         self.verify(EDIT, "PUT", F + "/4", updated, F, dict(self.data[F], rules=[updated]))
+        self.check_cli(EDIT)
 
     def test_delete_forward(self):
         self.data[F]["rules"] = [FORWARD]
@@ -172,6 +191,7 @@ class Tests(MockRouterCase):
         updated = dict(RESERVATION, ipAddress=MOVE["new_lan_ipv4"])
         body = dict(RES, ipAddress=MOVE["new_lan_ipv4"], deviceName=DEV["name"])
         self.verify(MOVE, "PUT", R + "/7", body, R, dict(self.data[R], rules=[updated]))
+        self.check_cli(MOVE)
 
     def test_reservation_dmz_dependency(self):
         for change, destination in ((MOVE, IP), (MOVE, MOVE["new_lan_ipv4"]), (DELETE_R, IP)):
@@ -441,6 +461,7 @@ class Tests(MockRouterCase):
             change = {"kind": "trust_managed_" + category, "lan_ipv4": IP, "active": True}
             self.verify(change, "PUT", path, self.after[path], path, self.after[path])
             self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 3)
+            self.check_cli(change)
 
     def test_trust_reassigned_after_write(self):
         path = "/security/managedSite"

@@ -9,6 +9,7 @@ import alg
 import screen_queries
 import network_options
 import ipv6_settings
+import wan_settings
 import dhcp
 import link_diagnostics
 import system_settings
@@ -159,7 +160,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "gateway" and name in network_options.ACCOUNT_READS:
                     status = "experimental_read"
-                elif (group, name) in (("network", "wan_get_one"), ("service", "diagnostics_routehops")):
+                elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"
@@ -176,7 +177,7 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("service", "networkOption_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
-                                       ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):
+                                       ("network", "wan_change"), ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"
@@ -230,6 +231,14 @@ def read_screen(request, screen, *, firmware=None, username=None, **options):
                 panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
             unavailable.append(operation)
+    if screen == "INTERNET_SETTING":
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            panels["wan_summary"] = wan_settings.describe(request(wan_settings.WAN, auth=True),
+                                                          request(wan_settings.CLONE, auth=True))
+        except (ValueError, RuntimeError):
+            unavailable.append("wan_summary")
     if screen == "IPV6" and not unavailable:
         try:
             panels["ipv6_summary"] = ipv6_settings.describe(ipv6_data)

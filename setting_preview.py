@@ -7,6 +7,7 @@ import wireless
 import alg
 import network_options
 import ipv6_settings
+import wan_settings
 import dhcp
 import link_diagnostics
 import system_settings
@@ -21,6 +22,7 @@ READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interfa
 
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
+READS.update(dict.fromkeys(wan_settings.FIELDS, "wan_get_one"))
 READS.update(dict.fromkeys(ipv6_settings.FIELDS, "lan_get"))
 READS.update(dict.fromkeys(dhcp.FIELDS, dhcp.READ))
 READS.update(system_settings.READS)
@@ -39,6 +41,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     kind = change.get("kind")
     if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:
         return link_diagnostics.preview(request, change, diagnostic_target, capture)
+    if isinstance(kind, str) and kind in wan_settings.FIELDS:
+        return wan_settings.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in ipv6_settings.FIELDS:
         return ipv6_settings.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in dhcp.FIELDS:

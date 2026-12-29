@@ -1,0 +1,105 @@
+"""Internet form for router mode. Never submit the separate MAC clone form."""
+from copy import deepcopy
+from ipaddress import IPv4Address, IPv4Network
+
+from ipv6_settings import WAN_FIELDS
+from link_diagnostics import WAN
+from state_snapshot import snapshot
+
+CLONE = WAN + "/macClone"
+DNS = ("primary_dns", "secondary_dns")
+PARAMS = ("wan_address", "wan_subnet", "wan_gateway", *DNS)
+FIELDS = {"set_wan_dns": DNS, "use_automatic_dns": (), "set_wan_static": PARAMS, "set_wan_dynamic": ()}
+V4 = {"active", "address", "subnet", "gateway", "dnsAuto", "dnsServer1", "dnsServer2"}
+
+
+def read(request, catalog):
+    return {"wan": request(WAN, auth=True), "clone": request(CLONE, auth=True),
+            "lan": request(catalog["lan_get"]["path"], auth=True)}
+
+
+def describe(wan, clone):
+    v4 = wan.get("ipv4") if isinstance(wan, dict) else None
+    if (not isinstance(v4, dict) or type(wan.get("id")) is not int or wan["id"] != 0
+            or wan.get("switchMode") != "router" or wan.get("connectionType") not in ("static", "dynamic")
+            or type(v4.get("active")) is not bool or type(v4.get("dnsAuto")) is not bool
+            or not isinstance(clone, dict) or type(clone.get("active")) is not bool):
+        raise ValueError("WAN 0のルーターモードまたは設定形式を確認できません。")
+    return {"connection_type": wan["connectionType"], "ipv4_active": v4["active"],
+            "automatic_dns": v4["dnsAuto"], "mac_clone_active": clone["active"]}
+
+
+def _address(value):
+    try:
+        if isinstance(value, str):
+            ip = IPv4Address(value)
+            if 0 < ip.packed[0] < 224 and not ip.is_loopback and not ip.is_link_local:
+                return ip
+    except ValueError:
+        pass
+    raise ValueError("使用できるIPv4アドレスを指定してください。")
+
+
+def _network(address, mask):
+    try:
+        network = IPv4Network((str(address), mask), strict=False)
+        if mask == str(network.netmask) and 1 <= network.prefixlen <= 30:
+            return network
+    except (TypeError, ValueError, AttributeError):
+        pass
+    raise ValueError("サブネットマスクを確認してください。")
+
+
+def _validate_static(v4, lan):
+    address, gateway = _address(v4["address"]), _address(v4["gateway"])
+    network = _network(address, v4["subnet"])
+    local = lan.get("ipv4") if isinstance(lan, dict) else None
+    if (address == gateway or gateway not in network or not isinstance(local, dict)
+            or {address, gateway} & {network.network_address, network.broadcast_address}
+            or network.overlaps(_network(_address(local.get("ipAddress")), local.get("subnet")))):
+        raise ValueError("WAN側の固定IP、ゲートウェイ、LANとの重複を確認してください。")
+
+
+def preview(request, catalog, change, capture):
+    kind = change["kind"]
+    if set(change) != {"kind", *FIELDS[kind]}:
+        raise ValueError("WAN設定の引数を確認してください。")
+    original = read(request, catalog)
+    expected = deepcopy(original)
+    wan, clone = expected["wan"], expected["clone"]
+    before = describe(wan, clone)
+    v4, v6 = wan["ipv4"], wan.get("ipv6", {})
+    if (not v4["active"] or set(v4) != V4 or not isinstance(v6, dict) or set(v6) - WAN_FIELDS
+            or set(wan) - {"id", "switchMode", "connectionType", "ipv4", "ipv6", "macAddress", "dynamicIp"}
+            or any(not isinstance(v4[k], str) for k in V4 - {"active", "dnsAuto"})
+            or any(type(v) not in (str, bool, int) for v in v6.values())
+            or not isinstance(wan.get("macAddress", ""), str)):
+        raise ValueError("IPv4が無効または未対応のWAN設定形式です。")
+    if kind == "set_wan_static":
+        wan["connectionType"] = "static"
+        v4.update(address=change["wan_address"], subnet=change["wan_subnet"], gateway=change["wan_gateway"])
+    elif kind == "set_wan_dynamic":
+        wan["connectionType"] = "dynamic"
+    elif kind == "use_automatic_dns":
+        if wan["connectionType"] != "dynamic":
+            raise ValueError("固定IPではDNSの自動取得はできません。")
+        v4["dnsAuto"] = True
+    if kind in ("set_wan_dns", "set_wan_static"):
+        v4.update(dnsAuto=False, dnsServer1=change["primary_dns"], dnsServer2=change["secondary_dns"])
+    if wan["connectionType"] == "static":
+        _validate_static(v4, original["lan"])
+    if not v4["dnsAuto"]:
+        primary = _address(v4["dnsServer1"])
+        if v4["dnsServer2"] != "0.0.0.0" and primary == _address(v4["dnsServer2"]):
+            raise ValueError("DNSサーバーが重複しています。")
+    body = deepcopy(wan)
+    body.pop("dynamicIp", None)
+    if capture is not None:
+        capture.update(endpoint=WAN, body=body, original=snapshot(original), expected=snapshot(expected))
+    changed = sorted(k for k in V4 if original["wan"]["ipv4"][k] != v4[k])
+    if before["connection_type"] != wan["connectionType"]:
+        changed.append("connectionType")
+    return {"kind": kind, "before": before, "after_proposed": describe(wan, clone), "changed_fields": changed,
+            "status": "preview_only" if changed else "already_configured",
+            "write_attempted": False, "changes_applied": False, "can_apply": False, "write_verified_on_device": False,
+            "warnings": ["WAN設定全体を送信します。通信断や名前解決の停止が起こる可能性があります。"]}

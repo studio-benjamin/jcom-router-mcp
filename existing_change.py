@@ -9,6 +9,7 @@ from change_contract import _mac, _same
 from inventory import CATALOG
 from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
+import wan_settings
 import dhcp
 import link_diagnostics
 import system_settings
@@ -72,6 +73,8 @@ def _setting_plan(change, data):
     kind = change["kind"]
     if kind in link_diagnostics.ACTIONS:
         return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
+    if kind in wan_settings.FIELDS:
+        return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN, data["original"], data["expected"], [])
     path = CATALOG[READS[kind]]["path"]
     if kind in ipv6_settings.FIELDS:
         return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])
@@ -182,7 +185,9 @@ class ChangeSession:
             return result
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
-            if change["kind"] in ipv6_settings.FIELDS:
+            if change["kind"] in wan_settings.FIELDS:
+                actual = wan_settings.read(request, CATALOG)
+            elif change["kind"] in ipv6_settings.FIELDS:
                 actual = ipv6_settings.read(request, CATALOG)
             elif list_response:
                 actual = request(plan.read_path, auth=True, allow_list=True)
@@ -190,7 +195,7 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True)
             if change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
-            elif change["kind"] == "set_guest_wifi" or change["kind"] in ipv6_settings.FIELDS:
+            elif change["kind"] == "set_guest_wifi" or change["kind"] in (*ipv6_settings.FIELDS, *wan_settings.FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)

@@ -21,6 +21,7 @@ import alg
 import screen_queries
 import network_options
 import ipv6_settings
+import wan_settings
 import dhcp
 import link_diagnostics
 import system_settings
@@ -256,13 +257,14 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
                         "vpn": {"enum": list(network_options.VPN)},
+                        **{k: {"type": "string", "format": "ipv4"} for k in wan_settings.PARAMS},
                         "lan_mode": {"enum": list(ipv6_settings.MODES)},
                         "start_byte": {"type": "string", "pattern": "^[0-9a-fA-F]{2}$"},
                         "end_byte": {"type": "string", "pattern": "^[0-9a-fA-F]{2}$"},
@@ -319,7 +321,7 @@ for _field in ip_filter.FIELDS:
         {"type": "string", "format": "ipv4"} if _field.endswith("_ipv4") else
         {"type": "integer", "minimum": 0, "maximum": 65535})
 for _kind, _fields in {**port_trigger.OPERATIONS, **ip_filter.OPERATIONS, **system_settings.FIELDS, **dhcp.FIELDS,
-                       **ipv6_settings.FIELDS}.items():
+                       **ipv6_settings.FIELDS, **wan_settings.FIELDS}.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
@@ -523,13 +525,15 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
     sp.add_argument("--vpn", choices=network_options.VPN)
+    for field in wan_settings.PARAMS:
+        sp.add_argument("--" + field.replace("_", "-"))
     sp.add_argument("--lan-mode", choices=ipv6_settings.MODES)
     sp.add_argument("--start-byte")
     sp.add_argument("--end-byte")
@@ -730,7 +734,7 @@ def main():
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
                             "filter_mode", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
-                            "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
+                            *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
                             "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",
                             "interface_id", "ssid_index", *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:

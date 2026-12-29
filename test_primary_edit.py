@@ -129,6 +129,66 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", TARGET, dict(MAIN, active=True, APIsolate=True,
                                                              internetOnly=True, security={"type": "NONE"}))])
 
+    def protected(self, mode, live=True):
+        security = dict(type=mode, personal=dict(encryption="AES", password="private-session-value"))
+        row = self.live_setup(security=security) if live else dict(MAIN, security=security)
+        self.data[TARGET] = row
+        self.data[PATH] = [dict(type="primary", index=0, name=row["name"], active=live,
+                                securityType=mode, password="private-summary-value")]
+
+    def test_personal_preview_never_issues_approval(self):
+        for mode in ("WPA2-PSK", "WPA3-SAE", "WPA3-SAE/WPA2-PSK"):
+            self.protected(mode)
+            first, last = self.perform(dict(NAME, kind="restrict_active_primary_to_internet"))
+            result = json.loads(first["content"][0]["text"])
+            self.assertEqual(result["status"], "review")
+            self.assertEqual(result["after_proposed"], dict(active=True, security=mode,
+                                                            APIsolate=True, internetOnly=True))
+            self.assertFalse(result["can_apply"] or result["write_attempted"])
+            self.assertNotIn("preview_id", result)
+            self.assertNotIn("private-", str((first, last)))
+            self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_personal_cli_review_only(self):
+        self.protected("WPA2-PSK", live=False)
+        args = ["apply-setting", HIDDEN["kind"], *ROUTER, "--interface-id", "0", "--active", "on"]
+        for flags, expected in (([], 0), ([ENABLE, FLAG, HIDDEN["kind"], "--confirm"], 1)):
+            code, result = self.launch(args + flags)
+            self.assertEqual(code, expected)
+            self.assertEqual(result["status"], "review")
+            self.assertTrue(result["after_proposed"]["hiddenSSID"])
+            self.assertNotIn("private-", str(result))
+        self.assertFalse(self.writes)
+
+    @patch.dict(os.environ, JCOM_PRIMARY_SSID="new-private")
+    def test_protected_rename_nested_security(self):
+        self.protected("WPA3-SAE")
+        self.data[PATH] = [self.data[TARGET]]
+        first, _ = self.perform(dict(NAME, kind="rename_active_primary_wifi"))
+        self.assertTrue(json.loads(first["content"][0]["text"])["after_proposed"]["name_changed"])
+        self.assertNotIn("private-", str(first))
+        self.assertFalse(self.writes)
+
+    def test_protected_inconsistent_security(self):
+        self.protected("WPA2-PSK")
+        for extra in (dict(securityType="NONE"), dict(securityType="WPA3-SAE"),
+                      dict(security=dict(type="WPA2-PSK", personal=dict(encryption="TKIP")))):
+            with patch.dict(self.data, {PATH: [dict(self.data[PATH][0], **extra)]}):
+                first, _ = self.perform(dict(NAME, kind="isolate_active_primary"))
+                self.assertTrue(first["isError"])
+        self.assertFalse(self.writes)
+
+    def test_open_approval_cannot_apply_to_protected_profile(self):
+        self.live_setup()
+        security = dict(type="WPA2-PSK", personal=dict(encryption="AES", password="private-session-value"))
+        row = dict(MAIN, active=True, security=security)
+        self.stale.update({TARGET: row, PATH: [row]})
+        first, last = self.perform(dict(NAME, kind="isolate_active_primary"))
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_active_settings_guards(self):
         change = dict(NAME, kind="isolate_active_primary")
         self.assertTrue(self.perform(change)[0]["isError"])

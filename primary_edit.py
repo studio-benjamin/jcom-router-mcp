@@ -7,7 +7,7 @@ from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
 import operation_mode
 from state_snapshot import snapshot
-from wireless import access_summary, guests, interfaces, profile_switch
+from wireless import PERSONAL, access_summary, guests, interfaces, profile_switch
 import wps
 import wifi_restart
 
@@ -151,7 +151,34 @@ def preview_shared(request, catalog, kind, capture):
                 "認証なしの状態は変わりません。再起動は要求せず、実際の通信制限は確認しません。"])
 
 
-def _read(request, catalog, index, *, live):
+def _personal_review(summary, detail):
+    """Compare public fields only. Session-bound keys must never enter a PUT."""
+    security = detail.get("security")
+    if not isinstance(security, dict) or security.get("type") not in PERSONAL:
+        return False
+    personal = security.get("personal")
+    if (not isinstance(personal, dict) or personal.get("encryption") not in ("AES", "AES/TKIP", "TKIP")
+            or security.get("enterprise") is not None or set(security) - {"type", "personal", "enterprise"}
+            or set(personal) - {"encryption", "password"}):
+        return False
+    mode = security["type"]
+    if summary.get("securityType", mode) != mode:
+        return False
+    if "security" in summary:
+        listed = summary["security"]
+        if not isinstance(listed, dict) or listed.get("type") != mode:
+            return False
+        if "personal" in listed:
+            branch = listed["personal"]
+            if not isinstance(branch, dict) or branch.get("encryption") != personal["encryption"]:
+                return False
+    elif "securityType" not in summary:
+        return False
+    common = {k: v for k, v in summary.items() if k not in ("security", "securityType", "password")}
+    return common.keys() <= detail.keys() and snapshot(common) == snapshot({k: detail[k] for k in common})
+
+
+def _read(request, catalog, index, *, live, allow_review=False):
     def get(path):
         data = request(path, auth=True)
         _check(data)
@@ -180,12 +207,14 @@ def _read(request, catalog, index, *, live):
     acl = get(path + "/accessControl")
     access = access_summary(acl)
     summary = next(row for row in lists[index] if row["index"] == 0)
+    personal_review = allow_review and _personal_review(summary, detail)
     if (not REQUIRED <= detail.keys() <= REQUIRED | OPTIONAL or detail["type"] != "primary"
             or type(detail["index"]) is not int or detail["index"] != 0
             or summary.get("active") is not live or detail["active"] is not live
             or not isinstance(detail["name"], str) or not detail["name"].strip()
-            or summary.get("name") != detail["name"] or not _matches(summary, detail)
-            or detail["security"] != {"type": "NONE", "personal": None, "enterprise": None}
+            or summary.get("name") != detail["name"]
+            or not (personal_review or (_matches(summary, detail)
+                    and detail["security"] == {"type": "NONE", "personal": None, "enterprise": None}))
             or any(type(detail[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
             or any(detail.get(k) is not None for k in ("enterprise", "web"))
             or any(k in detail and type(detail[k]) is not bool for k in ("webUIAccess", "accessControl"))
@@ -203,7 +232,8 @@ def _read(request, catalog, index, *, live):
 def preview(request, catalog, change, capture):
     index, kind = change["interface_id"], change["kind"]
     live = kind in LIVE
-    state = _read(request, catalog, index, live=live)
+    state = _read(request, catalog, index, live=live, allow_review=True)
+    mode = state["detail"]["security"]["type"]
     before = dict(interface_id=index, band=state["bands"][index], ssid_index=0, active=live)
     after = dict(active=live)
     if kind in (RENAME, LIVE_RENAME):
@@ -226,10 +256,19 @@ def preview(request, catalog, change, capture):
         else:
             key = "hiddenSSID" if kind == LIVE_HIDDEN else FLAGS[kind]
             edits, warning = profile_switch(state["detail"], key, change["active"])
-            if live and not change["active"]:
+            if live and not change["active"] and mode == "NONE":
                 warning += "認証なしのSSID名が周囲に表示され、第三者が接続する可能性があります。"
         before.update({field: state["detail"][field] for field in edits})
         after.update(edits)
+    if mode in PERSONAL:
+        if kind in RELEASE:
+            warning = "接続端末からLAN内の機器や他の端末への通信範囲が広がる可能性があります。"
+        before.update(security=mode)
+        after.update(security=mode)
+        return dict(kind=kind, status="review", before=before, after_proposed=after,
+                    changes_applied=False, write_attempted=False, can_apply=False,
+                    write_verified_on_device=False, blocked_by="wifi_credential_preservation_unverified",
+                    warnings=[warning, "認証付きメインSSIDは比較専用です。パスワードの維持を確認できないため送信しません。"])
     impact = ("認証なしのメインSSIDは有効なままです。通信断や再接続に備えて、有線の管理経路を確保してください。"
               if live else "メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。")
     if capture is not None:

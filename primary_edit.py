@@ -31,7 +31,8 @@ SHARED_SWITCHES = {**{kind: (key, False) for kind, key in SHARED_RELEASE.items()
                    "isolate_shared_wifi": ("APIsolate", True),
                    "restrict_shared_wifi_to_internet": ("internetOnly", True),
                    "hide_shared_wifi": ("hiddenSSID", True), "show_shared_wifi": ("hiddenSSID", False)}
-SHARED = (*SHARED_SWITCHES, SHARED_RENAME)
+ENABLE_STEERING = "enable_band_steering"
+SHARED = (*SHARED_SWITCHES, SHARED_RENAME, ENABLE_STEERING)
 SHARED_READ = "ssid_bandsteering_get"
 
 
@@ -50,15 +51,17 @@ def _payload(profile):
     return dict(profile, security={"type": "NONE"})
 
 
-def _shared_state(request, catalog, kind):
+def _shared_state(request, catalog, kind, *, readback=False):
     profile = request(catalog[SHARED_READ]["path"], auth=True)
     _check(profile)
     required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
-    if (set(profile) != required or profile["active"] is not True or not _open_profile(profile)
+    enabling = kind == ENABLE_STEERING
+    expected_active = not enabling or readback
+    if (set(profile) != required or profile["active"] is not expected_active or not _open_profile(profile)
             or not isinstance(profile["name"], str) or not profile["name"].strip()
             or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
             or (profile["internetOnly"] and not profile["APIsolate"])):
-        raise ValueError("有効で認証なしの共通設定を確認できません。認証を解除しないでください。")
+        raise ValueError("共通設定の有効状態または認証なしの形式を確認できません。認証を解除しないでください。")
     lists = []
     radios, state = wifi_restart.radio_state(request, catalog, ssid_lists=lists)
     if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
@@ -75,7 +78,12 @@ def _shared_state(request, catalog, kind):
                 or detail.get("securityType", "NONE") != "NONE" or detail.get("password") not in (None, "")
                 or detail.get("name") != profile["name"]):
             raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
-        if kind in SHARED_RELEASE:
+        if enabling:
+            allowed = required | {"index", "type", "webUIAccess", "accessControl", "securityType", "password"}
+            if (set(detail) - allowed or any(detail.get(k) is not profile[k]
+                                             for k in ("hiddenSSID", "APIsolate", "internetOnly"))):
+                raise ValueError("共通設定と両帯域の表示・分離・インターネット専用設定を照合できません。")
+        if enabling or kind in SHARED_RELEASE:
             acl = request(f'/wifi/{radio["interface_id"]}/ssid/0/accessControl', auth=True)
             _check(acl)
             access = access_summary(acl)
@@ -105,7 +113,11 @@ def preview_shared(request, catalog, kind, capture):
     state = _shared_state(request, catalog, kind)
     profile = state["profile"]
     expected = deepcopy(state)
-    if kind == SHARED_RENAME:
+    if kind == ENABLE_STEERING:
+        expected["profile"]["active"] = True
+        before, after = {"band_steering": False}, {"band_steering": True}
+        warning = "2.4GHzと5GHzの設定が共通になり、端末の接続帯域が変わる可能性があります。"
+    elif kind == SHARED_RENAME:
         value = _new_name(state["lists"], "JCOM_SHARED_SSID")
         expected["profile"]["name"] = value
         for i, rows in enumerate(expected["lists"]):
@@ -246,7 +258,7 @@ def execute(request, catalog, plan, result, body):
         pass
     try:
         if result["kind"] in SHARED:
-            actual = _shared_state(request, catalog, result["kind"])
+            actual = _shared_state(request, catalog, result["kind"], readback=True)
         else:
             actual = _read(request, catalog, result["before"]["interface_id"], live=result["kind"] in LIVE)
         result["settings_match"] = snapshot(actual) == plan.expected

@@ -438,6 +438,70 @@ class SharedTests(MockRouterCase):
             detail = dict(current, type="primary", index=0, webUIAccess=False)
             self.data.update({path: [detail], path + "/0": detail, path + "/0/accessControl": EMPTY})
 
+    def prepare_steering(self):
+        self.prepare_release(False)
+        self.after[STEERING] = self.data[STEERING]
+        self.data[STEERING] = dict(self.data[STEERING], active=False)
+
+    def test_enable_steering_mcp(self):
+        self.prepare_steering()
+        first, last = self.shared_change("enable_band_steering")
+        self.assertTrue(json.loads(first["content"][0]["text"])["after_proposed"]["band_steering"])
+        result = json.loads(last["content"][0]["text"])
+        self.assertTrue(result["changes_applied"])
+        self.assertFalse(result["restart_requested"])
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+        for index in range(2):
+            self.assertEqual(self.calls.count(("GET", f"/wifi/{index}/ssid/0/accessControl")), 3)
+
+    def test_enable_steering_cli_gates(self):
+        self.prepare_steering()
+        kind = "enable_band_steering"
+        args = ["apply-setting", kind, *ROUTER]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", FLAG, self.isolate])[0], 0)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + [ENABLE, "--confirm", FLAG, kind])
+        self.assertEqual(code, 0)
+        self.assertTrue(result["changes_applied"])
+        self.assertNotIn("private-label", str(result))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_enable_steering_refuses_mismatch_or_credentials(self):
+        self.prepare_steering()
+        path = "/wifi/1/ssid"
+        original = self.data[path + "/0"]
+        for change in (dict(hiddenSSID=True), dict(APIsolate=False), dict(internetOnly=True),
+                       dict(security={"type": "WPA2_PSK"}), dict(webUIAccess=True), dict(password="private-label"),
+                       dict(active=False), dict(name="other"), dict(extra=True)):
+            detail = dict(original, **change)
+            self.data[path] = [detail]
+            self.data[path + "/0"] = detail
+            self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_enable_steering_stale_acl(self):
+        self.prepare_steering()
+        self.stale["/wifi/0/ssid/0/accessControl"] = dict(EMPTY, active=True)
+        first, last = self.shared_change("enable_band_steering")
+        self.assertNotIn("isError", first)
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_enable_steering_no_retry_for_readback_drift(self):
+        self.prepare_steering()
+        self.after["/wifi/1/radio"] = dict(active=True, channel=36)
+        _, last = self.shared_change("enable_band_steering")
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_enable_steering_rejects_already_active_and_other_edits(self):
+        self.prepare_steering()
+        self.assertTrue(self.shared_change(self.isolate)[0]["isError"])
+        self.data[STEERING] = self.after[STEERING]
+        self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_shared_release_preserves_isolation(self):
         self.prepare_release(True)
         first, last = self.shared_change("disable_shared_wifi_internet_only")

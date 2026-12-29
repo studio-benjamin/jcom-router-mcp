@@ -211,6 +211,10 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
+未確認の各行の `frontend_arguments` は、保存済みの管理画面コードで内部処理からAPI関数へ渡す引数名を順に示します。通信オプションは除外しています。例えば `ssid_accesscontrol_active` では `interfaceId`、`ssid`、`activeData` を確認できますが、`activeData` の中身や機器が受理する値は未確認です。引数名をHTTP本文のキーとして使用しないでください。`null` はこの版のコードで直接の呼び出しを特定できなかったことを表します。
+
+開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認68件のうち66件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
+
 Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。画面別の `screen` とは併用できません。未対応の関数名は操作の引数として実行できません。
 
 引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り38、認証処理3、実験的な新規追加13、実験的な既存設定変更69、実験的な操作27（OpenVPN設定保存、Wi-Fi復元要求、手動ファームウェア更新、設定復元、WANのブリッジ化・ルーター化、保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認68です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。

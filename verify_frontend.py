@@ -1,0 +1,70 @@
+"""Offline cross-check for a local HGJ310V4 2.1.5 UI bundle. Never execute it."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parent
+WRAPPER = re.compile(
+    r'(\w+):function\([^)]*\)\{(?:var e=\{showLoading:!1,acceptUnAuth:!0\};)?'
+    r'return (?:\w+\?)?Object\(G\["a"\]\)\("(get|post|put|delete)","/([^/?" ]+)')
+CALL = re.compile(r'\bmt\.\w+\.\w+\.(\w+)\(([^()]*)\)')
+FIELDS = frozenset("type postData interfaceId ssid activeData ruleId key id categoryId filterId "
+                   "countryCode priorityType index options".split())
+
+
+def inspect_bundle(source, catalog, pending):
+    expected = Counter((section, method, name) for section, verbs in catalog.items()
+                       for method, names in verbs.items() for name in names)
+    actual = Counter((m[3], m[2].upper(), m[1]) for m in WRAPPER.finditer(source))
+    if not expected or actual != expected:
+        raise ValueError("API定義の分類・メソッド・名前・件数が対応表と一致しません。")
+    # Pending names must be unique even across sections. The full catalog
+    # includes two unrelated restore functions, distinguished by section.
+    counts = Counter(name for _, _, name in expected.elements())
+    names = [name for group in pending.values() for name in group]
+    if len(set(names)) != len(names) or any(counts[name] != 1 for name in names):
+        raise ValueError("未確認APIを一意に特定できません。")
+    evidence = dict.fromkeys(names)
+    for match in CALL.finditer(source):
+        name = match[1]
+        if name not in evidence:
+            continue
+        start = source.rfind('Object(R["a"])', max(0, match.start() - 400), match.start())
+        prefix = source[start:match.start()]
+        aliases = dict(re.findall(r'\b(\w+)=t\.(\w+)', prefix))
+        args = [aliases.get(arg) for arg in match[2].split(",")]
+        if (start < 0 or "function(e,t){" not in prefix or evidence[name] is not None
+                or any(field not in FIELDS for field in args) or args[-1] != "options"):
+            raise ValueError("呼び出し元の引数を確認できません。")
+        evidence[name] = args[:-1]
+    return evidence
+
+
+def main():
+    parser = argparse.ArgumentParser(description="保存済みの管理画面JSと対応表をオフライン照合")
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("--emit", action="store_true", help="確認用に引数名だけをJSONで出力")
+    args = parser.parse_args()
+
+    def load(name):
+        return json.loads((ROOT / name).read_text(encoding="utf-8"))
+
+    try:
+        catalog = load("frontend_catalog.json")
+        fields = inspect_bundle(args.bundle.read_text(encoding="utf-8"), catalog, load("unverified.json"))
+        if args.emit:
+            print(json.dumps(fields, ensure_ascii=False, indent=2))
+            return
+        if fields != load("frontend_arguments.json"):
+            raise ValueError("引数の記録が一致しません。")
+    except (OSError, ValueError):
+        parser.error("管理画面JSとAPI定義または引数の記録を照合できません。版とファイルを確認してください。")
+    print(json.dumps({"definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+                      "pending_with_call": sum(v is not None for v in fields.values()),
+                      "pending_without_call": sum(v is None for v in fields.values())}))
+
+
+if __name__ == "__main__":
+    main()

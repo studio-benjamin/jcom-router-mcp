@@ -284,6 +284,14 @@ class Tests(MockRouterCase):
         self.assertTrue(replay["isError"])
         self.assertEqual(self.probes, [(ACTIONS[PING["kind"]], dict(options, target=IP))])
 
+    def test_mcp_trace_ttl(self):
+        args = MCP + ARGS + ["--max-ttl", "8"]
+        first, second, replay = self.launch(args, call("preview_router_setting", TRACE), approval(), approval())
+        self.assertNotIn(IP, json.dumps([first, second]))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(json.loads(second["content"][0]["text"])["diagnostic"]["status"], "Requested")
+        self.assertEqual(self.probes, [(ACTIONS[TRACE["kind"]], dict(target=IP, ipVersion="ipv4", maxTTL=8))])
+
     def test_cli_trace_ttl(self):
         args = ["apply-setting", TRACE["kind"], *ROUTER, "--diagnostic-target", IP6, "--max-ttl", "8"]
         self.assertEqual(self.launch(args)[1]["after_proposed"]["maxTTL"], 8)

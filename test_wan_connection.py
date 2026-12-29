@@ -145,6 +145,33 @@ class Tests(MockRouterCase):
             self.assertIsNone(result["changes_applied"])
             self.assertEqual(len(self.writes), 1)
 
+    def test_disconnect_mcp(self):
+        self.data[WAN] = data(ipv6Connectivity="connected")
+        self.after[WAN] = data()
+        _, response, replay = self.run_mcp(DISCONNECT)
+        self.assertTrue(json.loads(response["content"][0]["text"])["action_verified"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", WAN + "/0/disconnect", {})])
+
+    def test_router_mcp(self):
+        self.data[WAN], self.after[WAN] = data(switchMode="bridge"), data()
+        _, response, replay = self.run_mcp(WAN_ROUTER)
+        result = json.loads(response["content"][0]["text"])
+        self.assertEqual(result["after"], {"interface_id": 0, "switch_mode": "router"})
+        self.assertTrue(result["other_fields_match"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", WAN + "/0/router", {})])
+
+    def test_bridge_cli(self):
+        self.after[WAN] = data(switchMode="bridge")
+        args = ["apply-setting", BRIDGE, *ROUTER, ENABLE, FLAG, BRIDGE]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + ["--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["after"]["switch_mode"], "bridge")
+        self.assertEqual(self.writes, [("POST", WAN + "/0/bridge", {})])
+
     def test_bridge_mcp(self):
         self.after[WAN] = data(switchMode="bridge")
         preview, response, replay = self.run_mcp(BRIDGE)

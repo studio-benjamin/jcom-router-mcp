@@ -127,6 +127,16 @@ class Tests(MockRouterCase):
                 self.assertTrue(first["isError"] and second["isError"])
         self.assertFalse(self.writes)
 
+    def test_all_mcp_single_approval_and_readback(self):
+        preview, response, replay = self.run_action(ALL)
+        self.assertIn("preview_id", preview["content"][0]["text"])
+        result = json.loads(response["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertFalse(result["restart_verified"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", "/wifi/all/restart", {})])
+        self.assertEqual(self.calls.count(("GET", "/wifi")), 3)
+
     def test_all_cli_one_request_only(self):
         args = ["apply-setting", ALL["kind"], *ROUTER]
         for flags in ([], [ENABLE], ["--confirm"]):

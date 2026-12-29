@@ -303,6 +303,10 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 
 `experimental_read_paths` は実験的な照会41件（GET 36件・照会用POST 5件）について、保存済みJSのHTTPメソッドと経路を照合した件数です。例えばSSID詳細は第1引数が帯域番号、第2引数がSSID番号であることを検査します。照合にはコード内の定数と検証用の経路定義を使い、実際のユーザー名やログ名は不要です。送信本文や実機の応答形式はこの検査では確認できません。
 
+CLI・MCPのテストで組み立てた要求を調べるには、リポジトリ直下で `python3 verify_mock_routes.py /path/to/admin.js` を実行します。ソケット接続を止めてモックテストを実行し、`Router._request` のHTTPメソッドと経路を保存済みJSに照合します。固定経路を優先し、可変部分は空でない1区間として扱います。結果はAPI名で集計し、実際のURL・本文・認証情報は出力しません。
+
+`matched` は入口ごとに照合できた定義数です。`missing` はテストで要求を確認できなかった操作で、未実装とは限りません。MCPの確認漏れ、仕様未確認の操作への要求（`unverified`）、一意に照合できない要求（`unmatched`）があれば検査を失敗とします。認証処理も含む集計です。要求の組み立てまでを数えるため、全入力や応答処理の正しさ、実機動作の証明にはなりません。
+
 開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
 
 Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。分類の `section` と画面名の `screen` は同時に指定できません。未対応の関数名は操作の引数として実行できません。

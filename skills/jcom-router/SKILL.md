@@ -74,6 +74,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `FIREWALL` では `active` と `level` を先に確認する。`level_policy` は外向き・内向きの方針で、無効時にも表示される。`selected_rules` はIPv4では選択レベル別、IPv6では共通。サービス名やアドレスを推測せず、一覧の `null` を0件と扱わない。実際の通信可否は断定しない。
 - ファイアウォールは `FIREWALL` で対象を確認し、`set_firewall_ipv4` または `set_firewall_ipv6` で有効状態、保護レベル、個別遮断のうち1項目だけを比較する。通信断や外部公開の影響を説明する。個別遮断のために自動でカスタム設定に切り替えない。`Multicast` はIPv4・IPv6、`ipSpoofing` と `ipFlood` はIPv4で、取得済みの項目だけが対象。これらは共通コードで確認し、実機表示と効果は未確認。通信失敗やエラー応答時は読み戻しが一致しても再送しない。
 - IP・ポートフィルターは `port_ipfiltering_list` のモードとIDを管理画面で照合する。名前とIPは非表示。メニュー表示は未確認。対象が分かる場合だけ `preview_router_setting` の `add_ip_filter`、`edit_ip_filter`、`set_ip_filter`、`delete_ip_filter` で通信制限への影響を確認する。名前だけの変更は `rename_ip_filter` に `rule_id` と `rule_name` を指定し、非表示の名前の差分は `name_changed` で確認する。
+- `DIAGNOSTICS` の `protocol_options` とIPv6送信元の分類は表示用。候補不明の `null` を無効と判断せず、送信元を指定しない。Pingは `global` 固定。
 - `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。Pingの回数・バイト数・間隔は起動引数 `--ping-count`・`--ping-size`・`--ping-interval-ms`、経路診断の最大ホップ数は `--max-ttl` で所有者が指定する。MCPには操作名だけを渡す。プレビューの診断条件と外部への通信、長時間続く可能性を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。開始時に既存診断を停止しない。再送しない。経路共有結果の照会だけは `route_checks` で1〜5回を指定できる。
 - `diagnostics_stop_ping` はルーター共通の停止要求。他の利用者のPingにも影響する可能性を説明し、30秒のプレビュー期限内に個別承認を得て1回だけ送信する。宛先は指定できない。応答受信だけで停止成功と判断しない。
 - `set_login_captcha` は `active` のみ指定する。有効化後のCLI・MCP再ログイン失敗の可能性、無効化による保護低下を説明し、個別承認を得る。読み戻しで確認できるのは有効状態だけ。画像認証の代行はしない。実機書込未検証。

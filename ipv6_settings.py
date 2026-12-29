@@ -49,7 +49,7 @@ def _pool_base(prefix):
     raise ValueError("DHCPv6の配布先を組み立てられません。")
 
 
-def _address_state(value):
+def address_state(value):
     if value == "":
         return "empty"
     if not isinstance(value, str) or "%" in value:
@@ -80,10 +80,10 @@ def describe(data):
     for side, keys, name in (
             (wan, ("address", "gateway", "dnsServer1", "dnsServer2"), "wan_address_states"),
             (lan, ("ipAddress", "linkLocalAddress", "prefix"), "lan_address_states")):
-        result[name] = {key: _address_state(side[key]) for key in keys if key in side}
+        result[name] = {key: address_state(side[key]) for key in keys if key in side}
     if "prefix" in lan:
         try:
-            result["lan_address_states"]["prefix"] = _address_state(str(_pool_base(lan["prefix"])))
+            result["lan_address_states"]["prefix"] = address_state(str(_pool_base(lan["prefix"])))
         except ValueError:
             pass
     for key, name in (("dnsAuto", "automatic_dns"), ("requestPD", "request_pd")):

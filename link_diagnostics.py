@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 import ipaddress
 import time
 
+from ipv6_settings import address_state
+
 WAN = "/network/wan/0"
 HOPS = "/service/diagnostics/routehops"
 STOP = "diagnostics_stop_ping"
@@ -64,9 +66,28 @@ def configured_target(address, kind=None, **overrides):
     return DiagnosticTarget(target(address), **values)
 
 
-def _wan(request):
+def _valid(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "failure", "errorCode"}.intersection(data))
+
+
+def _protocols(state):
+    # The UI's checkIPMode chooses no list when both families are off.
+    options = ["ipv4"] if state["ipv4"] else []
+    if state["ipv6"] or state["ipv6_passthrough"]:
+        options.append("ipv6")
+    elif state["ipv6_passthrough"] is None:
+        return None
+    return options or None
+
+
+def _source(config, key):
+    return address_state(config[key]) if isinstance(config, dict) and key in config else None
+
+
+def _wan(request, *, display=False):
     data = request(WAN, auth=True)
-    if not isinstance(data, dict) or type(data.get("id")) is not int or data["id"] != 0:
+    if not _valid(data) or type(data.get("id")) is not int or data["id"] != 0:
         raise ValueError("WANインターフェースを確認できません。")
     result = {}
     for key in ("ipv4", "ipv6"):
@@ -76,12 +97,14 @@ def _wan(request):
         result[key] = config["active"]
     mode = data["ipv6"].get("mode")
     result["ipv6_passthrough"] = mode == "pass-through" if isinstance(mode, str) else None
+    if display:
+        result["protocol_options"] = _protocols(result)
+        result["commufa_source_state"] = _source(data["ipv6"], "address")
     return result
 
 
 def _result(data):
-    if (not isinstance(data, dict) or data.get("error") or data.get("success", True) is not True
-            or data.get("status") not in ("Complete", "Requested")):
+    if not _valid(data) or data.get("status") not in ("Complete", "Requested"):
         raise ValueError("診断の応答を確認できません。")
     messages = data.get("msg")
     return {"status": data["status"], "message_count": len(messages) if isinstance(messages, (list, dict)) else None}
@@ -103,14 +126,17 @@ def screen(request, title, firmware, lan_path, route_checks=1):
     panels, unavailable = {}, []
     try:
         data = request(lan_path, auth=True)
-        lan = data.get("ipv6") if isinstance(data, dict) else None
+        lan = data.get("ipv6") if _valid(data) else None
         address = lan.get("ipAddress") if isinstance(lan, dict) else None
         panels["lan_get"] = {"ipv6_address_present": bool(address) if isinstance(address, str) else None}
+        if firmware == "2.1.5":
+            panels["lan_get"].update(global_source_state=_source(lan, "ipAddress"),
+                                     linklocal_source_state=_source(lan, "linkLocalAddress"))
         if not isinstance(address, str):
             unavailable.append("lan_get")
     except RuntimeError:
         unavailable.append("lan_get")
-    for name, fetch in (("wan_get_one", lambda: _wan(request)),
+    for name, fetch in (("wan_get_one", lambda: _wan(request, display=True)),
                         ("diagnostics_routehops", lambda: _route_result(request, route_checks))):
         if firmware != "2.1.5":
             unavailable.append(name)
@@ -160,7 +186,7 @@ def execute(request, plan, result):
     try:
         data = request(plan.path, plan.body, auth=True, method="POST")
         if result["kind"] == STOP:
-            if not isinstance(data, dict) or data.get("error") or data.get("success", True) is not True:
+            if not _valid(data):
                 raise ValueError("停止応答を確認できません。")
             result.update(status="ping_stop_response_received", stop_verified=False)
             return result

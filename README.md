@@ -377,6 +377,8 @@ python3 jcom_router.py preview-setting set_firmware_auto_update --router 192.168
 
 `screen DIAGNOSTICS` とMCPの `read_router_screen` の `DIAGNOSTICS` は、LAN側のIPv6アドレスの有無、WAN 0のIP設定と、照会用POSTによる経路診断の共有結果を確認します。新たな診断通信や停止要求は送りません。共有結果には宛先との対応を確認できるIDがなく、他の利用者の診断結果の可能性があります。
 
+2.1.5では、同じ応答から管理画面のIP方式の候補を `wan_get_one.protocol_options` に表示します。IPv6は有効時とパススルー時に候補に含みます。候補を確定できない場合は `null` です。IPv6送信元の参照欄は、LANの `global_source_state`・`linklocal_source_state` とWANの `commufa_source_state` に分類だけを表示します。項目なしは `null`、空欄は `empty`、形式不正は `invalid` です。送信元の選択や到達性の確認は行いません。Pingの送信元指定は `global` 固定です。
+
 経路結果の照会は既定で1回です。CLIの `screen DIAGNOSTICS --route-checks 5` またはMCPの `read_router_screen` に `{"screen":"DIAGNOSTICS","route_checks":5}` を指定すると、`Requested` の間だけ1秒間隔で最大5回照会します。1〜5の整数を指定できます。完了・エラー時は打ち切ります。Pingや経路診断の開始要求は再送しません。
 
 Pingの停止は独立した操作です。`python3 jcom_router.py preview-setting diagnostics_stop_ping --router 192.168.1.1` またはMCPの `preview_router_setting` に `{"kind":"diagnostics_stop_ping"}` を指定します。宛先は指定できず、他の利用者のPingも停止する可能性があります。承認期限は30秒です。明示承認後に本文なしの停止要求を1回だけ送信します。`ping_stop_response_received` は応答受信を示します。停止の成否や実行中の宛先は確認できません。実機未検証です。

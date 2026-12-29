@@ -40,6 +40,48 @@ class Tests(MockRouterCase):
         self.assertTrue(result["panels"]["wan_get_one"]["ipv6_passthrough"])
         self.assertEqual(self.probes, [(HOPS, {})])
 
+    def test_source_states_cli_and_mcp(self):
+        self.data["/network/lan"] = {"ipv6": {"ipAddress": IP6, "linkLocalAddress": "fe80::abcd"}}
+        self.data[WAN] = dict(STATE, ipv6=dict(STATE["ipv6"], address="private-label"))
+        _, cli = self.launch(["screen", "DIAGNOSTICS", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "DIAGNOSTICS"}))
+        for report in (cli, json.loads(reply["content"][0]["text"])):
+            for secret in (IP6, "fe80::abcd", "private-label"):
+                self.assertNotIn(secret, json.dumps(report))
+            lan = report["panels"]["lan_get"]
+            wan = report["panels"]["wan_get_one"]
+            self.assertEqual(lan["global_source_state"], "other_ipv6")
+            self.assertEqual(lan["linklocal_source_state"], "link_local")
+            self.assertEqual(wan["commufa_source_state"], "invalid")
+            self.assertEqual(wan["protocol_options"], ["ipv4", "ipv6"])
+        self.assertEqual(self.probes, [(HOPS, {})] * 2)
+        self.assertEqual(self.calls.count(("GET", WAN)), 2)
+
+    def test_protocol_options(self):
+        for v4, v6, mode, expected in (
+                (True, False, "native", ["ipv4"]), (False, True, None, ["ipv6"]),
+                (False, False, "pass-through", ["ipv6"]), (True, True, None, ["ipv4", "ipv6"]),
+                (False, False, "native", None), (True, False, None, None)):
+            wan = {"id": 0, "ipv4": {"active": v4}, "ipv6": {"active": v6, "mode": mode}}
+            request = Mock(side_effect=[{"ipv6": {"ipAddress": ""}}, wan, REPLY])
+            panels = read_screen(request, "DIAGNOSTICS", firmware="2.1.5")["panels"]
+            self.assertEqual(panels["wan_get_one"]["protocol_options"], expected)
+            self.assertIsNone(panels["wan_get_one"]["commufa_source_state"])
+            self.assertEqual(panels["lan_get"]["global_source_state"], "empty")
+
+    def test_error_envelopes_override_apparent_success(self):
+        for key in ("error", "errors", "errorCode", "failure", "success"):
+            bad = {key: False}
+            request = Mock(side_effect=[dict(bad, ipv6={"ipAddress": IP6}), dict(STATE, **bad),
+                                        dict(REPLY, **bad)])
+            report = read_screen(request, "DIAGNOSTICS", firmware="2.1.5", route_checks=5)
+            self.assertEqual(report["unavailable"], ["lan_get", "wan_get_one", "diagnostics_routehops"])
+            self.assertEqual(request.call_count, 3)
+        self.result = {"failure": "private-label", "status": "Complete"}
+        _, report = self.launch(["apply-setting", STOP["kind"], *ROUTER, ENABLE, "--confirm"])
+        self.assertEqual(report["status"], "diagnostic_outcome_uncertain")
+        self.assertEqual(self.probes, [(ACTIONS[STOP["kind"]], None)])
+
     def test_screen_version(self):
         request = Mock(return_value={"ipv6": {"ipAddress": ""}})
         result = read_screen(request, "DIAGNOSTICS", firmware="other")

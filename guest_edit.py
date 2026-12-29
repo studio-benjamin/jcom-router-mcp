@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from guest_delete import _check, _lists, checked_guest
 from state_snapshot import snapshot
-from wireless import personal_review, profile_switch, review_only
+from wireless import protected_review, profile_switch, review_only
 
 INTERNET_ONLY = "set_guest_internet_only"
 FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", INTERNET_ONLY: "internetOnly"}
@@ -50,7 +50,7 @@ def preview(request, path, change, capture):
     bands, lists, summary, endpoint, row, acl, access = checked_guest(
         request, path, change, expected_active=live, all_bands=kind in ALL_BANDS)
     interface, index = change["interface_id"], change["ssid_index"]
-    protected = personal_review(summary, row)
+    protected = protected_review(summary, row)
     if (not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
             or not (protected or (_matches(summary, row)
                     and row["security"] == {"type": "NONE", "personal": None, "enterprise": None}))

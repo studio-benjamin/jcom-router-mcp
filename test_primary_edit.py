@@ -15,6 +15,11 @@ NAME = dict(kind=RENAME, interface_id=0)
 STEERING = "/wifi/bandsteering"
 
 
+def enterprise(server="192.0.2.25", port=1812, key="private-key", mode="WPA2-Enterprise"):
+    return dict(type=mode, personal=None, enterprise=dict(encryption="AES",
+                radius=dict(server=server, port=port, key=key)))
+
+
 class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
@@ -135,6 +140,29 @@ class Tests(MockRouterCase):
         self.data[TARGET] = row
         self.data[PATH] = [dict(type="primary", index=0, name=row["name"], active=live,
                                 securityType=mode, password="private-summary-value")]
+
+    def test_enterprise_primary_cli_review(self):
+        self.live_setup(security=enterprise())
+        kind = "isolate_active_primary"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", ENABLE, FLAG, kind, "--confirm"]
+        code, result = self.launch(args)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "review")
+        self.assertEqual(result["before"]["security"], "WPA2-Enterprise")
+        self.assertTrue(result["after_proposed"]["APIsolate"])
+        for hidden in ("192.0.2.", "1812", "private-", "preview_id"):
+            self.assertNotIn(hidden, str(result))
+        self.assertFalse(self.writes)
+
+    def test_enterprise_primary_invalid_or_conflicting_radius(self):
+        self.live_setup(security=enterprise())
+        for fields in (dict(server="invalid"), dict(port=True), dict(port=65536),
+                       dict(port=1813), dict(server="192.0.2.26")):
+            with patch.dict(self.data, {TARGET: dict(self.data[TARGET], security=enterprise(**fields))}):
+                first, _ = self.perform(dict(NAME, kind="isolate_active_primary"))
+                self.assertTrue(first["isError"])
+                self.assertNotIn("192.0.2.", str(first))
+        self.assertFalse(self.writes)
 
     def test_personal_preview_never_issues_approval(self):
         for mode in ("WPA2-PSK", "WPA3-SAE", "WPA3-SAE/WPA2-PSK"):
@@ -505,6 +533,23 @@ class SharedTests(MockRouterCase):
             path = f"/wifi/{index}/ssid"
             row = dict(self.data[path][0], security=security)
             self.data.update({path: [row], path + "/0": row})
+
+    def test_enterprise_shared_requires_matching_servers_but_ignores_keys(self):
+        self.data[STEERING] = dict(self.profile, security=enterprise())
+        for index in range(2):
+            path = f"/wifi/{index}/ssid"
+            row = dict(self.data[path][0], security=enterprise(port="1812", key="other-private"))
+            self.data.update({path: [row], path + "/0": row})
+        first, last = self.shared_change(self.isolate)
+        self.assertEqual(json.loads(first["content"][0]["text"])["status"], "review")
+        self.assertTrue(last["isError"])
+        for hidden in ("private", "192.0.2.", "1812", "preview_id"):
+            self.assertNotIn(hidden, str((first, last)))
+        for fields in (dict(port=1813), dict(server="192.0.2.26")):
+            mismatch = dict(row, security=enterprise(**fields))
+            with patch.dict(self.data, {path: [mismatch], path + "/0": mismatch}):
+                self.assertTrue(self.shared_change(self.isolate)[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_protected_shared_no_approval(self):
         self.protected_shared()

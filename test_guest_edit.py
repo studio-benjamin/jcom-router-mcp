@@ -37,8 +37,24 @@ class Tests(MockRouterCase):
                       personal=dict(encryption="AES", password="private-key")))
         self.data.update({PATH: [MAIN, summary], TARGET: detail})
 
+    def test_enterprise_guest_summary_only_mode(self):
+        mode = "WPA2/WPA-Enterprise"
+        self.data[PATH] = [MAIN, dict(SUMMARY, securityType=mode)]
+        radius = dict(server="192.0.2.25", port=1812, key="private-key")
+        self.data[TARGET] = dict(ROW, security=dict(type=mode, enterprise=dict(encryption="AES", radius=radius)))
+        first, last = self.perform()
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["status"], "review")
+        self.assertFalse(plan["can_apply"])
+        self.assertTrue(last["isError"])
+        for hidden in ("192.0.2.", "1812", "private-key", "preview_id"):
+            self.assertNotIn(hidden, str((first, last)))
+        radius["port"] = 0
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_protected_guest_mcp_review(self):
-        for mode in ("WPA2-PSK", "WPA3-SAE", "WPA3-SAE/WPA2-PSK"):
+        for mode in ("WPA2-PSK", "WPA2/WPA-PSK", "WPA3-SAE", "WPA3-SAE/WPA2-PSK"):
             self.protected_guest(mode, live=True)
             first, last = self.perform(dict(RENAME, kind="restrict_active_guest_to_internet"))
             plan = json.loads(first["content"][0]["text"])

@@ -51,34 +51,43 @@ def guests(rows):
     return result
 
 
-def personal_profile(detail):
+def protected_profile(detail):
+    """Internal comparison only. Never return an endpoint to the caller of a tool."""
     security = detail.get("security")
-    if not isinstance(security, dict) or security.get("type") not in PERSONAL:
-        return False
-    personal = security.get("personal")
-    if (not isinstance(personal, dict) or personal.get("encryption") not in ("AES", "AES/TKIP", "TKIP")
-            or security.get("enterprise") is not None or set(security) - {"type", "personal", "enterprise"}
-            or set(personal) - {"encryption", "password"}):
-        return False
-    return security["type"], personal["encryption"]
+    if not valid_record(security) or set(security) - {"type", "personal", "enterprise"}:
+        return None
+    mode = _security(security.get("type"))
+    if not mode or mode == "NONE":
+        return None
+    enterprise = mode.endswith("-ENTERPRISE")
+    branch = security.get("enterprise" if enterprise else "personal")
+    if (not valid_record(branch) or security.get("personal" if enterprise else "enterprise") is not None
+            or branch.get("encryption") not in ("AES", "AES/TKIP", "TKIP")
+            or set(branch) - {"encryption", "radius" if enterprise else "password"}):
+        return None
+    endpoint = None
+    if enterprise:
+        endpoint = _radius_endpoint(detail)
+        if (not endpoint or None in endpoint
+                or set(branch["radius"]) - {"server", "port", "key"}):
+            return None
+    return mode, branch["encryption"], endpoint
 
 
-def personal_review(summary, detail):
-    """Compare public fields only. Session-bound keys must never enter a PUT."""
-    profile = personal_profile(detail)
+def protected_review(summary, detail):
+    """Compare non-secret fields only. Never construct a credential-bearing PUT."""
+    profile = protected_profile(detail)
     if not profile:
         return False
-    mode, encryption = profile
-    if summary.get("securityType", mode) != mode:
+    mode = profile[0]
+    if _security(summary.get("securityType", mode)) != mode:
         return False
     if "security" in summary:
         listed = summary["security"]
-        if not isinstance(listed, dict) or listed.get("type") != mode:
+        if not valid_record(listed) or _security(listed.get("type")) != mode:
             return False
-        if "personal" in listed:
-            branch = listed["personal"]
-            if not isinstance(branch, dict) or branch.get("encryption") != encryption:
-                return False
+        if set(listed) != {"type"} and protected_profile(summary) != profile:
+            return False
     elif "securityType" not in summary:
         return False
     common = {k: v for k, v in summary.items() if k not in ("security", "securityType", "password")}
@@ -90,7 +99,7 @@ def review_only(kind, before, after, mode, warning):
                 after_proposed=dict(after, security=mode), changes_applied=False,
                 write_attempted=False, can_apply=False, write_verified_on_device=False,
                 blocked_by="wifi_credential_preservation_unverified",
-                warnings=[warning, "認証付きSSIDは比較専用です。パスワードの維持を確認できないため送信しません。"])
+                warnings=[warning, "認証付きSSIDは比較専用です。認証情報の維持を確認できないため送信しません。"])
 
 
 def profile_switch(row, key, value):

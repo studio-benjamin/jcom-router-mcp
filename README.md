@@ -646,7 +646,9 @@ MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`�
 
 ### ゲストWi-Fiの名前変更・SSID非表示・端末間分離・インターネット専用設定（実験機能・実機書込未検証）
 
-**認証付きゲストは比較のみです。** 停止中・有効中ともにWPA2-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSKの変更案を確認できます。例えば停止中のゲストを非表示にする案は `preview_router_setting` に `{"kind":"set_guest_hidden","interface_id":0,"ssid_index":1,"active":true}` を渡します。認証方式を一覧と詳細で照合し、パスワードは比較も表示もしません。`status: review` では承認IDを発行せず、明示承認があっても送信しません。以下の適用条件を満たすために認証を解除しないでください。
+Enterprise認証のゲスト・メイン・共通設定を比較するには、詳細のRADIUSサーバーのIPv4形式とポート番号を確認できる必要があります。一覧にも詳細がある場合は両者を照合し、共通設定では2.4GHzと5GHzの両方とも照合します。サーバーのアドレスとポート番号は表示しません。共有鍵は比較せず、認証の成否は判定しません。認証方式の変更や自動的な有効化は行いません。
+
+**認証付きゲストは比較のみです。** 停止中・有効中ともにWPA2-PSK、WPA2/WPA-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSK、WPA2-Enterprise、WPA2/WPA-Enterpriseの変更案を確認できます。例えば停止中のゲストを非表示にする案は `preview_router_setting` に `{"kind":"set_guest_hidden","interface_id":0,"ssid_index":1,"active":true}` を渡します。認証方式を一覧と詳細で照合し、パスワードは比較も表示もしません。`status: review` では承認IDを発行せず、明示承認があっても送信しません。以下の適用条件を満たすために認証を解除しないでください。
 
 `rename_guest_wifi` は停止中のゲストの名前だけを変更します。起動前にローカル環境変数 `JCOM_GUEST_SSID` に新しい名前を設定してください。英数字・ハイフン・下線の1〜32文字に限定し、第3帯域がある場合も含め全帯域の既存SSIDと大文字小文字を区別せず照合します。名前をチャットや引数に入力する必要はありません。プレビューには新旧の名前を表示しないため、対象と新しい名前は手元で確認してください。MCPの `preview_router_setting` には `kind=rename_guest_wifi`、`interface_id`、`ssid_index` だけを指定します。承認時に名前が変わっていれば送信しません。
 
@@ -734,7 +736,7 @@ CLIの比較例は `python3 jcom_router.py preview-setting set_primary_hidden --
 
 ### 認証付きメインWi-Fiの変更案（比較のみ）
 
-バンドステアリングが無効な場合、停止中・有効中の各帯域で `WPA2-PSK`、`WPA3-SAE`、`WPA3-SAE/WPA2-PSK` の名前変更・表示切替・端末間分離・インターネット専用設定を比較できます。各操作の帯域やアクセス制御などの条件は認証なしの場合と共通です。例えば有効な帯域の非表示案はMCPの `preview_router_setting` に `{"kind":"set_active_primary_hidden","interface_id":0,"active":true}` を渡して確認します。
+バンドステアリングが無効な場合、停止中・有効中の各帯域で `WPA2-PSK`、`WPA2/WPA-PSK`、`WPA3-SAE`、`WPA3-SAE/WPA2-PSK`、`WPA2-Enterprise`、`WPA2/WPA-Enterprise` の名前変更・表示切替・端末間分離・インターネット専用設定を比較できます。各操作の帯域やアクセス制御などの条件は認証なしの場合と共通です。例えば有効な帯域の非表示案はMCPの `preview_router_setting` に `{"kind":"set_active_primary_hidden","interface_id":0,"active":true}` を渡して確認します。
 
 一覧と詳細の認証方式を照合し、`status: review`、`can_apply: false` を返します。パスワードは照合も表示もせず、認証情報を維持できるか未確認のため承認IDを発行しません。明示承認や起動時の許可があっても送信できません。比較のために認証を解除しないでください。
 
@@ -761,7 +763,7 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 
 `ssid_bandsteering_update` は共通設定の一部に限った実験対応です。保存済みの画面コードには4か所の呼び出しがあります。適用できるのは既に有効な2.4GHz・5GHzの2帯域で、共通設定と各メインSSIDが同名かつ認証なし（`NONE`）の場合だけです。**この操作のために認証を解除しないでください。** 認証付きの設定や未知の共通項目がある場合は送信しません。
 
-既にバンドステアリングが有効で、共通設定と両帯域の名前、WPA2/WPA3 Personalの認証方式、暗号化、表示・分離・インターネット専用設定が一致する場合は、次の表の有効化以外の操作を比較できます。例えば `preview-setting hide_shared_wifi` は非表示にする案を返します。パスワードの一致は未確認です。`status: review` となり、承認IDの発行や送信は行いません。
+既にバンドステアリングが有効で、共通設定と両帯域の名前、上記のPersonalまたはEnterpriseの認証方式、暗号化、表示・分離・インターネット専用設定が一致する場合は、次の表の有効化以外の操作を比較できます。例えば `preview-setting hide_shared_wifi` は非表示にする案を返します。パスワードの一致は未確認です。`status: review` となり、承認IDの発行や送信は行いません。
 
 | CLIの `preview-setting` とMCPの `preview_router_setting` の操作名 | 変更内容 |
 |---|---|

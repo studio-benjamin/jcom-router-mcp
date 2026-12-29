@@ -7,7 +7,7 @@ from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
 import operation_mode
 from state_snapshot import snapshot
-from wireless import (PERSONAL, access_summary, guests, interfaces, personal_profile, personal_review,
+from wireless import (access_summary, guests, interfaces, protected_profile, protected_review,
                       profile_switch, review_only)
 import wps
 import wifi_restart
@@ -58,7 +58,7 @@ def _shared_state(request, catalog, kind, *, readback=False):
     required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
     enabling = kind == ENABLE_STEERING
     expected_active = not enabling or readback
-    protected = not readback and not enabling and personal_profile(profile)
+    protected = not readback and not enabling and protected_profile(profile)
     if (set(profile) != required or profile["active"] is not expected_active or not (protected or _open_profile(profile))
             or not isinstance(profile["name"], str) or not profile["name"].strip()
             or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
@@ -80,8 +80,8 @@ def _shared_state(request, catalog, kind, *, readback=False):
                 or detail.get("name") != profile["name"]):
             raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
         if protected:
-            if (personal_profile(detail) != protected or not personal_review(summary, detail)
-                    or detail.get("securityType", protected[0]) != protected[0]
+            if (protected_profile(detail) != protected or not protected_review(summary, detail)
+                    or detail.get("securityType", detail["security"]["type"]) != detail["security"]["type"]
                     or any(detail.get(k) is not profile[k] for k in ("hiddenSSID", "APIsolate", "internetOnly"))):
                 raise ValueError("共通設定と両帯域の認証方式・暗号化・公開設定が一致しません。")
         elif (not _matches(summary, detail) or not _open_profile(detail)
@@ -149,7 +149,7 @@ def preview_shared(request, catalog, kind, capture):
         elif key == "hiddenSSID":
             warning = ("非表示にしても認証の代わりにはなりません。端末の再設定が必要になる場合があります。"
                        if value else "認証なしのSSID名が周囲の端末に表示され、第三者が接続する可能性があります。")
-    if profile["security"]["type"] in PERSONAL:
+    if profile["security"]["type"] != "NONE":
         if kind == "show_shared_wifi":
             warning = "両帯域のSSID名が周囲の端末に表示されます。"
         return review_only(kind, before, after, profile["security"]["type"], warning)
@@ -193,7 +193,7 @@ def _read(request, catalog, index, *, live, allow_review=False):
     acl = get(path + "/accessControl")
     access = access_summary(acl)
     summary = next(row for row in lists[index] if row["index"] == 0)
-    protected = allow_review and personal_review(summary, detail)
+    protected = allow_review and protected_review(summary, detail)
     if (not REQUIRED <= detail.keys() <= REQUIRED | OPTIONAL or detail["type"] != "primary"
             or type(detail["index"]) is not int or detail["index"] != 0
             or summary.get("active") is not live or detail["active"] is not live
@@ -246,7 +246,7 @@ def preview(request, catalog, change, capture):
                 warning += "認証なしのSSID名が周囲に表示され、第三者が接続する可能性があります。"
         before.update({field: state["detail"][field] for field in edits})
         after.update(edits)
-    if mode in PERSONAL:
+    if mode != "NONE":
         if kind in RELEASE:
             warning = "接続端末からLAN内の機器や他の端末への通信範囲が広がる可能性があります。"
         return review_only(kind, before, after, mode, warning)

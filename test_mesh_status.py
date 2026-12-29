@@ -117,3 +117,39 @@ class MeshTests(MockRouterCase):
         self.assertEqual(result["unresolved_agents"], 2)
         self.assertNotIn("selected_path", result)
         self.assertEqual(mesh_status.describe(data, data["station"][1]["macAddress"])["selected_path"], [0])
+
+    def test_client_fields_on_both_paths(self):
+        self.mesh["slave"][0].update(interface="5g", security_type="WPA3-SAE")
+        self.client.update(security_type="wpa2-psk", wirelessMode="802.11n",
+                           uplink_rate="132", dnlink_rate=120)
+        self.mesh["station"][1].update(security_type="NONE", wirelessMode="802.11ac",
+                                        uplink_rate=256, dnlink_rate="512")
+        code, cli = self.launch(["get", mesh_status.READ, *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", HOME))
+        self.assertEqual(code, 0)
+        for panel in (cli["settings"], json.loads(reply["content"][0]["text"])["panels"][mesh_status.READ]):
+            root, agent = panel["nodes"]
+            self.assertEqual(agent["security_type"], "WPA3-SAE")
+            for node, expected in ((root, ("NONE", "802.11ac", 256, 512)),
+                                   (agent, ("WPA2-PSK", "802.11n", 132, 120))):
+                row, = node["stations"]
+                self.assertEqual(tuple(row[k] for k in ("security_type", "wireless_mode",
+                                                         "uplink_rate", "dnlink_rate")), expected)
+        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertFalse(self.writes)
+
+    def test_unknown_client_fields_are_redacted(self):
+        for mode in ("802.11ac", "private-label", [], None):
+            self.client.update(wirelessMode=mode, security_type="private-label",
+                               uplink_rate="private-label", dnlink_rate=False)
+            result = mesh_status.describe(self.mesh)
+            self.assertNotIn("private-label", str(result))
+            row, = result["nodes"][1]["stations"]
+            for field in ("security_type", "wireless_mode", "uplink_rate", "dnlink_rate"):
+                self.assertIsNone(row[field])
+
+    def test_wired_client_has_rates_without_radio_fields(self):
+        self.client.update(interface="eth", security_type="NONE", wirelessMode="802.11n",
+                           uplink_rate=0, dnlink_rate="65535")
+        row, = mesh_status.describe(self.mesh)["nodes"][1]["stations"]
+        self.assertEqual(row, dict(interface="wired", uplink_rate=None, dnlink_rate=65535))

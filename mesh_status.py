@@ -3,6 +3,7 @@ from collections import Counter, defaultdict, deque
 import re
 
 from change_contract import _mac
+from wireless import MODES_24, MODES_5, _security
 
 READ = "mesh_devices_list"
 INTERFACES = {"lan": "wired", "eth": "wired", "Wired": "wired",
@@ -27,11 +28,20 @@ def _number(value, low, high):
     return value if type(value) is int and low <= value <= high else None
 
 
-def _link(row):
+def _link(row, *, station=False):
     raw = row.get("interface")
     interface = INTERFACES.get(raw) if isinstance(raw, str) else None
     result = {"interface": interface}
+    for field in ("uplink_rate", "dnlink_rate"):
+        if field in row:
+            result[field] = _number(row[field], 1, 65535)
     if interface in ("2.4g", "5g"):
+        if "security_type" in row:
+            result["security_type"] = _security(row["security_type"])
+        if station and "wirelessMode" in row:
+            modes = MODES_24 if interface == "2.4g" else MODES_5
+            mode = row["wirelessMode"]
+            result["wireless_mode"] = mode if mode in modes else None
         rssi = _number(row.get("rssi"), -100, 0)
         result["rssi"] = rssi
         result["signal"] = (None if rssi is None else "very_good" if rssi >= -55
@@ -47,9 +57,6 @@ def _backhaul(nodes, agents, index):
     for number, agent in enumerate(agents, 1):
         node = nodes[number]
         node.update(parent_node=None, hops_to_router=None)
-        for field in ("uplink_rate", "dnlink_rate"):
-            if field in agent:
-                node[field] = _number(agent[field], 1, 65535)
         parent = index.get(_key(agent.get("palmac")))
         if parent is not None and index.get(_key(agent.get("almac"))) == number:
             children[parent].append(number)
@@ -86,7 +93,7 @@ def describe(data, target=None):
         if parent is None or not key or ids[key] != 1:
             unknown += 1
             continue
-        link = _link(row)
+        link = _link(row, station=True)
         if key == target:
             link["selected"] = True
             selection["selected_path"] = None

@@ -30,8 +30,45 @@ READS = {
 # Shared GET wrappers confirm the paths, not a device response schema.
 # Expose only literal allowlisted fields and never infer consent or link health.
 PON = {"xpon_get", "gpon_get", "gpon_gem_get"}
+# The shared user type enum and list store agree on these two account classes.
+# Do not infer the management list path from the separate web login form.
+USER_LIST = "user_list"
+ACCOUNT_PATHS = {"mediashare": "/gateway/users/mediashare", "vpn": "/gateway/users/vpn"}
+
+
+def validate_scope(operation, scope):
+    if operation == USER_LIST:
+        if not isinstance(scope, str) or scope not in ACCOUNT_PATHS:
+            raise ValueError("共有用またはVPN用の利用者種別を指定してください。")
+    elif scope is not None:
+        raise ValueError("利用者種別はuser_list専用です。")
+
+
+def account_count(request, scope, firmware):
+    validate_scope(USER_LIST, scope)
+    if firmware != "2.1.5":
+        raise ValueError("利用者件数の照会は2.1.5専用です。")
+    result = dict(operation=USER_LIST, category="security", account_type=scope,
+                  status="experimental_read", device_verified=False, changes_applied=False,
+                  settings={}, note="指定した種別の登録件数のみです。機種対応は未確認です。")
+    try:
+        rows = request(ACCOUNT_PATHS[scope], auth=True, allow_list=True)
+        if not isinstance(rows, list):
+            raise ValueError
+        seen = set()
+        for row in rows:
+            _check(row)
+            key = row.get("id")
+            if type(key) is not int or key < 0 or key in seen or row.get("type", scope) != scope:
+                raise ValueError
+            seen.add(key)
+        result["settings"] = {"account_count": len(seen)}
+    except (ValueError, RuntimeError):
+        result["unavailable"] = [USER_LIST]
+    return result
+
+
 UNRESOLVED_GET = {
-    "user_list": "利用者種別の指定値が未確認",
     "log_get_type": "ログ名の指定値が未確認",
     "legaldoc_privacy_get": "国コードの指定値が未確認",
     "legaldoc_terms_get": "国コードの指定値が未確認",

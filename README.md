@@ -11,7 +11,7 @@
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
 | `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・設定・ログ・保護者向けレポートの保存・USB取り外し・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fiの切替と削除・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェアの更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・保護者制限・端末名・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
-| `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会21件の一覧（ネット接続なし） |
+| `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会22件の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
 | `apply_router_creation` | 実験用の起動オプション指定時のみ。明示承認でIP予約または常設転送を1件追加（実機書込未検証） |
@@ -96,7 +96,7 @@ HGJ310V4 2.1.5の共通画面コードで、次のGETの送信先と呼び出し
 | network | `wan_connection_type_detect` WAN接続方式の検出、`xpon_get` xPON、`gpon_get` GPON、`gpon_gem_get` GPONのGEM情報 |
 | wifi | `deactivation_get` 無線停止設定、`webaccess_get` 無線側Webアクセス、`easymesh_get` EasyMesh |
 | rules | `staticroute_list` IPv4静的経路、`staticroute_ipv6_list` IPv6静的経路 |
-| security | `access_control_ipv4_get` IPv4アクセス制御、`access_control_ipv6_get` IPv6アクセス制御 |
+| security | `user_list` 共有用またはVPN用の利用者件数、`access_control_ipv4_get` IPv4アクセス制御、`access_control_ipv6_get` IPv6アクセス制御 |
 | media_qos | `ftp_get` FTP、`samba_get` Samba、`dlna_get` DLNA、`webdav_get` WebDAV、`torrent_get` Torrent、`timemachine_get` Time Machine |
 
 例としてCLIでは `python3 jcom_router.py get staticroute_list --router 192.168.1.1`、MCPでは `read_router_configuration` に `{"operation":"staticroute_list"}` を指定します。認証・機種・バージョンの確認後、選択した照会を1回だけ実行します。
@@ -105,7 +105,11 @@ HGJ310V4 2.1.5の共通画面コードで、次のGETの送信先と呼び出し
 
 WAN接続方式の検出は回線側に通信が発生する可能性があります。応答に `connectionType` があれば `dynamic` または `static` のみ表示します。光回線用の共通処理はこの機種での対応が不明です。`status` は `connected`、`disconnected`、`up`、`down` のみ、GEMの一覧応答は件数のみ表示します。プライバシーポリシー設定は真偽値の `active` だけを返し、同意の有無は判定しません。これらの応答形式はモックでのみ検証しています。
 
-未対応のGETは `get_router_coverage` の `reason` に理由を表示します。`user_list` は利用者種別、`log_get_type` はログ名、`legaldoc_privacy_get` と `legaldoc_terms_get` は国コードの指定値を確認できていません。任意の値やパスを補って実行する機能はありません。
+共有用・VPN用の利用者件数はHTTPSでのみ照会できます。CLIでは `get user_list --account-type mediashare` と接続先を指定します。MCPでは `read_router_configuration` に `{"operation":"user_list","account_type":"mediashare"}` を渡します。VPN用は `mediashare` を `vpn` に置き換えます。1回の照会は1種別のみです。
+
+共通コードで利用者種別と一覧の処理を確認しました。管理用アカウントの一覧は対象外です。名前やID、認証情報は返しません。`settings.account_count` は登録件数です。空の配列は0件、番号の重複や想定外の応答は `unavailable` として扱います。実機応答は未確認です。
+
+未対応のGETは `get_router_coverage` の `reason` に理由を表示します。`log_get_type` はログ名、`legaldoc_privacy_get` と `legaldoc_terms_get` は国コードの指定値を確認できていません。任意の値やパスを補って実行する機能はありません。
 
 ### USB機器の取り外し要求（実験機能・実機書込未検証）
 
@@ -175,7 +179,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り37、認証処理3、実験的な新規追加12、実験的な既存設定変更67、実験的な操作26（Wi-Fi復元要求、手動ファームウェア更新、設定復元、WANのブリッジ化・ルーター化、保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認73です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り38、認証処理3、実験的な新規追加12、実験的な既存設定変更67、実験的な操作26（Wi-Fi復元要求、手動ファームウェア更新、設定復元、WANのブリッジ化・ルーター化、保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認72です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -969,7 +973,7 @@ python3 jcom_router.py status --router 192.168.1.1
 
 ## 実装範囲
 
-確認済みの読み取りはCLIの `catalog` / `get`、MCPの `list_router_operations` / `read_router_configuration` で利用できます。下表の件数は [実機応答を確認した60操作](read_catalog.json) の内訳です。[固定の追加照会20件](supplemental_reads.py) と[本人の表示言語照会](admin_language.py) は別に集計し、カタログでは合計81件を表示します。管理画面の全機能との対応は調査中です。
+確認済みの読み取りはCLIの `catalog` / `get`、MCPの `list_router_operations` / `read_router_configuration` で利用できます。下表の件数は [実機応答を確認した60操作](read_catalog.json) の内訳です。[固定の追加照会20件](supplemental_reads.py) 、利用者件数照会と[本人の表示言語照会](admin_language.py) は別に集計し、カタログでは合計82件を表示します。管理画面の全機能との対応は調査中です。
 
 | カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
 |---|---|---|

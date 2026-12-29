@@ -143,7 +143,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -181,7 +181,7 @@ class Router:
                                                 diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file,
                                                 fetch=lambda kind, path: private_export.download(self, kind, path))
                     return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file)
-                return read_panel(self._request, operation, firmware=version, username=username)
+                return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type)
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
@@ -445,6 +445,15 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
 ]
 
+CONFIGURATION_READ = tool("read_router_configuration", "指定した設定の概要を照会。user_listは共有用かVPN用の登録件数のみ。",
+                          {"operation": {"enum": list(OPERATION_NAMES)},
+                           "account_type": {"enum": list(supplemental_reads.ACCOUNT_PATHS)}}, ["operation"])
+CONFIGURATION_READ["inputSchema"]["oneOf"] = [
+    {"properties": {"operation": {"const": supplemental_reads.USER_LIST}}, "required": ["account_type"]},
+    {"properties": {"operation": {"enum": [op for op in OPERATION_NAMES if op != supplemental_reads.USER_LIST]}},
+     "maxProperties": 1},
+]
+
 LIVE = (
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
     tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
@@ -457,8 +466,7 @@ LIVE = (
     tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
           "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
-    tool("read_router_configuration","指定の管理機能を実機から読み取り、秘匿値を伏せた状態サマリーを返す。",
-         {"operation":{"enum":list(OPERATION_NAMES)}},["operation"]),
+    CONFIGURATION_READ,
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
     tool("audit_router_inventory", "接続端末・IP予約・静的転送・UPnP転送を照合。公開到達性は調べない。LAN IP・端末名は明示時のみ。",
@@ -583,8 +591,10 @@ def mcp(live=None, writers=None):
                             screen_queries.validate(args["screen"], {k: v for k, v in args.items() if k != "screen"})
                             value = live(name, args)
                         elif name=="read_router_configuration":
-                            if set(args)!={"operation"} or args["operation"] not in OPERATION_NAMES:
+                            fields = {"operation", "account_type"} if args.get("operation") == supplemental_reads.USER_LIST else {"operation"}
+                            if set(args) != fields or args["operation"] not in OPERATION_NAMES:
                                 raise ValueError("operationを1件指定してください。")
+                            supplemental_reads.validate_scope(args["operation"], args.get("account_type"))
                             value=live(name,args)
                         else:
                             if args:
@@ -708,6 +718,7 @@ def main():
     rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
     g.add_argument("operation",choices=OPERATION_NAMES)
+    g.add_argument("--account-type", choices=tuple(supplemental_reads.ACCOUNT_PATHS), help="user_listの利用者種別")
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")
     for name,hint in (("preview","IP予約または常設転送の差分を実機で確認"),
@@ -780,6 +791,8 @@ def main():
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
             def live(name, audit=None):
+                if name == "read_router_configuration" and audit["operation"] == supplemental_reads.USER_LIST and args.http:
+                    raise ValueError("利用者件数の照会にはHTTPSが必要です。")
                 if changes is not None and name in (RULE_PREVIEW["name"], SETTING_PREVIEW["name"]):
                     changes.pending = None
                 return router.diagnostics(args.keychain_account,
@@ -791,6 +804,7 @@ def main():
                     screen_options={k: v for k, v in audit.items() if k != "screen"} if name == "read_router_screen" else None,
                     changes=changes,
                     setting=audit if name == SETTING_PREVIEW["name"] else None,
+                    account_type=audit.get("account_type") if name=="read_router_configuration" else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
                     change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
                     prepare_change=name=="prepare_router_change", rule_preview=name==RULE_PREVIEW["name"])
@@ -843,6 +857,10 @@ def main():
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:
+            if args.command == "get":
+                supplemental_reads.validate_scope(args.operation, args.account_type)
+                if args.operation == supplemental_reads.USER_LIST and args.http:
+                    raise ValueError("利用者件数の照会にはHTTPSが必要です。")
             if args.command == "apply" and args.kind == "reserve_ip" and any(
                     value is not None for value in (args.external_port, args.internal_port, args.protocol, args.rule_label)):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
@@ -883,6 +901,7 @@ def main():
             value = router.diagnostics(username, password, changes=changes,
                                        line_report=args.command if args.command in ("docsis", "mta") else None,
                                        operation=getattr(args,"operation",None),change=change,
+                                       account_type=getattr(args,"account_type",None),
                                        screen=getattr(args, "screen", None), screen_options=screen_options, setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
                                        rule_label=getattr(args,"rule_label",None))

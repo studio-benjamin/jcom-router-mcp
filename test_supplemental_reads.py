@@ -29,10 +29,10 @@ class Tests(MockRouterCase):
     def test_catalog_and_coverage(self):
         self.assertEqual(set(READS), set(PATHS))
         catalog = list_reads()
-        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS) + 1)
+        self.assertEqual(sum(catalog["categories"].values()), len(CATALOG) + len(PATHS) + 2)
         statuses = {row["name"]: row["status"] for row in catalog["operations"]}
         self.assertEqual({k for k, v in statuses.items() if v == "read"}, set(CATALOG))
-        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, {*PATHS, "language_get"})
+        self.assertEqual({k for k, v in statuses.items() if v == "experimental_read"}, {*PATHS, "language_get", "user_list"})
         ops = {row["name"]: row for row in coverage()["operations"]}
         for name in PATHS:
             self.assertEqual(ops[name]["method"], "GET")
@@ -128,10 +128,60 @@ class Tests(MockRouterCase):
             self.assertNotIn("private-label", json.dumps(result))
             request.assert_called_once()
 
+    def test_account_count_by_scope_cli_mcp(self):
+        entry = next(row for row in list_reads("security")["operations"] if row["name"] == "user_list")
+        self.assertEqual(entry["account_types"], ["mediashare", "vpn"])
+        self.assertEqual(entry["required"], ["account_type"])
+        for scope in ("mediashare", "vpn"):
+            self.calls.clear()
+            path = "/gateway/users/" + scope
+            self.data[path] = [{"id": 14, "userName": "private-label", "password": "private-label"},
+                               {"id": 2, "type": scope, "active": False}]
+            code, cli = self.launch(["get", "user_list", "--account-type", scope, *ROUTER])
+            reply, = self.launch(MCP, call("read_router_configuration", dict(operation="user_list", account_type=scope)))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+            self.assertEqual(cli["settings"], {"account_count": 2})
+            self.assertEqual(cli["account_type"], scope)
+            self.assertFalse(cli["device_verified"])
+            self.assertEqual([p for m, p in self.calls if m == "GET" and p not in
+                              ("/gateway/users/login/auth", "/gateway/about")], [path, path])
+        self.assertFalse(self.writes)
+
+    def test_invalid_account_scope_before_login(self):
+        for args in ({"operation": "user_list"}, {"operation": "user_list", "account_type": "web"},
+                     {"operation": "user_list", "account_type": "../vpn"},
+                     {"operation": "user_list", "account_type": None},
+                     {"operation": "ftp_get", "account_type": "vpn"}):
+            reply, = self.launch(MCP, call("read_router_configuration", args))
+            self.assertTrue(reply["isError"])
+        valid = dict(operation="user_list", account_type="vpn")
+        reply, = self.launch(MCP + ["--http"], call("read_router_configuration", valid))
+        self.assertTrue(reply["isError"])
+        for flags in ([], ["--account-type", "vpn", "--http"]):
+            self.assertNotEqual(self.launch(["get", "user_list", *ROUTER, *flags])[0], 0)
+        self.assertFalse(self.calls)
+
+    def test_invalid_account_data_and_empty_list(self):
+        for rows in ([{"id": True}], [{"id": 1}, {"id": 1}], [{"id": 1, "type": "mediashare"}],
+                     {"users": []}, [{"error": "private-label", "id": 1}], [None], []):
+            request = Mock(return_value=rows)
+            result = read_panel(request, "user_list", firmware="2.1.5", account_type="vpn")
+            request.assert_called_once_with("/gateway/users/vpn", auth=True, allow_list=True)
+            if rows == []:
+                self.assertEqual(result["settings"], {"account_count": 0})
+            else:
+                self.assertEqual(result["unavailable"], ["user_list"])
+                self.assertEqual(result["settings"], {})
+        request = Mock()
+        with self.assertRaises(ValueError):
+            read_panel(request, "user_list", firmware="2.1.6", account_type="vpn")
+        request.assert_not_called()
+
     def test_unresolved_gets_are_documented_and_not_executable(self):
         pending = {row["name"]: row["reason"] for row in coverage()["operations"]
                    if row["method"] == "GET" and row["status"] == "unverified"}
-        self.assertEqual(set(pending), {"user_list", "log_get_type", "legaldoc_privacy_get", "legaldoc_terms_get"})
+        self.assertEqual(set(pending), {"log_get_type", "legaldoc_privacy_get", "legaldoc_terms_get"})
         for name in pending:
             reply, = self.launch(MCP, call("read_router_configuration", {"operation": name}))
             self.assertTrue(reply["isError"])

@@ -411,7 +411,7 @@ python3 jcom_router.py preview-setting rename_connected_device --router 192.168.
 
 | `preview_router_setting` の kind | 承認後の処理 |
 |---|---|
-| `check_firmware_available` | 追加引数なし。ルーターに新版の有無を1回問い合わせます。外部通信が発生する可能性があります。更新ありの場合だけ、数字3組をドットで区切った候補版を `available_version` に表示します。エラー応答や `update_available` が真偽値で確認できない場合は `firmware_check_uncertain` とし、再送しません |
+| `check_firmware_available` | 追加引数なし。プレビューと承認時にWAN 0の接続を確認し、接続済みの場合だけ新版の有無を1回問い合わせます。照会後に接続を確認できない場合は結果不明とし、候補版や更新の有無を表示しません。外部通信が発生する可能性があります。更新ありの場合だけ、数字3組をドットで区切った候補版を `available_version` に表示します。エラー応答や `update_available` が真偽値で確認できない場合は `firmware_check_uncertain` とし、再送しません |
 | `set_firmware_auto_update` | `active` で自動更新を有効・無効にします。有効化後は将来の更新時に通信が切れる可能性があり、無効化するとセキュリティ修正が遅れる可能性があります |
 
 以下は状態照会とプレビューです。新版の問い合わせ、自動更新設定の送信は行いません。ファームウェアのアップロード、更新開始、再起動はこれらの操作に含みません。

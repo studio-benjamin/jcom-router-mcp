@@ -2,6 +2,7 @@
 from datetime import datetime
 import re
 
+from link_diagnostics import WAN
 from state_snapshot import snapshot
 
 CHECK = "check_firmware_available"
@@ -55,6 +56,13 @@ def wan_status(data):
     return {"connectivity": data["connectivity"]}
 
 
+def _connected_wan(request):
+    state = wan_status(request(WAN, auth=True))["connectivity"]
+    if state != "connected":
+        raise ValueError("WAN 0が接続中または切断中のため、新版の確認を中止しました。")
+    return state
+
+
 def preference(data):
     if not _valid(data) or type(data.get("autoUpdate")) is not bool:
         raise ValueError("自動更新の設定を確認できません。")
@@ -86,6 +94,7 @@ def preview(request, path, change, capture):
                    if change["active"] else "自動更新を停止するとセキュリティ修正の適用が遅れる可能性があります。")
         expected = snapshot(dict(data, **body))
     else:
+        before["wan_connectivity"] = _connected_wan(request)
         body = {}
         after = {"check_requested": True}
         warning = "ルーターから更新サーバーへの通信が発生する可能性があります。更新開始要求は送りません。"
@@ -102,13 +111,16 @@ def check(request, plan, result):
     result.update(status="firmware_check_uncertain", check_attempted=True)
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
-        if _valid(reply) and type(reply.get("isUpgradable")) is bool:
+        # The firmware panel gives loss of WAN connectivity precedence over the candidate.
+        result["wan_connectivity_after"] = wan_status(request(WAN, auth=True))["connectivity"]
+        if (result["wan_connectivity_after"] == "connected" and _valid(reply)
+                and type(reply.get("isUpgradable")) is bool):
             result.update(status="firmware_check_received", update_available=reply["isUpgradable"])
             version = _version(reply.get("version"))
             if reply["isUpgradable"] and version is not None:
                 result["available_version"] = version
             return result
-    except RuntimeError:
+    except (RuntimeError, ValueError):
         pass
     result["warnings"].append("更新の有無は不明です。再送しません。")
     return result

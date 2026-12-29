@@ -115,6 +115,40 @@ class Tests(MockRouterCase):
         self.assertEqual(self.queries, [CHECK_PATH])
         self.assertFalse(self.writes)
 
+    def test_check_requires_connected_wan_before_approval(self):
+        for state in ("connecting", "disconnected", None, True):
+            self.data["/network/wan/0"]["connectivity"] = state
+            first, last = self.perform(dict(kind=CHECK))
+            self.assertTrue(first["isError"])
+            self.assertTrue(last["isError"])
+            self.assertNotIn("private-label", str(first))
+        self.assertFalse(self.queries or self.writes)
+
+    def test_wan_loss_at_confirmation_or_after_check(self):
+        path = "/network/wan/0"
+        original = self.transport
+
+        def drop(req, timeout):
+            if req.full_url.endswith(path) and self.calls.count(("GET", path)) == loss_at:
+                self.data[path]["connectivity"] = "disconnected"
+            return original(req, timeout)
+
+        self.transport = drop
+        self.check = dict(isUpgradable=False)
+        for loss_at in (1, 2):
+            self.calls.clear()
+            self.data[path]["connectivity"] = "connected"
+            code, result = self.launch(["apply-setting", CHECK, *ROUTER, ENABLE, "--confirm"])
+            self.assertNotEqual(code, 0)
+            self.assertEqual(self.queries, [CHECK_PATH] * (loss_at - 1))
+            if loss_at == 1:
+                self.assertIsNone(result)
+            else:
+                self.assertNotIn("update_available", result)
+                self.assertEqual(result["wan_connectivity_after"], "disconnected")
+                self.assertEqual(result["status"], "firmware_check_uncertain")
+        self.assertFalse(self.writes)
+
     def test_bad_or_missing_result(self):
         self.check = dict(isUpgradable=1)
         for timeout in (False, True):

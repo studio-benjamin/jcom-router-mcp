@@ -25,21 +25,42 @@ def routes(source, reads=inventory.CATALOG):
             for suffix in re.findall(r'\.concat\(\w+(?:,"([^"]*)")?\)', call[2]):
                 path += r"[^/?&#]+" + re.escape(suffix)
             index = result.setdefault(call[1].upper(), [])
-            index.append((key, re.compile(path), ".concat(" in call[2]))
+            # GET has no request body. Only compare writes with a literal UI object.
+            literal = source.startswith(",{}", call.end(2))
+            contract = "absent" if call[1] == "get" else "empty_object" if literal else None
+            index.append((key, re.compile(path), ".concat(" in call[2], contract))
             if source[call.end()] != ":":
                 break
             call = HTTP_SITE.match(source, call.end() + 1)
     return result
 
 
+def match_route(index, method, path):
+    candidates = [(key, dynamic, contract) for key, pattern, dynamic, contract
+                  in index.get(method, ()) if pattern.fullmatch(path)]
+    matches = [row for row in candidates if not row[1]] or candidates
+    if len(matches) != 1:
+        return None, None
+    key, _, contract = matches[0]
+    return key, contract
+
+
 def identify(index, method, path):
-    candidates = [(key, dynamic) for key, pattern, dynamic in index.get(method, ()) if pattern.fullmatch(path)]
-    matches = [key for key, dynamic in candidates if not dynamic] or [key for key, _ in candidates]
-    return matches[0] if len(matches) == 1 else None
+    return match_route(index, method, path)[0]
+
+
+def body_matches(contract, data):
+    if contract == "absent":
+        return data is None
+    if contract == "empty_object":
+        return data == b"{}"
+    return contract is None
 
 
 def run(index):
     observed = {"cli": set(), "mcp": set()}
+    checked = {entry: set() for entry in observed}
+    mismatches = {entry: set() for entry in observed}
     original = urllib.request.Request.__init__
     request_code = jcom_router.Router._request.__code__
 
@@ -52,8 +73,12 @@ def run(index):
             frame = frame.f_back
         if frame:
             entry = "mcp" if frame.f_code is jcom_router.mcp.__code__ else "cli"
-            key = identify(index, req.get_method(), req.selector.removeprefix("/api/v1"))
+            key, contract = match_route(index, req.get_method(), req.selector.removeprefix("/api/v1"))
             observed[entry].add(key)
+            if contract:
+                checked[entry].add(key)
+                if not body_matches(contract, req.data):
+                    mismatches[entry].add(key)
 
     with patch.object(socket.socket, "connect", side_effect=AssertionError("offline only")), \
             patch.object(urllib.request.Request, "__init__", record):
@@ -61,7 +86,7 @@ def run(index):
         result = unittest.TextTestRunner(verbosity=0).run(suite)
     if not result.wasSuccessful():
         raise SystemExit(1)
-    return observed
+    return observed, checked, mismatches
 
 
 def main():
@@ -70,18 +95,20 @@ def main():
     args = parser.parse_args()
     source = args.bundle.read_text(encoding="utf-8")
     inspect_bundle(source, inventory.FRONTEND, {})
-    observed = run(routes(source))
+    observed, checked, mismatches = run(routes(source))
     expected = {(r["section"], r["name"]) for r in inventory.coverage()["operations"] if r["status"] != "unverified"}
     report = {}
     for entry, keys in observed.items():
         report[entry] = {
             "matched": len(keys & expected),
+            "body_checked": len(checked[entry]),
+            "body_mismatches": [".".join(k) for k in sorted(mismatches[entry])],
             "missing": [".".join(k) for k in sorted(expected - keys)],
             "unverified": [".".join(k) for k in sorted(keys - expected - {None})],
             "unmatched": None in keys,
         }
     print(json.dumps(report, indent=2))
-    if any(row["missing"] or row["unverified"] or row["unmatched"] for row in report.values()):
+    if any(row["body_mismatches"] or row["missing"] or row["unverified"] or row["unmatched"] for row in report.values()):
         raise SystemExit(1)
 
 

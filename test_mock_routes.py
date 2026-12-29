@@ -3,7 +3,7 @@ import json
 
 from inventory import CATALOG
 from test_existing_change import MockRouterCase, MCP, ROUTER, call
-from verify_mock_routes import identify, routes
+from verify_mock_routes import body_matches, identify, match_route, routes
 
 
 class Tests(MockRouterCase):
@@ -30,3 +30,17 @@ class Tests(MockRouterCase):
         self.assertEqual(identify(index, "POST", "/wifi/1/restart"), ("wifi", "restart"))
         self.assertIsNone(identify(index, "GET", "/wifi/1/restart"))
         self.assertIsNone(identify(index, "POST", "/wifi/1/2/restart"))
+
+    def test_body_contract_follows_selected_route(self):
+        source = ('read:function(e){return Object(G["a"])("get","/wifi/list",{},e)},'
+                  'update:function(e,t){return Object(G["a"])("post","/wifi/".concat(e),t)},'
+                  'reset:function(e){return Object(G["a"])("post","/wifi/reset",{},e)}')
+        index = routes(source, {})
+        self.assertEqual(match_route(index, "GET", "/wifi/list"), (("wifi", "read"), "absent"))
+        self.assertEqual(match_route(index, "POST", "/wifi/reset"), (("wifi", "reset"), "empty_object"))
+        self.assertEqual(match_route(index, "POST", "/wifi/1"), (("wifi", "update"), None))
+        self.assertTrue(body_matches("absent", None))
+        self.assertTrue(body_matches("empty_object", b"{}"))
+        self.assertFalse(body_matches("absent", b"{}"))
+        for payload in (None, b"", b"[]", b'{"active":true}'):
+            self.assertFalse(body_matches("empty_object", payload))

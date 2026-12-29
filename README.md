@@ -226,7 +226,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作189件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計206件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作191件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計208件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -710,6 +710,10 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 | `show_shared_wifi` | 共通SSID名を表示します。周囲の第三者が認証なしで接続する可能性があります |
 | `isolate_shared_wifi` | 端末間分離を有効にします |
 | `restrict_shared_wifi_to_internet` | インターネット専用と端末間分離を有効にします |
+| `disable_shared_wifi_internet_only` | 端末間分離を維持してインターネット専用設定を解除します。第三者がLAN内の機器にアクセスできる可能性があります |
+| `disable_shared_wifi_isolation` | インターネット専用設定が無効のときだけ端末間分離を解除します。第三者が他の端末と通信できる可能性があります |
+
+解除時は両帯域のメインSSIDで管理画面アクセスとアクセス制御が無効で、ルールがなく、分離とインターネット専用設定が共通設定と一致する必要があります。操作ごとに個別の許可が必要です。共通設定以外の帯域別設定やアクセス制御の変化は結果不明として扱います。
 
 名前変更の比較は、起動前にローカル環境変数 `JCOM_SHARED_SSID` に新しい名前を設定し、CLIで `preview-setting rename_shared_wifi` に接続先を指定するか、MCPで `{"kind":"rename_shared_wifi"}` を指定します。英数字・下線・ハイフンの1〜32文字に限り、ゲストを含む両帯域の既存名と大文字小文字を区別せず照合します。名前は引数で渡せません。比較結果にも表示しないため、承認前にローカルで確認してください。
 

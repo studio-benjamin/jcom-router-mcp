@@ -428,3 +428,70 @@ class SharedTests(MockRouterCase):
         self.assertEqual(code, 0)
         self.assertIn("第三者", str(result["warnings"]))
         self.assertEqual(self.writes, [("PUT", STEERING, dict(self.profile, security={"type": "NONE"}))])
+
+    def prepare_release(self, internet_only):
+        current = dict(self.profile, APIsolate=True, internetOnly=internet_only)
+        self.data[STEERING] = current
+        self.after[STEERING] = dict(self.profile, APIsolate=internet_only)
+        for index in range(2):
+            path = f"/wifi/{index}/ssid"
+            detail = dict(current, type="primary", index=0, webUIAccess=False)
+            self.data.update({path: [detail], path + "/0": detail, path + "/0/accessControl": EMPTY})
+
+    def test_shared_release_preserves_isolation(self):
+        self.prepare_release(True)
+        first, last = self.shared_change("disable_shared_wifi_internet_only")
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["after_proposed"], dict(internetOnly=False, APIsolate=True))
+        self.assertIn("LAN", str(preview["warnings"]))
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.after[STEERING], security={"type": "NONE"}))])
+        for index in range(2):
+            self.assertEqual(self.calls.count(("GET", f"/wifi/{index}/ssid/0/accessControl")), 3)
+
+    def test_shared_isolation_release_cli(self):
+        self.prepare_release(False)
+        kind = "disable_shared_wifi_isolation"
+        args = ["apply-setting", kind, *ROUTER]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for other in (self.isolate, "disable_shared_wifi_internet_only", "disable_active_primary_isolation"):
+            self.assertNotEqual(self.launch(args + [ENABLE, FLAG, other, "--confirm"])[0], 0)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + [ENABLE, FLAG, kind, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertFalse(result["restart_requested"])
+        self.assertIn("第三者", str(result["warnings"]))
+        self.assertEqual(self.writes, [("PUT", STEERING, dict(self.profile, security={"type": "NONE"}))])
+
+    def test_shared_release_guards(self):
+        self.prepare_release(True)
+        self.assertTrue(self.shared_change("disable_shared_wifi_isolation")[0]["isError"])
+        kind = "disable_shared_wifi_internet_only"
+        for index in range(2):
+            path = f"/wifi/{index}/ssid/0"
+            for override in (dict(webUIAccess=True), dict(accessControl=True), dict(APIsolate=False),
+                             dict(internetOnly=False)):
+                self.prepare_release(True)
+                self.data[path].update(override)
+                self.assertTrue(self.shared_change(kind)[0]["isError"])
+            self.prepare_release(True)
+            del self.data[path]["webUIAccess"]
+            self.assertTrue(self.shared_change(kind)[0]["isError"])
+            self.prepare_release(True)
+            self.data[path + "/accessControl"] = dict(EMPTY, active=True)
+            self.assertTrue(self.shared_change(kind)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_shared_release_acl_drift(self):
+        self.prepare_release(True)
+        self.stale["/wifi/1/ssid/0/accessControl"] = dict(EMPTY, allow=not EMPTY["allow"])
+        self.assertTrue(self.shared_change("disable_shared_wifi_internet_only")[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_shared_release_uncertain_readback(self):
+        self.prepare_release(True)
+        self.after[STEERING] = self.profile
+        _, last = self.shared_change("disable_shared_wifi_internet_only")
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)

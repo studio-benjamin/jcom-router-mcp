@@ -25,7 +25,9 @@ FIELDS.update(dict.fromkeys(LIVE, ("interface_id",)))
 FIELDS[LIVE_HIDDEN] = ("interface_id", "active")
 
 SHARED_RENAME = "rename_shared_wifi"
-SHARED_SWITCHES = {"isolate_shared_wifi": ("APIsolate", True),
+SHARED_RELEASE = {"disable_shared_wifi_isolation": "APIsolate", "disable_shared_wifi_internet_only": "internetOnly"}
+SHARED_SWITCHES = {**{kind: (key, False) for kind, key in SHARED_RELEASE.items()},
+                   "isolate_shared_wifi": ("APIsolate", True),
                    "restrict_shared_wifi_to_internet": ("internetOnly", True),
                    "hide_shared_wifi": ("hiddenSSID", True), "show_shared_wifi": ("hiddenSSID", False)}
 SHARED = (*SHARED_SWITCHES, SHARED_RENAME)
@@ -47,7 +49,7 @@ def _payload(profile):
     return dict(profile, security={"type": "NONE"})
 
 
-def _shared_state(request, catalog):
+def _shared_state(request, catalog, kind):
     profile = request(catalog[SHARED_READ]["path"], auth=True)
     _check(profile)
     required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
@@ -60,7 +62,7 @@ def _shared_state(request, catalog):
     radios, state = wifi_restart.radio_state(request, catalog, ssid_lists=lists)
     if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
         raise ValueError("有効な2.4GHzと5GHzの2帯域だけに対応しています。")
-    details = []
+    details, controls = [], []
     for radio, rows in zip(radios, lists):
         for row in rows:
             _check(row)
@@ -72,10 +74,18 @@ def _shared_state(request, catalog):
                 or detail.get("securityType", "NONE") != "NONE" or detail.get("password") not in (None, "")
                 or detail.get("name") != profile["name"]):
             raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
+        if kind in SHARED_RELEASE:
+            acl = request(f'/wifi/{radio["interface_id"]}/ssid/0/accessControl', auth=True)
+            _check(acl)
+            access = access_summary(acl)
+            if (detail.get("webUIAccess") is not False or detail.get("accessControl", False) is not False
+                    or access["active"] or access["rule_count"]):
+                raise ValueError("両帯域で管理画面アクセス・アクセス制御が無効でルールがないことを確認してください。")
+            controls.append(snapshot(acl))
         details.append(detail)
     # Keep lists only in the transient state. Only digests enter the approval plan.
     return dict(profile=profile, context=state["context"], radios=[r["radio"] for r in state["records"]],
-                details=details, lists=lists)
+                details=details, lists=lists, controls=controls)
 
 
 def _new_name(lists, variable):
@@ -91,7 +101,7 @@ def _new_name(lists, variable):
 
 
 def preview_shared(request, catalog, kind, capture):
-    state = _shared_state(request, catalog)
+    state = _shared_state(request, catalog, kind)
     profile = state["profile"]
     expected = deepcopy(state)
     if kind == SHARED_RENAME:
@@ -107,7 +117,14 @@ def preview_shared(request, catalog, kind, capture):
         edits, warning = profile_switch(profile, key, value)
         expected["profile"].update(edits)
         before, after = {field: profile[field] for field in edits}, edits
-        if key == "hiddenSSID":
+        if kind in SHARED_RELEASE:
+            if any(detail.get(field) is not profile[field] for detail in state["details"]
+                   for field in ("APIsolate", "internetOnly")):
+                raise ValueError("両帯域の端末間分離とインターネット専用設定が共通設定と一致しません。")
+            warning = ("端末間分離は維持します。両帯域で第三者がLAN内の機器にアクセスできる可能性があります。"
+                       if key == "internetOnly" else
+                       "両帯域で端末間分離を解除します。第三者が他の端末と通信できる可能性があります。")
+        elif key == "hiddenSSID":
             warning = ("非表示にしても認証の代わりにはなりません。端末の再設定が必要になる場合があります。"
                        if value else "認証なしのSSID名が周囲の端末に表示され、第三者が接続する可能性があります。")
     if capture is not None:
@@ -228,7 +245,7 @@ def execute(request, catalog, plan, result, body):
         pass
     try:
         if result["kind"] in SHARED:
-            actual = _shared_state(request, catalog)
+            actual = _shared_state(request, catalog, result["kind"])
         else:
             actual = _read(request, catalog, result["before"]["interface_id"], live=result["kind"] in LIVE)
         result["settings_match"] = snapshot(actual) == plan.expected

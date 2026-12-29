@@ -67,8 +67,23 @@ class UIEvidenceTests(unittest.TestCase):
         self.assertIsNone(rows["led_update"]["mapped_ui_call_sites"])
         self.assertIsNotNone(rows["led_update"]["frontend_arguments"])
         self.assertIsNone(rows["managed_services_trust_computer_delete"]["mapped_ui_call_sites"])
-        self.assertTrue(all("mapped_ui_call_sites" not in r for r in coverage()["operations"]
-                            if r["status"] != "unverified"))
+        operations = coverage()["operations"]
+        self.assertTrue(all("mapped_ui_call_sites" in row for row in operations))
+        counts = {(row["section"], row["name"]): row["mapped_ui_call_sites"] for row in operations}
+        self.assertEqual(counts["gateway", "restore"], 1)
+        self.assertIsNone(counts["wifi", "restore"])
+        self.assertEqual(counts["wifi", "ssid_bandsteering_update"], 4)
+        self.assertEqual(counts["security", "firewall_ipv4_rule_delete"], 0)
+
+    def test_dollar_import_and_section_collision(self):
+        from verify_frontend import inspect_ui_calls
+        store = self.store.replace("wifi.form.edit", "gateway.form.restore").replace(
+            "function(e,t){var a=t.options", "function(e){var a=t.options")
+        screen = self.screen.replace('y=a("2f62")', '$=a("2f62")').replace('Object(y', 'Object($')
+        result = inspect_ui_calls(store + screen, {}, catalog=CATALOG)
+        self.assertEqual(result, {"gateway": {"restore": 2}, "wifi": {"restore": None, "edit": None}})
+        with self.assertRaises(ValueError):
+            inspect_ui_calls(store.replace("gateway.form", "other.form") + screen, {}, catalog=CATALOG)
 
 
 class BindingTests(unittest.TestCase):

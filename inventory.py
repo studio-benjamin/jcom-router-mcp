@@ -328,12 +328,12 @@ def coverage(section=None, screen=None, *, unverified_only=False):
                 entry = {"section": group, "name": name, "method": method, "status": status}
                 if status == "unverified":
                     entry["reason"] = UNVERIFIED[group][name]
-                    entry["mapped_ui_call_sites"] = FRONTEND_UI_CALLS.get(name)
                     entry["frontend_bindings"] = deepcopy(FRONTEND_BINDINGS[name])
                     arguments = FRONTEND_ARGUMENTS[name]
                     entry["frontend_arguments"] = list(arguments) if arguments is not None else None
                 elif unverified_only:
                     continue
+                entry["mapped_ui_call_sites"] = FRONTEND_UI_CALLS[group][name]
                 operations.append(entry)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,

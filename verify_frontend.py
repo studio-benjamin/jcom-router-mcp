@@ -45,14 +45,20 @@ def inspect_bundle(source, catalog, pending):
 # This build imports Vuex and the action constants separately. Short export
 # keys are reused by unrelated modules, so never search for a key globally.
 MODULE = re.compile(r'(?:^|[,{])"?[a-f0-9]{4}"?:function\(e,t,a\)\{')
-IMPORT = re.compile(r'\b(\w+)=(?:\((?:a\("\w+"\),)+)?a\("(7921|2f62)"\)')
-MAP = re.compile(r'Object\((\w+)\["b"\]\)\(\{([^{}]*)\}\)')
-BIND = re.compile(r'(?:^|,)([A-Z][A-Z0-9_]+):(\w+)\["(\w+)"\](?=,|$)')
+IMPORT = re.compile(r'(?<![\w$])([\w$]+)=(?:\((?:a\("\w+"\),)+)?a\("(7921|2f62)"\)')
+MAP = re.compile(r'Object\(([\w$]+)\["b"\]\)\(\{([^{}]*)\}\)')
+BIND = re.compile(r'(?:^|,)([A-Z][A-Z0-9_]+):([\w$]+)\["(\w+)"\](?=,|$)')
 
 
-def inspect_ui_calls(source, fields):
+def inspect_ui_calls(source, fields, *, catalog=None):
     """Count direct mapped method call sites only, never execute or emit JS."""
     keys = {}
+    sections = {}
+    if catalog is not None:
+        for section, verbs in catalog.items():
+            for names in verbs.values():
+                for name in names:
+                    sections.setdefault(name, []).append(section)
     modules = MODULE.split(source)
     for module in modules:
         if 'a("7921")' not in module:
@@ -60,14 +66,23 @@ def inspect_ui_calls(source, fields):
         imports = {alias: key for alias, key in IMPORT.findall(module)}
         for call in CALL.finditer(module):
             name = call[1]
-            if name not in fields:
-                continue
+            if catalog is None:
+                if name not in fields:
+                    continue
+            else:
+                # The store namespace can differ from the HTTP section.
+                # Only use it to disambiguate names shared across sections.
+                groups = sections.get(name, [])
+                group = groups[0] if len(groups) == 1 else call[0].split(".")[1]
+                if groups.count(group) != 1:
+                    raise ValueError("APIの分類を特定できません。")
+                name = (group, name)
             start = module.rfind('Object(R["a"])', max(0, call.start() - 400), call.start())
-            action = re.match(r'Object\(R\["a"\]\)\(\w+,(\w+)\["(\w+)"\],function\(e,t\)', module[start:call.start()])
+            action = re.match(r'Object\(R\["a"\]\)\(\w+,(\w+)\["(\w+)"\],function\(e(?:,t)?\)', module[start:call.start()])
             if not action or imports.get(action[1]) != "7921" or action[2] in keys:
                 raise ValueError("内部処理の識別子を一意に確認できません。")
             keys[action[2]] = name
-    if set(keys.values()) != {name for name, args in fields.items() if args is not None}:
+    if catalog is None and set(keys.values()) != {name for name, args in fields.items() if args is not None}:
         raise ValueError("内部処理とAPI呼び出しの対応が一致しません。")
 
     evidence = {}
@@ -90,6 +105,9 @@ def inspect_ui_calls(source, fields):
                 name = keys[key]
                 sites = len(re.findall(r'\.' + re.escape(method) + r'\(', module))
                 evidence[name] = evidence.get(name, 0) + sites
+    if catalog is not None:
+        return {group: {name: evidence.get((group, name)) for names in verbs.values() for name in names}
+                for group, verbs in catalog.items()}
     return evidence
 
 
@@ -173,13 +191,18 @@ def main():
             return
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")
-        if calls != load("frontend_ui_calls.json"):
+        all_calls = inspect_ui_calls(source, {}, catalog=catalog)
+        counts = [n for section in all_calls.values() for n in section.values()]
+        if all_calls != load("frontend_ui_calls.json"):
             raise ValueError("画面メソッドの呼び出し記録が一致しません。")
         if fields != load("frontend_arguments.json"):
             raise ValueError("引数の記録が一致しません。")
     except (OSError, ValueError):
         parser.error("管理画面JSとAPI定義または引数の記録を照合できません。版とファイルを確認してください。")
     print(json.dumps({"definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+                      "with_ui_call": sum(bool(n) for n in counts),
+                      "mapped_without_ui_call": counts.count(0),
+                      "without_ui_mapping": counts.count(None),
                       "pending_with_ui_call": sum(count > 0 for count in calls.values()),
                       "pending_mapped_without_ui_call": sum(count == 0 for count in calls.values()),
                       "pending_with_call": sum(v is not None for v in fields.values()),

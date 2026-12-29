@@ -5,6 +5,15 @@ from test_existing_change import MockRouterCase, call
 
 
 class Tests(MockRouterCase):
+    def test_all_ui_evidence_offline(self):
+        code, data = self.launch(["coverage"])
+        reply, = self.launch(["mcp"], call("get_router_coverage", {}))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), data)
+        counts = [row["mapped_ui_call_sites"] for row in data["operations"]]
+        self.assertEqual((sum(bool(n) for n in counts), counts.count(0), counts.count(None)), (147, 5, 126))
+        self.assertFalse(self.calls)
+
     def test_exact_reason_index(self):
         all_rows = coverage()["operations"]
         pending = [row for row in all_rows if row["status"] == "unverified"]

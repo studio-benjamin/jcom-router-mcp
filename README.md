@@ -235,13 +235,13 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 例えば `log_clear` はログ名の指定あり・なしでURLが分かれ、どちらも第3引数は空のオブジェクトです。`managed_sites_trust_computer_delete` は第3引数に `options` を渡しています。ログの消去範囲や対象端末のIDは未確認で、どちらも実行できません。
 
-未確認の各行の [`mapped_ui_call_sites`](frontend_ui_calls.json) は、同じJSモジュールで画面メソッドに割り当てた処理を直接呼ぶ箇所の数です。実行回数や利用可否を表しません。
+CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`mapped_ui_call_sites`](frontend_ui_calls.json) は、同じJSモジュールで画面メソッドに割り当てた処理を直接呼ぶ箇所の数です。実行回数や利用可否を表しません。
 
 | 値 | 保存済みの2.1.5のコードから確認できた範囲 |
 |---|---|
-| 1以上 | 本人確認 `user_validate` と管理者パスワード変更 `change_password` は各1か所 |
-| 0 | `privacy_policy_set` と `restartIfList` は画面メソッドへの割り当てのみ確認。直接呼び出す箇所は未特定 |
-| `null` | 対応する画面メソッドへの割り当てを特定できなかったもの。内部処理の有無は `frontend_arguments` で区別 |
+| 1以上 | 147件で直接呼び出しを確認。未確認APIでは本人確認 `user_validate` と管理者パスワード変更 `change_password` は各1か所 |
+| 0 | `privacy_policy_get`、`privacy_policy_set`、`restartIfList`、`firewall_ipv4_rule_delete`、`ftp_get` は割り当てのみ確認 |
+| `null` | 126件で画面メソッドへの割り当てを特定できません。未確認APIでは内部処理の有無を `frontend_arguments` で区別 |
 
 この照合は保存したJSのVuexマッピングとメソッド呼び出しの記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
 

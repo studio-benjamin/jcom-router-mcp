@@ -6,6 +6,33 @@ TYPES = {"all": 0, "sites": 1, "services": 2, "devices": 3}
 QUERIES = {"REPORTS": "generate_parental_report", "CAPTCHA": "get_login_captcha"}
 
 
+CAPTCHA_PATH = "/gateway/users/login_captcha"
+CAPTCHA_CHANGE = "set_login_captcha"
+
+
+def captcha_status(request):
+    reply = request(CAPTCHA_PATH, {}, auth=True, method="POST")
+    if (not isinstance(reply, dict) or type(reply.get("captcha_use")) is not bool
+            or reply.get("error") or reply.get("success", True) is not True):
+        raise ValueError("画像認証の状態が不明です。")
+    return {"active": reply["captcha_use"]}
+
+
+def preview_captcha(request, change, capture):
+    if set(change) != {"kind", "active"} or type(change["active"]) is not bool:
+        raise ValueError("画像認証の有効・無効だけを指定してください。")
+    before = captcha_status(request)
+    after = {"active": change["active"]}
+    if capture is not None:
+        capture.update(original=before, expected=after)
+    warning = ("有効化後はCLI・MCPで再ログインできなくなる可能性があります。"
+               if change["active"] else "無効化するとログイン時の保護が弱まります。")
+    return {"kind": CAPTCHA_CHANGE, "before": before, "after_proposed": after,
+            "status": "already_configured" if before == after else "preview_only",
+            "write_attempted": False, "changes_applied": False, "can_apply": False,
+            "write_verified_on_device": False, "warnings": [warning]}
+
+
 def validate(screen, options):
     if screen == "HOMEPAGE" and isinstance(options, dict) and set(options) == {"lan_ipv4"}:
         if not ip_address({"ipAddress": options["lan_ipv4"]}):
@@ -49,10 +76,7 @@ def read(request, screen, title, firmware, options):
             if screen == "REPORTS":
                 panels[operation] = _report(request, **options)
             else:
-                reply = request("/gateway/users/login_captcha", {}, auth=True, method="POST")
-                if not isinstance(reply, dict) or type(reply.get("captcha_use")) is not bool:
-                    raise ValueError("画像認証の状態が不明です。")
-                panels[operation] = {"active": reply["captcha_use"]}
+                panels[operation] = captcha_status(request)
         except (ValueError, RuntimeError):
             unavailable.append(operation)
     return {"screen": screen, "title": title, "panels": panels, "unavailable": unavailable,

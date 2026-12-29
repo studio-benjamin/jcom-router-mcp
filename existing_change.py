@@ -14,6 +14,7 @@ import wireless
 import wps
 import channel_usage
 import connected_devices
+import screen_queries
 import firmware_settings
 import dhcp
 import link_diagnostics
@@ -85,6 +86,9 @@ def _setting_plan(change, data):
     if kind in wan_settings.FIELDS:
         return Plan(data["endpoint"], "PUT", data["body"], wan_settings.WAN,
                     data["original"], data["expected"], data.get("identity", []))
+    if kind == screen_queries.CAPTCHA_CHANGE:
+        return Plan(screen_queries.CAPTCHA_PATH, "PUT", {"captcha_use": change["active"]},
+                    screen_queries.CAPTCHA_PATH, data["original"], data["expected"], [])
     path = CATALOG[READS[kind]]["path"]
     if kind == connected_devices.RENAME:
         return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])
@@ -218,7 +222,9 @@ class ChangeSession:
             return result
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
-            if change["kind"] == connected_devices.RENAME:
+            if change["kind"] == screen_queries.CAPTCHA_CHANGE:
+                actual = screen_queries.captcha_status(request)
+            elif change["kind"] == connected_devices.RENAME:
                 actual = connected_devices.read(request, CATALOG)
             elif change["kind"] in wireless.RADIO_FIELDS:
                 actual = wireless.radio_state(request, CATALOG, change["interface_id"])

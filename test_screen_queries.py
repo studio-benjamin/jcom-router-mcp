@@ -3,8 +3,9 @@ import json
 from unittest.mock import Mock
 
 from inventory import coverage, read_screen
-from test_existing_change import MockRouterCase, MCP, ROUTER, call
+from test_existing_change import MockRouterCase, MCP, ROUTER, call, ENABLE, approval, preview
 
+CHANGE = {"kind": "set_login_captcha", "active": True}
 REPORT = "/security/parentalControl/generate"
 CAPTCHA = "/gateway/users/login_captcha"
 DEFAULT = "/gateway/users/web/checkDefault"
@@ -22,11 +23,23 @@ class Tests(MockRouterCase):
 
     def transport(self, req, timeout):
         path = req.full_url.split("/api/v1")[1]
+        if path == CAPTCHA and req.get_method() == "PUT":
+            self.assertEqual(req.get_header("Access-token"), "fake-token")
+            self.writes.append(("PUT", path, json.loads(req.data)))
+            if self.fail_write:
+                raise TimeoutError()
+            return io.BytesIO(b"{}")
         if path in (REPORT, CAPTCHA, DEFAULT):
             self.assertEqual(req.get_method(), "POST")
             self.assertEqual(req.get_header("Access-token"), "fake-token")
             self.queries.append((path, json.loads(req.data)))
-            return io.BytesIO(json.dumps(self.data[path]).encode())
+            value = self.data[path]
+            if path == CAPTCHA:
+                if self.writes:
+                    value = self.after.get(path, value)
+                elif len(self.queries) > 1:
+                    value = self.stale.get(path, dict(value, token="private-label-2"))
+            return io.BytesIO(json.dumps(value).encode())
         return super().transport(req, timeout)
 
     def screen(self, name, **options):
@@ -93,9 +106,62 @@ class Tests(MockRouterCase):
         self.assertNotIn("private-label", json.dumps(result))
         self.assertEqual(request.call_count, 1)
 
+    def test_cli_captcha_preview_and_apply(self):
+        args = ["set_login_captcha", *ROUTER, "--active", "on"]
+        code, result = self.launch(["preview-setting", *args])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["before"], {"active": False})
+        self.assertEqual(result["after_proposed"], {"active": True})
+        self.assertFalse(self.writes)
+        self.after[CAPTCHA] = {"captcha_use": True}
+        code, result = self.launch(["apply-setting", *args, ENABLE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertFalse(result["write_verified_on_device"])
+        self.assertEqual(self.writes, [("PUT", CAPTCHA, {"captcha_use": True})])
+        self.assertEqual(self.queries, [(CAPTCHA, {})] * 4)
+
+    def test_mcp_captcha_disable_and_reject_replay(self):
+        self.data[CAPTCHA]["captcha_use"] = True
+        self.after[CAPTCHA] = {"captcha_use": False, "captcha": "private-label"}
+        first, second, replay = self.launch(MCP + [ENABLE], preview(dict(CHANGE, active=False)),
+                                            approval(), approval())
+        self.assertIn("保護", json.loads(first["content"][0]["text"])["warnings"][0])
+        self.assertTrue(json.loads(second["content"][0]["text"])["changes_applied"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", CAPTCHA, {"captcha_use": False})])
+        self.assertEqual(self.queries, [(CAPTCHA, {})] * 3)
+
+    def test_captcha_reject_invalid_noop_and_stale(self):
+        for change in (dict(CHANGE, active=1), dict(CHANGE, token="private-label")):
+            result, = self.launch(MCP, preview(change))
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.queries)
+        result, = self.launch(MCP, preview(dict(CHANGE, active=False)))
+        self.assertNotIn("preview_id", json.loads(result["content"][0]["text"]))
+        self.queries.clear()
+        self.stale[CAPTCHA] = {"captcha_use": True}
+        self.assertTrue(self.apply(CHANGE)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_captcha_requires_opt_in_and_confirmation(self):
+        for args, action in [(MCP, approval()), (MCP + [ENABLE], approval(confirm=False))]:
+            _, result = self.launch(args, preview(CHANGE), action)
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_captcha_timeout_and_invalid_readback_no_retry(self):
+        self.fail_write = True
+        self.after[CAPTCHA] = {"captcha_use": True, "error": "private-label"}
+        result = json.loads(self.apply(CHANGE)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertFalse(result["write_response_received"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.queries, [(CAPTCHA, {})] * 3)
+
     def test_coverage(self):
         ops = {o["name"]: o["status"] for o in coverage()["operations"]}
         self.assertEqual(ops["get_login_captcha"], "experimental_read")
         self.assertEqual(ops["generate_parental_report"], "experimental_read")
         self.assertEqual(ops["download_parental_report"], "unverified")
-        self.assertEqual(ops["login_captcha_update"], "unverified")
+        self.assertEqual(ops["login_captcha_update"], "experimental_change")

@@ -119,6 +119,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     if kind in dlna.ACTIONS:
         return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:
+        if capture is not None:
+            capture["mode_device"] = device
         return operation_mode.preview(request, catalog[operation_mode.READ]["path"], kind, capture)
     if kind in wifi_defaults.ACTIONS:
         return wifi_defaults.preview(request, catalog, change, capture, device)
@@ -171,7 +173,8 @@ def execute(request, catalog, plan, result, captured, fetch=None):
     if result["kind"] == guest_delete.KIND:
         return guest_delete.execute(request, plan, result)
     if result["kind"] in operation_mode.TARGETS:
-        return operation_mode.execute(request, plan, result)
+        return operation_mode.execute(request, plan, result, catalog["about"]["path"],
+                                      lambda about: identity(about) == captured["mode_device"])
     if result["kind"] in wifi_defaults.ACTIONS:
         return wifi_defaults.execute(request, catalog, plan, result, identity)
     if result["kind"] in wan_connection.ACTIONS:

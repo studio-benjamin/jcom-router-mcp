@@ -949,7 +949,7 @@ CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_
 
 **管理IPの変更・通信断・再起動に備えて、現地で復旧できる環境でのみ使用してください。** HTTPSで `preview-setting` または `preview_router_setting` に操作名だけを指定します。既定はdry-runです。送信には `--enable-experimental-changes` に加え、起動時に `--enable-device-action` で切り替え先に対応する操作名を指定します。CLIでは `apply-setting` に `--confirm` と対話入力 `APPLY`、MCPでは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
 
-機器・利用者・動作モード設定を再照合し、PUTを1回、読み戻しを1回行います。`operation_mode_observed` は送信に応答があり、設定表示が期待どおりになったことを示します。実際の動作や通信復旧は未確認です。応答不明や設定の不一致は `operation_mode_uncertain` です。追加の再起動要求や再送は行いません。
+機器・利用者・動作モード設定を再照合し、PUTを1回送信します。送信後に機器情報を1回取得し、機種・ファームウェア・機器識別情報が一致した場合だけ動作モードを1回読み戻します。`same_device` が false（別機器）または null（確認不能）なら読み戻しを中止し、`mode_matches` は null のままです。`operation_mode_observed` は送信時にエラーがなく、同じ機器の設定表示が期待どおりになったことを示します。実際の動作や通信復旧は未確認です。応答不明や設定の不一致は `operation_mode_uncertain` です。追加の再起動要求や再送は行いません。
 
 ### WAN 0のブリッジ切り替え（実験機能・実機書込未検証）
 

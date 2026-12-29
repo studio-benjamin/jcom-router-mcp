@@ -1,4 +1,5 @@
 """Read known OperationMode values. Only standalone router and AP forms are writable."""
+from audit import response_ok
 from state_snapshot import snapshot
 
 READ = "qmode_get"
@@ -19,8 +20,8 @@ def _radio_summary(rows):
         return None
     radios = {}
     for row in rows:
-        radio = row.get("radio") if isinstance(row, dict) else None
-        if not isinstance(radio, dict):
+        radio = row.get("radio") if response_ok(row) else None
+        if not response_ok(radio):
             return None
         index = radio.get("index")
         if (type(index) is not int or index not in range(3) or index in radios
@@ -36,9 +37,8 @@ def standalone_router(data):
 
 
 def describe(data):
-    operation = data.get("operation") if isinstance(data, dict) else None
-    if (not isinstance(operation, str) or "error" in data or data.get("errors")
-            or data.get("success", True) is not True):
+    operation = data.get("operation") if response_ok(data) else None
+    if not isinstance(operation, str):
         return {"format_unavailable": True}
     if operation in READ_ONLY_MODES:
         return {"operation": operation, "standalone_form_supported": False,
@@ -71,23 +71,30 @@ def preview(request, path, kind, capture):
                 warnings=[warning + "管理IPの変更・通信断・再起動に備え、現地での復旧手段を確保してください。"])
 
 
-def execute(request, plan, result):
+def execute(request, plan, result, about_path, same_device):
     result.update(status="operation_mode_uncertain", write_attempted=True, changes_applied=None,
-                  write_response_received=False, mode_matches=None, reboot_requested=False)
+                  write_response_received=False, same_device=None, mode_matches=None, reboot_requested=False)
     accepted = False
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
+    try:
+        result["same_device"] = same_device(request(about_path, auth=True))
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if not result["same_device"]:
+        result["warnings"].append("同一機器と確認できないため動作モードの読み戻しを中止しました。再送や再起動をせず現地で確認してください。")
+        return result
     try:
         data = request(plan.read_path, auth=True)
         after = describe(data)
         result["after"] = after
         if after.get("standalone_form_supported"):
             result["mode_matches"] = snapshot(data) == plan.expected
-    except RuntimeError:
+    except (RuntimeError, ValueError, RecursionError):
         pass
     if accepted and result["mode_matches"]:
         result.update(status="operation_mode_observed", changes_applied=True)

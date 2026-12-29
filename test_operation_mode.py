@@ -36,11 +36,52 @@ class Tests(MockRouterCase):
         self.assertEqual(preview["after_proposed"], {"operation": "ap"})
         result = json.loads(second["content"][0]["text"])
         self.assertEqual(result["status"], "operation_mode_observed")
+        self.assertTrue(result["same_device"])
         self.assertFalse(result["reboot_requested"])
         self.assertFalse(result["write_verified_on_device"])
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("PUT", MODE, ACCESS)])
         self.assertEqual(self.calls[-2], ("GET", MODE))
+
+    def test_unknown_or_different_router_stops_mode_readback(self):
+        about = self.data["/gateway/about"]
+        for reply, expected in ((None, None), (dict(about, serialNo="different"), False),
+                                (dict(about, failure=True), None), (dict(about, errorCode=1), None)):
+            self.writes.clear()
+            self.calls.clear()
+            self.after["/gateway/about"] = reply
+            _, second, replay = self.change_mode()
+            result = json.loads(second["content"][0]["text"])
+            self.assertEqual(result["status"], "operation_mode_uncertain")
+            self.assertIs(result["same_device"], expected)
+            self.assertIsNone(result["changes_applied"])
+            self.assertIsNone(result["mode_matches"])
+            self.assertNotIn("after", result)
+            self.assertNotIn("private-label", str(second))
+            self.assertEqual(self.calls.count(("GET", MODE)), 2)
+            self.assertTrue(replay["isError"])
+            self.assertEqual(self.writes, [("PUT", MODE, ACCESS)])
+
+    def test_cli_failed_response_despite_matching_mode(self):
+        transport = self.transport
+        def mixed(req, timeout):
+            reply = transport(req, timeout)
+            return io.BytesIO(b'{"success":true,"errorCode":1}') if req.get_method() == "PUT" else reply
+        self.transport = mixed
+        code, result = self.launch(["apply-setting", AP, *ADDRESS, ENABLE, FLAG, AP, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertTrue(result["same_device"] and result["mode_matches"])
+        self.assertEqual(result["status"], "operation_mode_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_mesh_failed_radio_data_stays_unknown(self):
+        from operation_mode import describe
+        radio = dict(index=0, active=True)
+        for marker in (dict(errorCode=1), dict(failure=True), dict(errors=[])):
+            self.assertEqual(describe(dict(marker, operation="mesh router")), {"format_unavailable": True})
+            for row in (dict(marker, radio=radio), dict(radio=dict(marker, **radio))):
+                self.assertIsNone(describe(dict(operation="mesh router", mine=[row]))["configured_radios"])
 
     def test_router_cli(self):
         self.data[MODE], self.after[MODE] = ACCESS, BASE

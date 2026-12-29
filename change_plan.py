@@ -1,9 +1,67 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
+from ipaddress import IPv4Address, IPv4Network
+
 from audit import ip_address, rows, ports
 import port_trigger
 import forward_presets
 
 KINDS=("reserve_ip","add_static_forward")
+
+
+def _reservation_target(res, current, target, devices):
+    """Check both addresses before moving a connected client to an unused lease."""
+    if not ip_address({"ipAddress": target}):
+        raise ValueError("予約先にはLAN内のIPv4を指定してください。")
+    try:
+        lan = res["lan"]["ipv4"]
+        router = IPv4Address(lan["ipAddress"])
+        network = IPv4Network(f"{router}/{lan['subnet']}", strict=False)
+        dhcp = lan["dhcp"]
+        first, last = IPv4Address(dhcp["startIP"]), IPv4Address(dhcp["endIP"])
+        address = IPv4Address(target)
+        valid = (all(isinstance(v, str) for v in (lan["ipAddress"], lan["subnet"], dhcp["startIP"], dhcp["endIP"]))
+                 and dhcp["active"] is True and first in network and last in network
+                 and first <= address <= last and address not in (router, network.network_address, network.broadcast_address)
+                 and IPv4Address(current) in network and address.packed[:3] == router.packed[:3]
+                 and 1 <= address.packed[3] <= 254)
+    except (ValueError, TypeError, KeyError):
+        valid = False
+    if not valid:
+        return "有効なDHCP配布範囲と管理画面で指定できる予約先を確認してください。"
+    if current == target:
+        return None
+    if len(devices) != 1:
+        return "現在の端末を一意に確認できません。"
+    client = devices[0]
+    mac = client.get("macAddress")
+    if not isinstance(mac, str) or type(client.get("id")) is not int or client["id"] < 0:
+        return "現在の端末の識別情報が不明です。"
+    for table in (res.get("reservation"), res.get("forwarded"), res.get("dmz")):
+        if (not isinstance(table, dict) or "error" in table or table.get("errors")
+                or table.get("success", True) is not True or type(table.get("active")) is not bool):
+            return "予約・転送・DMZの設定を確認できません。"
+    for entries in (res["reservation"].get("rules"), res["forwarded"].get("rules"), res["devices"], res["upnp"]):
+        if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+            return "既存予約・転送・端末の一覧を確認できません。"
+    dmz = res["dmz"]
+    if dmz["active"] and (not ip_address({"ipAddress": dmz.get("destination")})
+                          or dmz["destination"] in (current, target)):
+        return "現在のIPまたは予約先のDMZ設定を確認してください。"
+    for entry in rows(res["devices"]):
+        if entry is client:
+            continue
+        if (not ip_address(entry) or entry.get("ipAddress") in (current, target) or entry.get("id") == client["id"]
+                or str(entry.get("macAddress", "")).lower() == mac.lower()):
+            return "接続端末一覧に重複または使用中のIPがあります。"
+    for entry in rows(res["reservation"]):
+        if (not ip_address(entry) or entry["ipAddress"] in (current, target)
+                or entry.get("deviceId") == client["id"] or str(entry.get("macAddress", "")).lower() == mac.lower()):
+            return "既存の予約があります。新規追加では変更できません。"
+    for entry in rows(res["forwarded"]) + rows(res["upnp"]):
+        if not ip_address(entry) or entry["ipAddress"] in (current, target):
+            return "現在のIPまたは予約先に常設転送・UPnPの依存関係がある可能性があります。"
+    return None
+
 
 def preview(res, change):
     if not isinstance(change, dict) or change.get("kind") not in KINDS:
@@ -17,6 +75,8 @@ def preview(res, change):
         return result
     kind=change["kind"]
     expected={"kind","lan_ipv4"}|({"external_port","internal_port","protocol"} if kind=="add_static_forward" else set())
+    if kind == "reserve_ip" and "reserved_ipv4" in change:
+        expected.add("reserved_ipv4")
     if kind == "add_static_forward" and "external_port_end" in change:
         expected.add("external_port_end")
     if set(change)!=expected:
@@ -39,12 +99,19 @@ def preview(res, change):
     result={"changes_applied":False,"operation":kind,"lan_ipv4":ip,"before":found,
             "status":"review","warnings":notes}
     if kind=="reserve_ip":
+        target = change.get("reserved_ipv4", ip)
+        if "reserved_ipv4" in change:
+            blocker = _reservation_target(res, ip, target, devs)
+            if blocker:
+                notes.append(blocker)
         if reservation:
             result["status"]="review" if notes else "already_configured"
         else:
             result["status"]="review" if notes else "ready_for_manual_apply"
             notes.append("公式アプリで初回IP予約を行うと再起動する場合があります。")
-        result["after_proposed"]={"reserve_current_ip":True}
+        result["after_proposed"]={"reserve_current_ip":target == ip}
+        if target != ip:
+            result["after_proposed"]["reserved_ipv4"] = target
         return result
 
     a,b,proto=change["external_port"],change["internal_port"],change["protocol"]

@@ -133,7 +133,7 @@ def prepare(res, change, firmware):
         result["request_body_preview"] = None
     elif kind == "reserve_ip":
         result["request_body_preview"] = {"rule": {
-            "macAddress": "<locally resolved, withheld>", "ipAddress": ip,
+            "macAddress": "<locally resolved, withheld>", "ipAddress": change.get("reserved_ipv4", ip),
             "deviceId": "<locally resolved, withheld>", "deviceName": "<locally resolved, withheld>"}}
     else:
         proposed = result["after_proposed"]
@@ -169,7 +169,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
     ip = result["lan_ipv4"]
     device = next(d for d in snapshot["devices"] if d.get("connected") is True and d.get("ipAddress") == ip)
     if kind == "reserve_ip":
-        body = {"rule": {"macAddress": device["macAddress"], "ipAddress": ip,
+        body = {"rule": {"macAddress": device["macAddress"], "ipAddress": result["request_body_preview"]["rule"]["ipAddress"],
                          "deviceId": device["id"], "deviceName": device["name"]}}
         table = "reservation"
         def matches(row):

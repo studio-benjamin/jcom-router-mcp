@@ -216,8 +216,13 @@ class Router:
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
                     if isinstance(change, dict) and change.get("kind") in ("add_static_forward", *FORWARD_EDITS):
                         snapshot["triggers"] = self._request(CATALOG[port_trigger.READ]["path"], auth=True)
-                    if prepare_change or apply_change or rule_preview:
+                    explicit_reservation = (isinstance(change, dict) and change.get("kind") == "reserve_ip"
+                                            and "reserved_ipv4" in change)
+                    if explicit_reservation:
+                        snapshot["dmz"] = self._request(CATALOG["dmz_get"]["path"], auth=True)
+                    if prepare_change or apply_change or rule_preview or explicit_reservation:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
+                    if prepare_change or apply_change or rule_preview:
                         software=res["about"].get("software")
                         firmware=software.get("version") if isinstance(software,dict) else None
                         if rule_preview and changes is not None:
@@ -487,11 +492,11 @@ LIVE = (
     SETTING_PREVIEW,
     RULE_PREVIEW,
     tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
-         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
+         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"reserved_ipv4":{"type":"string","format":"ipv4"},"external_port":PORT,
           "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
           "service_preset":{"enum":list(forward_presets.PRESETS)}},["kind","lan_ipv4"]),
     tool("preview_router_change","IP予約または常設転送の差分を実機と照合。既存・重複を判定し、設定変更は行わない。",
-         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
+         {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"reserved_ipv4":{"type":"string","format":"ipv4"},"external_port":PORT,
           "internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
           "service_preset":{"enum":list(forward_presets.PRESETS)}},["kind","lan_ipv4"]),
     CONFIGURATION_READ,
@@ -533,7 +538,7 @@ def apply_temporary(router, **args):
 STATIC_WRITE = {"name":"apply_router_creation",
     "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
     "inputSchema":{"type":"object","additionalProperties":False,
-       "properties":{"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},
+       "properties":{"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"reserved_ipv4":{"type":"string","format":"ipv4"},
                      "external_port":PORT,"internal_port":PORT,"external_port_end":PORT,"protocol":{"enum":list(port_trigger.PROTOCOLS)},
           "service_preset":{"enum":list(forward_presets.PRESETS)},
                      "rule_label":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,32}$"},
@@ -541,8 +546,9 @@ STATIC_WRITE = {"name":"apply_router_creation",
        "required":["kind","lan_ipv4","confirm"],
        "oneOf":[
            {"properties":{"kind":{"const":"reserve_ip"}}, "maxProperties":3},
+           {"properties":{"kind":{"const":"reserve_ip"}}, "required":["reserved_ipv4"], "maxProperties":4},
            {"properties":{"kind":{"const":"add_static_forward"}},
-            "not":{"required":["service_preset"]},
+            "not":{"anyOf":[{"required":["service_preset"]},{"required":["reserved_ipv4"]}]},
             "required":["external_port","internal_port","protocol","rule_label"]},
            {"properties":{"kind":{"const":"add_static_forward"}}, "required":["service_preset"], "maxProperties":4}]},
     "annotations":{"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}}
@@ -768,6 +774,7 @@ def main():
         ch.add_argument("--target",required=True)
         ch.add_argument("--router",required=True)
         ch.add_argument("--http",action="store_true")
+        ch.add_argument("--reserved-ipv4", help="新規予約先のIPv4。省略時は現在のIP")
         ch.add_argument("--external-port",type=int)
         ch.add_argument("--internal-port",type=int)
         ch.add_argument("--external-port-end",type=int,help="範囲転送の内外共通の終了ポート")
@@ -939,6 +946,10 @@ def main():
                         change[key] = getattr(args, key)
             if args.command in ("preview","prepare","apply"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
+                if args.reserved_ipv4 is not None:
+                    if args.kind != "reserve_ip":
+                        raise ValueError("予約先IPv4はIP予約専用です。")
+                    change["reserved_ipv4"] = args.reserved_ipv4
                 if args.service_preset is not None:
                     if any(v is not None for v in (args.external_port, args.internal_port, args.external_port_end,
                                                    args.protocol, getattr(args, "rule_label", None))):

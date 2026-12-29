@@ -73,7 +73,7 @@ class MockRouterCase(unittest.TestCase):
             value = self.data[path]
         return io.BytesIO(json.dumps(value).encode())
 
-    def launch(self, args, *messages, answer="APPLY"):
+    def launch(self, args, *messages, answer="APPLY", keychain=None):
         stdin = io.StringIO("\n".join(json.dumps(dict(m, id=i)) for i, m in enumerate(messages)))
         stdin.isatty = lambda: True
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -81,7 +81,7 @@ class MockRouterCase(unittest.TestCase):
                 patch("sys.stdout", stdout), patch("sys.stderr", stderr), \
                 patch("builtins.input", side_effect=["user", answer]), \
                 patch("getpass.getpass", return_value="dummy"), \
-                patch("jcom_router.keychain_password", return_value="dummy"), \
+                patch("jcom_router.keychain_password", return_value="dummy", side_effect=keychain), \
                 patch("existing_change.secrets.token_hex", return_value=TICKET), \
                 patch("urllib.request.OpenerDirector.open", side_effect=self.transport):
             code = main()

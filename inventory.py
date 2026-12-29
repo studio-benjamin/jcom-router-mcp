@@ -12,6 +12,7 @@ import scoped_reads
 import admin_language
 import ddns
 import dmz
+import docsis
 import gateway_usage
 import wireless
 import remote_rules
@@ -88,6 +89,14 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in docsis.PANELS:
+        settings = docsis.PANELS[operation](data)
+        if all(value is None for value in settings.values()):
+            settings["format_unavailable"] = True
+        if operation == "docsis_channel_get" and {"downstream", "upstream"} <= set(settings["unavailable"]):
+            settings["format_unavailable"] = True
+        return {"operation": operation, "category": "line", "settings": settings,
+                "changes_applied": False, "note": "機器の表示値です。通信や通話の成立は未確認です。"}
     if operation in ("open_sync_get", "physical_interfaces_get"):
         describe_status = gateway_usage.open_sync if operation == "open_sync_get" else gateway_usage.physical_links
         return {"operation": operation, "category": CATALOG[operation]["category"],
@@ -469,7 +478,8 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = summarize_value(data)
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
-                if operation in ("open_sync_get", "physical_interfaces_get") and panels[operation].get("format_unavailable"):
+                check_format = operation in docsis.PANELS or operation in ("open_sync_get", "physical_interfaces_get")
+                if check_format and panels[operation].get("format_unavailable"):
                     unavailable.append(operation)
         except RuntimeError:
             unavailable.append(operation)

@@ -394,6 +394,16 @@ CLIの `python3 jcom_router.py screen CHECK --router 192.168.1.1` またはMCP�
 
 ## 回線の信号値と電話回線の状態を調べる
 
+CLI の `screen` と MCP の `read_router_screen` では次の画面を指定できます。各項目を単独で読むには `get` または `read_router_configuration` にパネル名を指定します。
+
+| 画面 | パネルと表示内容 |
+|---|---|
+| `CABLEMODEM` | `docsis_get` に接続段階、BPI状態、証明書のインストール表示、DOCSIS版。 `docsis_channel_get` に上下りの信号値、`docsis_initial_procedure_get` に接続手順 |
+| `MTA` | `network_docsis_mta_line_get` に回線ごとの受話器状態、`network_docsis_mta_proceduce_get` に起動手順 |
+| `INITIAL_SCAN` | `frequency_get.initial_frequency_mhz` に初期周波数（MHz） |
+
+`connection_state` の `operational` は機器側の運用状態、`access_denied` はアクセス拒否です。インターネットへの疎通や証明書の有効性は確認しません。チャネルのエラー件数は、下り行数、エラー行数、機器が明示した下り件数が一致した場合だけ対応付けます。
+
 ```sh
 python3 jcom_router.py docsis --router 192.168.1.1
 python3 jcom_router.py mta --router 192.168.1.1

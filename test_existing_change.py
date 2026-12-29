@@ -105,7 +105,8 @@ class MockRouterCase(unittest.TestCase):
         if change["kind"] in ("trust_managed_site", "trust_managed_service"):
             self.assertEqual(self.calls[-3:-1], [("GET", read_path), ("GET", "/gateway/devices")])
         elif read_path == F and change["kind"] not in ("disable_forward", "delete_forward"):
-            self.assertEqual(self.calls[-4:-1], [("GET", F), ("GET", R), ("GET", "/gateway/devices")])
+            self.assertEqual(self.calls[-7:-1], [("GET", path) for path in (
+                F, R, "/gateway/devices", "/network/lan", "/service/upnp/portmapping", "/service/portTriggering")])
         elif read_path == R and change["kind"] in ("edit_reservation", "delete_reservation"):
             self.assertEqual(self.calls[-3:-1], [("GET", R), ("GET", "/service/dmz")])
         else:

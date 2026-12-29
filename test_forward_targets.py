@@ -25,7 +25,7 @@ class Tests(MockRouterCase):
 
     def test_retarget_only_ip(self):
         self.verify(CHANGE, "PUT", F + "/4", self.updated, F, self.after[F])
-        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
 
     def test_retarget_checks_new_client_after_write(self):
         self.after[DEVICES] = [DEV, dict(DEVICE, connected=False)]

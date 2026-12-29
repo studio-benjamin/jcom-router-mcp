@@ -5,7 +5,7 @@ import secrets
 import time
 from typing import Optional, Union
 
-from change_contract import _mac, _same, response_ok, verify_forward_destination
+from change_contract import _mac, _same, response_ok, verify_forward_context, verify_forward_destination
 from inventory import CATALOG
 from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
@@ -116,7 +116,9 @@ def _rule_plan(snapshot, change, row):
         target.update({k: v for k, v in body.items() if k in target})
     if kind in FORWARD_EDITS:
         # Only the plan digest is retained between preview and approval.
-        identity.append(snapshot["reservation"])
+        if "triggers" not in snapshot:
+            raise ValueError("ポートトリガー一覧の照合が必要です。")
+        identity.extend(snapshot[key] for key in ("reservation", "lan", "upnp", "triggers"))
     return Plan(f"{path}/{row['id']}", METHODS[kind], body, path, table, expected, identity)
 
 
@@ -388,7 +390,8 @@ class ChangeSession:
                 verified = _same(plan.identity, port_trigger.external_state(
                     request, CATALOG, result["after_proposed"]["forward"]))
             if verified and change["kind"] in FORWARD_EDITS and response_ok(reply):
-                verified = verify_forward_destination(request, snapshot["reservation"], plan.body["ipAddress"])
+                verified = (verify_forward_destination(request, snapshot["reservation"], plan.body["ipAddress"])
+                            and verify_forward_context(request, snapshot))
         except (RuntimeError, RecursionError, ValueError):
             verified = False
         result["settings_match"] = verified

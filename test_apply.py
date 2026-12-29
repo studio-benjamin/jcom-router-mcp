@@ -36,6 +36,8 @@ class Entrypoints(unittest.TestCase):
                 value = replies.pop(0)
             elif not reserve and path == "/service/reservedIP":
                 value = DATA["reservation"] if reservations is None else reservations
+            elif path == "/service/upnp/portmapping":
+                value = DATA["upnp"]
             elif path == "/network/lan":
                 value = DATA["lan"]
             elif path == "/gateway/devices":
@@ -85,8 +87,9 @@ class Entrypoints(unittest.TestCase):
         self.assertEqual((code, result["status"]), (0, "applied_readback_verified"))
         self.assertEqual(self.writes, [("POST", "/service/portForwarding", FWD)])
         self.assertTrue(result["destination_verified"])
-        self.assertEqual(self.calls[-4:-1], [("GET", path, None) for path in
-                                            ("/service/portForwarding", "/service/reservedIP", "/gateway/devices")])
+        self.assertEqual(self.calls[-7:-1], [("GET", path, None) for path in
+                                            ("/service/portForwarding", "/service/reservedIP", "/gateway/devices",
+                                             "/network/lan", "/service/upnp/portmapping", "/service/portTriggering")])
 
     def test_forward_destination_changed_after_post(self):
         for changes in (dict(clients=[]), dict(clients=[dict(DEV, connected=False)]),

@@ -163,6 +163,15 @@ def verify_forward_destination(request, original, ip):
     return _same(reservations, original) and forward_binding(devices, reservations, ip) == "matched"
 
 
+def verify_forward_context(request, original):
+    """Check the same conflict and LAN inputs used before the single write."""
+    lan = request("/network/lan", auth=True)
+    mappings = request("/service/upnp/portmapping", auth=True, allow_list=True)
+    triggers = request("/service/portTriggering", auth=True)
+    return (_same(lan, original["lan"]) and _same(mappings, original["upnp"])
+            and _same(triggers, original["triggers"]))
+
+
 def _reservation_client_state(request, snapshot, device, target):
     """A recorded reservation and the client's current address are distinct observations."""
     current = device["ipAddress"]
@@ -212,6 +221,8 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
     result = prepare(snapshot, change, firmware)
     if result["status"] != "request_draft_only":
         return dict(result, write_attempted=False, verification="not_attempted")
+    if kind == "add_static_forward" and "triggers" not in snapshot:
+        raise ValueError("ポートトリガー一覧の照合が必要です。")
     ip = result["lan_ipv4"]
     device = next(d for d in snapshot["devices"] if d.get("connected") is True and d.get("ipAddress") == ip)
     if kind == "reserve_ip":
@@ -269,7 +280,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         elif state == "at_previous_ip":
             result["warnings"].append("予約は登録されましたが、端末はまだ変更前のIPを使用しています。")
     if kind == "add_static_forward":
-        result["destination_verified"] = None
+        result.update(destination_verified=None, forwarding_context_match=None)
         if accepted:
             try:
                 accepted = verify_forward_destination(request, snapshot["reservation"], ip)
@@ -278,6 +289,14 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
                 accepted = False
             if not accepted:
                 result["warnings"].append("転送先の接続端末とIP予約が送信前と一致することを確認できません。")
+        if accepted:
+            try:
+                accepted = verify_forward_context(request, snapshot)
+                result["forwarding_context_match"] = accepted
+            except (RuntimeError, ValueError, RecursionError):
+                accepted = False
+            if not accepted:
+                result["warnings"].append("LAN設定、UPnP転送またはポートトリガーの一致を確認できません。")
     if accepted:
         result.update(status="applied_readback_verified", changes_applied=True)
     else:

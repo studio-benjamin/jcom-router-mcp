@@ -13,7 +13,7 @@ DEV = {"id": 9, "name": "Example Device", "ipAddress": IP, "macAddress": MAC, "c
 RES = {"ipAddress": IP, "macAddress": MAC, "deviceId": 9}
 FWD = {"active": True, "serviceType": "example", "ipAddress": IP, "protocol": "UDP",
        "externalPort": {"start": 50000, "end": 50000}, "localPort": {"start": 50001, "end": 50001}}
-DATA = {"devices": [DEV], "reservation": {"active": True, "maxRules": 32, "rules": [RES]},
+DATA = {"triggers": {"rules": []}, "devices": [DEV], "reservation": {"active": True, "maxRules": 32, "rules": [RES]},
         "forwarded": {"active": True, "maxRules": 32, "rules": []}, "upnp": [],
         "lan": {"ipv4": {"ipAddress": "192.168.1.1", "subnet": "255.255.255.0",
                          "dhcp": {"active": True, "startIP": "192.168.1.2", "endIP": "192.168.1.254"}}}}
@@ -139,15 +139,39 @@ class Tests(unittest.TestCase):
         self.assertIsNone(r.token)
 
     def test_apply_forward_success_once(self):
-        post = Mock(side_effect=[{}, dict(DATA["forwarded"],rules=[FWD]), DATA["reservation"], DATA["devices"]])
+        post = Mock(side_effect=[{}, dict(DATA["forwarded"],rules=[FWD]), DATA["reservation"], DATA["devices"],
+                                 DATA["lan"], DATA["upnp"], DATA["triggers"]])
         result = apply_creation(DATA, FORWARD, "2.1.5", post, confirm=True, rule_label="example")
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertTrue(result["changes_applied"])
         self.assertFalse(result["write_verified_on_device"])
         self.assertTrue(result["destination_verified"])
-        self.assertEqual(post.call_count, 4)
+        self.assertEqual(post.call_count, 7)
         self.assertEqual(post.call_args_list[0].args, ("/service/portForwarding", FWD))
         self.assertEqual(post.call_args_list[1].args, ("/service/portForwarding",))
+
+    def test_forward_requires_trigger_table_before_submission(self):
+        data = deepcopy(DATA)
+        del data["triggers"]
+        request = Mock()
+        with self.assertRaises(ValueError):
+            apply_creation(data, FORWARD, "2.1.5", request, confirm=True, rule_label="example")
+        request.assert_not_called()
+
+    def test_forward_context_drift_after_creation(self):
+        for key, value in (("lan", {}), ("upnp", [{"externalPort": 50000}]),
+                           ("triggers", {"rules": [], "active": True}),
+                           ("triggers", RuntimeError("private-label"))):
+            context = dict(DATA, **{key: value})
+            request = Mock(side_effect=[{}, dict(DATA["forwarded"], rules=[FWD]), DATA["reservation"],
+                                        DATA["devices"], context["lan"], context["upnp"], context["triggers"]])
+            result = apply_creation(DATA, FORWARD, "2.1.5", request, confirm=True, rule_label="example")
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertTrue(result["destination_verified"])
+            self.assertIs(result["forwarding_context_match"], None if isinstance(value, Exception) else False)
+            self.assertIsNone(result["changes_applied"])
+            self.assertNotIn("private-label", str(result))
+            self.assertEqual(sum(len(c.args) > 1 for c in request.call_args_list), 1)
 
     def test_forward_destination_read_failure(self):
         for reads in ([RuntimeError("private-label")], [DATA["reservation"], RuntimeError("private-label")]):
@@ -244,7 +268,8 @@ class Tests(unittest.TestCase):
             {"web_key":"test"},{"accessToken":"test"},
             {"modelName":"HGJ310V4","software":{"version":"2.1.5"}},{},
             DATA["forwarded"],DATA["reservation"],DATA["devices"],DATA["upnp"],{"rules":[]},DATA["lan"],
-            {},dict(DATA["forwarded"],rules=[FWD]),DATA["reservation"],DATA["devices"],{}
+            {},dict(DATA["forwarded"],rules=[FWD]),DATA["reservation"],DATA["devices"],
+            DATA["lan"],DATA["upnp"],DATA["triggers"],{}
         ])
         result = r.diagnostics("user","dummy",change=FORWARD,apply_change=True,confirm=True,rule_label="example")
         self.assertEqual(result["status"],"applied_readback_verified")

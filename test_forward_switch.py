@@ -31,7 +31,22 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", F + "/4", dict(active=True, serviceType="example",
             protocol="udp", ipAddress=IP, externalPort=dict(start="50000", end="50000"),
             localPort=dict(start="50001", end="50001")))])
-        self.assertEqual(self.calls[-4:-1], [("GET", F), ("GET", R), ("GET", "/gateway/devices")])
+        self.assertEqual(self.calls[-7:-1], [("GET", path) for path in (
+                F, R, "/gateway/devices", "/network/lan", "/service/upnp/portmapping", "/service/portTriggering")])
+
+    def test_unrelated_trigger_change_invalidates_approval(self):
+        self.stale[PATH] = {"rules": [], "active": True}
+        self.assertTrue(self.apply(ON)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_upnp_drift_after_enable_does_not_retry(self):
+        self.after[F] = dict(self.data[F], rules=[FORWARD])
+        self.after[UPNP] = [{"externalPort": 50000, "protocol": "UDP"}]
+        result = json.loads(self.apply(ON)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertFalse(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
 
     def test_enable_readback_lost_reservation(self):
         self.after[F] = dict(self.data[F], rules=[FORWARD])

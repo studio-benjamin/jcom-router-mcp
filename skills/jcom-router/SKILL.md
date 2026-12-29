@@ -134,6 +134,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 保護者制限の追加は `preview_router_setting` の `add_managed_site`、`add_managed_service`、`add_managed_device` を使う。指定曜日・時間帯と常時適用を区別し、適用対象や許可・拒否を推測しない。対象名は結果に出ないため入力時の対象と照合する。操作端末の遮断リスクを伝え、全体モードを変えない。承認後の送信には `apply_existing_change` を使用する。
 - 保護者向け制限は `read_router_screen` で `MANAGED_SITES`、`MANAGED_SERVICES`、`MANAGED_DEVICES` を確認する。対象名は伏せられるため、所有者が対象とルールIDを照合できない場合は変更しない。`preview_router_setting` の `schedule_managed_*` は時間帯変更、`delete_managed_*` は1件削除。許可と拒否で結果が逆になるので種別と全体のモードを確認する。
 - 対象変更は `edit_managed_site`、`edit_managed_service`、`edit_managed_device` に `rule_id` と変更先を指定する。サービス制限は変更する項目だけ指定できる。省略した名前は表示されないため管理画面でIDを照合し、変更後のプロトコルとポート範囲を確認する。元の対象と新しい対象の両方への影響を提示し、端末の例外は許可・拒否の種別を保つ。常時適用に戻すときは `schedule_managed_*` に `rule_id` と `always: true` を渡し、曜日と時刻は省く。
+- 対象指定なしの `MANAGED_SITES`・`MANAGED_SERVICES` で `trust_summary` の除外登録総数と有効・無効件数を確認する。`null` は確認不能。制限全体の有効状態と区別する。除外切替後に端末を再照合できなければ結果不明とし、再送しない。
 - `trust_managed_site` と `trust_managed_service` の `active: true` は端末を制限から除外する。除外による制限緩和、一覧全体の送信、同時編集の危険を説明し、対象と影響の承認を得る。
 - `read_router_screen` の `WOL`、`MAC_FILTERING`、`MAC_PASSTHROUGH` で `lan_ipv4` を指定し、`panels.target_summary.entries` から対象のルールIDを照合する。切断中のWOL照会は端末一覧と有効なIP予約が一致する場合のみ。未取得を0件と扱わず、登録から起動可否を断定しない。`preview_router_setting` で差分を提示し、IDの対象が不明なら送信しない。フィルターは現在の許可・拒否モードを確認し、通信遮断やパススルーによる公開範囲の変化を説明する。
 - `change_mac_filter_mode` は無効な行を含む全ルールを消去する。現在と変更後のモード、`clear_rule_count` と `cleared_rule_ids` を提示し、全件消去への明示承認を得る。件数不一致時に自動で件数を合わせない。許可リストは登録が必要。個別変更のためにモードを自動で切り替えない。

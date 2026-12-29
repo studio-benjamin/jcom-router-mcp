@@ -256,6 +256,33 @@ class ManagedTargets(MockRouterCase):
         self.assertEqual(target["matching_rows"], 0)
         self.assertEqual(target["exceptions"], [])
 
+    def test_trust_counts_cli_and_mcp(self):
+        entry = dict(deviceId=98765, active=True, name="private-label", macAddress=self.client["macAddress"])
+        for screen, path, operation in (("MANAGED_SITES", "/security/managedSite", "managed_sites_get"),
+                                        ("MANAGED_SERVICES", "/security/managedServices", "managed_services_get")):
+            self.data[path] = dict(active=False, rules=[], trust=[entry, dict(deviceId=42, active=False)])
+            code, cli = self.launch(["get", operation, *ROUTER])
+            reply, = self.launch(MCP, call("read_router_screen", dict(screen=screen)))
+            self.assertEqual(code, 0)
+            settings = json.loads(reply["content"][0]["text"])["panels"][operation]
+            self.assertEqual(cli["settings"], settings)
+            self.assertEqual(settings["trust_summary"], dict(total=2, enabled=1, disabled=1))
+            for secret in ("98765", "private-label", entry["macAddress"]):
+                self.assertNotIn(secret, str(settings))
+        self.assertFalse(self.writes)
+
+    def test_missing_or_ambiguous_trust_is_not_empty(self):
+        row = dict(deviceId=1, active=True, macAddress=self.client["macAddress"])
+        for trust in (None, [row, row], [row, dict(row, deviceId=2)], [dict(row, active=1)],
+                      [dict(row, errorCode=1)], []):
+            self.data["/security/managedSite"] = dict(active=True, rules=[], trust=trust)
+            code, cli = self.launch(["get", "managed_sites_get", *ROUTER])
+            self.assertEqual(code, 0)
+            self.assertEqual(cli["settings"]["entries"], [])
+            self.assertEqual(cli["settings"]["trust_summary"],
+                             dict(total=0, enabled=0, disabled=0) if trust == [] else None)
+        self.assertFalse(self.writes)
+
     def test_site_and_service_trust(self):
         for screen, path in (("MANAGED_SITES", "/security/managedSite"),
                              ("MANAGED_SERVICES", "/security/managedServices")):

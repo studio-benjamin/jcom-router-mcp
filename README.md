@@ -1382,6 +1382,10 @@ python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --r
 | `MANAGED_SERVICES` | `schedule_managed_service` | `delete_managed_service` | `trust_managed_service` |
 | `MANAGED_DEVICES` | `schedule_managed_device` | `delete_managed_device` | 対象外 |
 
+CLIの `get managed_sites_get`・`get managed_services_get` またはMCPの `read_router_screen`（`MANAGED_SITES`・`MANAGED_SERVICES`、対象指定なし）では、`trust_summary` に除外登録の総数（`total`）、有効件数（`enabled`）、無効件数（`disabled`）を表示します。制限全体が無効でも登録内容を集計します。除外一覧が取得できない場合や識別情報が重複する場合は `null` です。端末名・端末ID・MACは表示しません。
+
+既存の除外を切り替えた後は、一覧の差分に加えて、指定IPに接続している端末のIDとMACを再照合します。照合できない場合は結果不明とし、再送しません。除外登録の新規追加・削除は未対応です。
+
 接続中の端末だけを調べるには、CLIで `python3 jcom_router.py screen MANAGED_DEVICES --router 192.168.1.1 --target 192.168.1.20`、MCPで `read_router_screen` に `{"screen":"MANAGED_DEVICES","lan_ipv4":"192.168.1.20"}` を指定します。IPは例です。通常の一覧の代わりに `panels.target_summary` を返します。端末名、IP、MAC、ほかの端末の設定は表示しません。実機照合は未検証です。
 
 - `MANAGED_DEVICES` は全体モード（`default_type`）と対象端末の例外（`exceptions`）を表示します。例外にはルール番号、許可・拒否、有効状態と予定が含まれます。

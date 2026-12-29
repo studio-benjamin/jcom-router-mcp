@@ -5,7 +5,7 @@ import re
 from state_snapshot import snapshot
 from audit import ip_address, _valid_object
 from connected_devices import resolve
-from change_contract import _mac, _same
+from change_contract import _mac, _same, response_ok
 
 ALL_DAYS = ("sun", "tue", "wed", "thu", "fri", "sat", "mon")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -105,16 +105,40 @@ def target_summary(operation, data, devices, ip):
     return dict(result, matching_rows=int(active is not None), trust_active=active)
 
 
-def _trust_state(data, device_id, mac):
-    trust = data.get("trust")
+def _trust_rows(trust):
     if not isinstance(trust, list):
         raise ValueError("除外端末一覧がありません。")
-    seen, active = set(), None
+    ids, macs = set(), set()
     for row in trust:
-        if (not _valid_object(row) or type(row.get("deviceId")) is not int or row["deviceId"] < 0
-                or row["deviceId"] in seen or type(row.get("active")) is not bool):
+        if (not response_ok(row) or type(row.get("deviceId")) is not int or row["deviceId"] < 0
+                or row["deviceId"] in ids or type(row.get("active")) is not bool):
             raise ValueError("除外端末一覧を確認できません。")
-        seen.add(row["deviceId"])
+        ids.add(row["deviceId"])
+        if "macAddress" in row:
+            mac = _individual_mac(row)
+            if mac in macs:
+                raise ValueError("除外端末の識別情報が重複しています。")
+            macs.add(mac)
+    return trust
+
+
+def trust_summary(data):
+    """Count configured exclusions without leaking device IDs or implying enforcement."""
+    try:
+        rows = _trust_rows(data.get("trust")) if response_ok(data) else None
+    except ValueError:
+        return None
+    if rows is None:
+        return None
+    enabled = sum(row["active"] for row in rows)
+    return {"total": len(rows), "enabled": enabled, "disabled": len(rows) - enabled}
+
+
+def _trust_state(data, device_id, mac):
+    if not response_ok(data):
+        raise ValueError("除外端末一覧を確認できません。")
+    active = None
+    for row in _trust_rows(data.get("trust")):
         matched = row["deviceId"] == device_id
         if "macAddress" in row and (_individual_mac(row) == mac) != matched:
             raise ValueError("除外端末の識別情報が一致しません。")
@@ -218,9 +242,7 @@ def preview_trust(request, path, devices_path, change, capture):
     if (set(change) != {"kind", "lan_ipv4", "active"} or type(change["active"]) is not bool
             or not ip_address({"ipAddress": change["lan_ipv4"]})):
         raise ValueError("接続中の端末のLAN内IPv4と除外の有効状態を指定してください。")
-    device = _connected_device(request, devices_path, change["lan_ipv4"])
-    device_id = device["id"]
-    mac = _individual_mac(device)
+    device_id, mac = trust_identity(request, devices_path, change["lan_ipv4"])
     data = request(path, auth=True)
     summarize_table(TRUST_ACTIONS[change["kind"]], data)
     active = _trust_state(data, device_id, mac)
@@ -237,12 +259,17 @@ def preview_trust(request, path, devices_path, change, capture):
             "warnings": ["除外を有効にすると対象端末はこの分類の制限を受けなくなる可能性があります。"]}
 
 
+def trust_identity(request, devices_path, ip):
+    device = _connected_device(request, devices_path, ip)
+    return [device["id"], _individual_mac(device)]
+
+
 def _connected_device(request, devices_path, ip):
     return _resolve_device(request(devices_path, auth=True, allow_list=True), ip)
 
 
 def _resolve_device(devices, ip):
-    if (not isinstance(devices, list) or not all(_valid_object(d) for d in devices)
+    if (not isinstance(devices, list) or not all(response_ok(d) for d in devices)
             or sum(d.get("ipAddress") == ip for d in devices) != 1):
         raise ValueError("接続中の端末を一意に照合できません。")
     return resolve(devices, ip)
@@ -456,11 +483,7 @@ def preview_table(request, path, change, capture):
         raise ValueError("未対応の制限一覧です。")
     for row in table[key]:
         _checked_fields(operation, row, table)
-    trust = table.get("trust", [])
-    if (not isinstance(trust, list) or any(not isinstance(t, dict) or type(t.get("active")) is not bool
-            or type(t.get("deviceId")) is not int or t["deviceId"] < 0 for t in trust)
-            or len({t["deviceId"] for t in trust}) != len(trust)):
-        raise ValueError("除外端末一覧の形式を確認できません。")
+    trust = _trust_rows(table.get("trust", []))
     expected = deepcopy(table)
     warnings = ["制限全体の変更で通信が遮断されたり、制限が解除されたりする可能性があります。"]
     if kind == "change_managed_device_mode":

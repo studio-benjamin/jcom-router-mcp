@@ -33,7 +33,7 @@ import forward_presets
 import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
-from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
+from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, trust_identity, verify_add
 from rule_preview import ALIGN, FORWARD_EDITS, METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
 from setting_preview import READS, preview_setting
 
@@ -375,6 +375,9 @@ class ChangeSession:
                 if change["kind"] == dmz.KIND:
                     if verified and change["active"]:
                         verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
+            if verified and change["kind"] in TRUST_ACTIONS:
+                verified = _same(plan.identity, trust_identity(
+                    request, CATALOG["devices_list"]["path"], change["lan_ipv4"]))
             if verified and change["kind"] in ip_filter.OPERATIONS and plan.identity:
                 verified = _same(plan.identity, ip_filter.lan_identity(request, CATALOG))
             if verified and change["kind"] in port_trigger.OPERATIONS and plan.identity:

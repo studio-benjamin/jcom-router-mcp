@@ -35,7 +35,7 @@ import system_settings
 import firewall
 import ip_filter
 import port_trigger
-from parental import TABLES, mode_change_impact, summarize_table, target_summary as managed_target_summary
+from parental import TABLES, mode_change_impact, summarize_table, trust_summary, target_summary as managed_target_summary
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe, target_summary as device_target_summary
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
@@ -263,6 +263,8 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
                     settings["active"] = data["active"]
                 if isinstance(data.get(TABLES[operation]), list):
                     settings["count"] = len(data[TABLES[operation]])
+        if operation in ("managed_sites_get", "managed_services_get") and isinstance(data, dict):
+            settings["trust_summary"] = trust_summary(data)
         return {"operation": operation, "category": CATALOG[operation]["category"],
                 "settings": settings, "changes_applied": False,
                 "note": "制限の対象名・MAC・URLは非表示。ルールIDと適用時間を管理画面で照合してください。"}

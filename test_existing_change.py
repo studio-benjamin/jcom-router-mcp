@@ -102,7 +102,9 @@ class MockRouterCase(unittest.TestCase):
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertFalse(result["write_verified_on_device"])
         self.assertEqual(self.writes, [(method, path, body)])
-        if read_path == F and change["kind"] not in ("disable_forward", "delete_forward"):
+        if change["kind"] in ("trust_managed_site", "trust_managed_service"):
+            self.assertEqual(self.calls[-3:-1], [("GET", read_path), ("GET", "/gateway/devices")])
+        elif read_path == F and change["kind"] not in ("disable_forward", "delete_forward"):
             self.assertEqual(self.calls[-4:-1], [("GET", F), ("GET", R), ("GET", "/gateway/devices")])
         elif read_path == R and change["kind"] in ("edit_reservation", "delete_reservation"):
             self.assertEqual(self.calls[-3:-1], [("GET", R), ("GET", "/service/dmz")])
@@ -392,7 +394,18 @@ class Tests(MockRouterCase):
             self.after[path] = dict(self.data[path], trust=[dict(trust[0], active=True), trust[1]])
             change = {"kind": "trust_managed_" + category, "lan_ipv4": IP, "active": True}
             self.verify(change, "PUT", path, self.after[path], path, self.after[path])
-            self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 2)
+            self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 3)
+
+    def test_trust_reassigned_after_write(self):
+        path = "/security/managedSite"
+        self.data[path] = dict(active=True, rules=[], trust=[dict(deviceId=DEV["id"], active=False)])
+        self.after[path] = dict(self.data[path], trust=[dict(deviceId=DEV["id"], active=True)])
+        self.after["/gateway/devices"] = [dict(DEV, macAddress="02:00:00:00:00:02")]
+        reply = self.apply(dict(kind="trust_managed_site", lan_ipv4=IP, active=True))
+        result = json.loads(reply["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", path, self.after[path])])
 
     def test_trust_reassigned_ip(self):
         path = "/security/managedSite"

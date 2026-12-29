@@ -29,7 +29,7 @@ class Tests(TestCase):
     def test_unsupported_shape_has_safe_summary(self):
         raw = dict(active=False, rules=[{"name": "private-label", "privateKeyName": "enabled"}])
         output = read_panel(Mock(return_value=raw), "managed_sites_get")
-        self.assertEqual(output["settings"], {"format_unavailable": True, "active": False, "count": 1})
+        self.assertEqual(output["settings"], {"format_unavailable": True, "active": False, "count": 1, "trust_summary": None})
 
     def test_unchanged_day_order(self):
         row = dict(id=5, active=True, type="site", name="https://example.invalid",

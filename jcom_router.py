@@ -380,18 +380,20 @@ def ipv4_class(value):
 
 def summarize(res, include_settings=False):
     def rule_count(key):
-        rules = res[key].get("rules")
-        return len(rules) if isinstance(rules, list) else None
-    wan = res["wan"].get("interfaces", [])
-    classes = {ipv4_class(i["ipv4"].get("address")) for i in wan if isinstance(i, dict)
-               and isinstance(i.get("ipv4"), dict) and i.get("connectivity") == "connected"}
+        rules = res[key].get("rules") if response_ok(res[key]) else None
+        return len(rules) if isinstance(rules, list) and all(response_ok(r) for r in rules) else None
+    wan = res["wan"].get("interfaces") if response_ok(res["wan"]) else None
+    if not isinstance(wan, list):
+        wan = []
+    classes = {ipv4_class(i["ipv4"].get("address")) for i in wan if response_ok(i)
+               and response_ok(i.get("ipv4")) and i.get("connectivity") == "connected"}
     order = ("global", "shared", "non_global", "unavailable")
     value = {"model": "HGJ310V4", "wan_ipv4": next((c for c in order if c in classes), "unavailable"),
              "port_forward_rules": rule_count("port_forward"),
              "reserved_devices": rule_count("reservation"), "changes_applied": False}
     if include_settings:
         for output, key in (("port_forwarding", "port_forward"), ("ip_reservation", "reservation")):
-            config = res[key]
+            config = res[key] if response_ok(res[key]) else {}
             value[output] = {
                 "active": config.get("active") if type(config.get("active")) is bool else None,
                 "rules_count": rule_count(key),

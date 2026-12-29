@@ -7,6 +7,32 @@ from verify_mock_routes import body_matches, identify, match_route, routes
 
 
 class Tests(MockRouterCase):
+    def test_catalog_parity_without_login(self):
+        for args, params in (([], {}), (["--category", "system"], {"category": "system"})):
+            code, cli = self.launch(["catalog", *args])
+            reply, = self.launch(["mcp"], call("list_router_operations", params))
+            self.assertEqual(code, 0)
+            self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+            self.assertTrue(cli["operations"])
+            if params:
+                self.assertEqual({row["category"] for row in cli["operations"]}, {"system"})
+        self.assertFalse(self.calls)
+
+    def test_status_parity_and_redaction(self):
+        wan = {"ipv4": {"address": "100.64.0.2"}, "connectivity": "connected"}
+        for payload, expected in (({"interfaces": [wan]}, "shared"),
+                                  ({"interfaces": None}, "unavailable"),
+                                  ({"interfaces": [wan], "success": False}, "unavailable")):
+            self.data["/network/wan"] = payload
+            code, cli = self.launch(["status", *ROUTER])
+            reply, = self.launch(MCP, call("get_router_status", {}))
+            self.assertEqual(code, 0)
+            self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+            self.assertEqual(cli["wan_ipv4"], expected)
+            self.assertNotIn("100.64.0.2", str(cli))
+            self.assertFalse(cli["changes_applied"])
+        self.assertFalse(self.writes)
+
     def test_fixed_get_parity(self):
         for operation, spec in CATALOG.items():
             with self.subTest(operation=operation):

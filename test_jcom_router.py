@@ -27,6 +27,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(value["port_forward_rules"], 1)
         self.assertNotIn("100.64.0.2", json.dumps(value))
 
+    def test_error_markers_suppress_status_fields(self):
+        wan = {"interfaces": [{"connectivity": "connected", "ipv4": {"address": "100.64.0.2", "error": 1}}]}
+        value = summarize({"wan": wan, "reservation": {"active": True, "maxRules": 8, "rules": [], "success": False},
+                           "port_forward": {"rules": [{"failure": True}]}}, include_settings=True)
+        self.assertEqual(value["wan_ipv4"], "unavailable")
+        self.assertIsNone(value["port_forward_rules"])
+        self.assertIsNone(value["reserved_devices"])
+        self.assertTrue(all(v is None for v in value["ip_reservation"].values()))
+
     def test_setting_audit_fields(self):
         value = summarize({"wan": {}, "reservation":{"active": False,"maxRules":16,"rules":[]},
                            "port_forward":{"active":True,"maxRules":32,"rules":[{"private":"example"}]}},

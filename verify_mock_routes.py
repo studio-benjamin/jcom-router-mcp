@@ -89,13 +89,55 @@ def run(index):
     return observed, checked, mismatches
 
 
+def run_with_schemas(index):
+    """Check successful in-process tools/call requests without recording arguments."""
+    from jsonschema import Draft202012Validator
+
+    app = jcom_router
+    tools = [app.PLAN, app.CATALOG_TOOL, app.COVERAGE, app.TIME_ZONES, *app.LIVE,
+             app.WRITE, app.REMOVE, app.STATIC_WRITE, app.EXISTING_WRITE, app.CANDIDATE]
+    validators = {}
+    for tool in tools:
+        schema = tool["inputSchema"]
+        Draft202012Validator.check_schema(schema)
+        validators[tool["name"]] = Draft202012Validator(schema)
+    seen, invalid = set(), set()
+
+    def record_response(*args, **kwargs):
+        frame = sys._getframe(1)
+        if frame.f_code is app.mcp.__code__:
+            state = frame.f_locals
+            request = state["req"]
+            result = state["response"].get("result")
+            if result is not None and request.get("method") == "tools/call" and not result.get("isError"):
+                params = request["params"]
+                name = params["name"]
+                if name in validators:
+                    seen.add(name)
+                    if not validators[name].is_valid(params.get("arguments", {})):
+                        invalid.add(name)
+        print(*args, **kwargs)
+
+    with patch.object(app, "print", record_response, create=True):
+        results = run(index)
+    summary = {"observed_tools": len(seen), "missing_tools": sorted(validators.keys() - seen),
+               "invalid_tools": sorted(invalid)}
+    return results, summary
+
+
 def main():
     parser = argparse.ArgumentParser(description="保存済み管理画面JSとモックテストのHTTP要求を照合")
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--check-schemas", action="store_true", help="成功したMCP入力を検査（開発用jsonschemaが必要）")
     args = parser.parse_args()
     source = args.bundle.read_text(encoding="utf-8")
     inspect_bundle(source, inventory.FRONTEND, {})
-    observed, checked, mismatches = run(routes(source))
+    index = routes(source)
+    if args.check_schemas:
+        results, schema_report = run_with_schemas(index)
+    else:
+        results = run(index)
+    observed, checked, mismatches = results
     expected = {(r["section"], r["name"]) for r in inventory.coverage()["operations"] if r["status"] != "unverified"}
     report = {}
     for entry, keys in observed.items():
@@ -107,8 +149,13 @@ def main():
             "unverified": [".".join(k) for k in sorted(keys - expected - {None})],
             "unmatched": None in keys,
         }
+    failed = any(row["body_mismatches"] or row["missing"] or row["unverified"] or row["unmatched"]
+                 for row in report.values())
+    if args.check_schemas:
+        report["schemas"] = schema_report
+        failed = failed or schema_report["missing_tools"] or schema_report["invalid_tools"]
     print(json.dumps(report, indent=2))
-    if any(row["body_mismatches"] or row["missing"] or row["unverified"] or row["unmatched"] for row in report.values()):
+    if failed:
         raise SystemExit(1)
 
 

@@ -315,6 +315,8 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 
 CLI・MCPのテストで組み立てた要求を調べるには、リポジトリ直下で `python3 verify_mock_routes.py /path/to/admin.js` を実行します。ソケット接続を止めてモックテストを実行し、`Router._request` のHTTPメソッドと経路を保存済みJSに照合します。固定経路を優先し、可変部分は空でない1区間として扱います。結果はAPI名で集計し、実際のURL・本文・認証情報は出力しません。
 
+MCPの入力仕様も検査する場合は `uv run --no-project --with jsonschema python verify_mock_routes.py /path/to/admin.js --check-schemas` を実行します。開発用の `jsonschema` で各ツールの入力スキーマと、同じプロセス内で成功応答を返したモック呼び出しの引数を検査します。成功例のないツール（`missing_tools`）や入力仕様に合わない成功例（`invalid_tools`）があれば失敗します。引数の値は集計に含めません。すべての引数の組み合わせや実機での成功を保証する検査ではありません。
+
 `body_checked` は、GETの本文がないこと、または管理画面のHTTP関数に第3引数として `{}` を明記したPOST・PUT・DELETEの本文が `{}` であることを検査したAPI定義数です。CLI・MCPで各138件が対象です。同じ定義の要求が複数回あれば毎回検査し、1回でも異なれば `body_mismatches` にAPI名を記録して失敗します。変数で渡す本文の項目や値、実機の受理はこの検査の対象外です。
 
 `matched` は入口ごとに照合できた定義数です。`missing` はテストで要求を確認できなかった操作で、未実装とは限りません。CLI・MCPいずれかの確認漏れ、仕様未確認の操作への要求（`unverified`）、一意に照合できない要求（`unmatched`）があれば検査を失敗とします。認証処理も含む集計です。要求の組み立てまでを数えるため、全入力や応答処理の正しさ、実機動作の証明にはなりません。

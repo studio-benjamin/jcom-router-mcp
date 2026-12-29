@@ -13,6 +13,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。既存診断の停止や再送をしない。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。
+- DHCPは `LANSETTING` で状態を確認し、`set_dhcp_pool`、`set_dhcp_lease`、`set_dhcp_active` のいずれか1件を比較する。再接続・リース更新時の通信断、一覧にない固定IPの競合、他のDHCPサーバーの有無を確認する。ルーターのLANアドレス変更や再起動を伴う操作は行わない。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。
 - ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。

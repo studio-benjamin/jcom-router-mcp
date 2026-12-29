@@ -4,7 +4,7 @@
   "PRIMARYWIRELESS": {"title": "メインWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get", "ssid_bandsteering_get", "wps_get"], "experimental_reads": ["ssid_get"], "remaining": "SSID・パスワード変更、WPS、実機照合"},
   "GUESTWIRELESS": {"title": "ゲストWi-Fi", "menus": ["A", "B"], "related_reads": ["interface_get"], "experimental_reads": ["ssid_list_all"], "experimental_change": ["set_guest_wifi"], "remaining": "名前・認証・分離設定、実機照合"},
   "ADVANCED_SETTING": {"title": "無線詳細", "menus": ["A", "B"], "related_reads": ["interface_get"], "experimental_reads": ["radio_get"], "remaining": "無線詳細変更、実機照合"},
-  "LANSETTING": {"title": "LAN", "menus": ["A", "B"], "related_reads": ["lan_get", "lan_port_get"], "remaining": "DHCP配布範囲・LAN設定変更"},
+  "LANSETTING": {"title": "LAN", "menus": ["A", "B"], "related_reads": ["lan_get", "lan_port_get"], "experimental_change": ["set_dhcp_active", "set_dhcp_pool", "set_dhcp_lease"], "remaining": "LANアドレス・サブネット変更、実機書込検証"},
   "RESERVED_IP": {"title": "IP予約", "menus": ["A", "B"], "related_reads": ["reservedip_list", "devices_list", "lan_get"], "remaining": "端末の付け替え、実機書込検証", "experimental_change": ["edit_reservation", "delete_reservation"], "experimental_creation": "reserve_ip"},
   "MANAGED_SITES": {"title": "サイト制限", "menus": ["A"], "related_reads": ["managed_sites_get"], "remaining": "対象変更・全体モード変更・実機書込検証", "experimental_change": ["schedule_managed_site", "delete_managed_site", "trust_managed_site"], "experimental_creation": "add_managed_site"},
   "MANAGED_SERVICES": {"title": "サービス制限", "menus": ["A"], "related_reads": ["managed_services_get"], "remaining": "対象変更・全体モード変更・実機書込検証", "experimental_change": ["schedule_managed_service", "delete_managed_service", "trust_managed_service"], "experimental_creation": "add_managed_service"},

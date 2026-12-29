@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | 疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り9、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な操作3（端末起動要求・Ping・経路診断）、未確認162です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り9、認証処理3、実験的な新規追加10、実験的な既存設定変更32、実験的な操作3（端末起動要求・Ping・経路診断）、未確認161です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -142,7 +142,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限11操作、端末関連9操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限11操作、端末関連9操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -238,6 +238,26 @@ python3 jcom_router.py preview-setting set_firewall_ipv6 --router 192.168.1.1 --
 ```sh
 python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule-name demo --protocol TCP --source-ipv4 192.168.1.20 --source-start 50000 --source-end 50000 --destination-ipv4 192.168.1.21 --destination-start 80 --destination-end 80
 ```
+
+### LANのDHCPサーバー
+
+`read_router_screen` の `LANSETTING` で `lan_get.dhcp_summary` を確認します。配布範囲の両端はネットワークアドレスからの差で表示します。例えば /24 のネットワークで開始位置が10なら、開始IPの末尾は10です。
+
+| `preview_router_setting` の kind | 引数と条件 |
+|---|---|
+| `set_dhcp_pool` | `pool_start` と `pool_end` に同一LAN内のIPv4を指定。ルーター自身を含めません。同じ第3オクテットでは末尾の差が32以上必要です |
+| `set_dhcp_lease` | `lease_minutes` に5〜1440分の整数を指定。送信時は秒に換算します |
+| `set_dhcp_active` | `active`（真偽値）で有効・無効を切り替えます。無効な間は配布範囲と時間を編集できません |
+
+```sh
+python3 jcom_router.py screen LANSETTING --router 192.168.1.1
+python3 jcom_router.py preview-setting set_dhcp_lease --router 192.168.1.1 --lease-minutes 60
+python3 jcom_router.py preview-setting set_dhcp_pool --router 192.168.1.1 --pool-start 192.168.1.10 --pool-end 192.168.1.200
+```
+
+**実機書き込みは未検証です。** DHCPを無効にすると、端末が再接続や更新時にアドレスを取得できなくなる場合があります。有効化前に他のDHCPサーバーの有無を確認してください。配布範囲変更と有効化では、予約が範囲外になる場合や、接続端末・常設転送先・UPnP転送先が範囲の内外を移る場合に中止します。一覧にない固定IPとの競合は検出できません。
+
+管理画面に合わせてIPv4設定全体と `ipv6: null` を送信し、読み戻しではIPv6を含むLAN全体を照合します。未知のIPv4項目があれば送信しません。LANアドレスとサブネットは維持し、再起動要求は送りません。
 
 ### VPNパススルー
 
@@ -433,7 +453,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
 |---|---|---|
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
-| network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
+| network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | DHCP配布範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・WAN・端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |

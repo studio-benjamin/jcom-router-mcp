@@ -8,6 +8,7 @@ import wireless
 import alg
 import screen_queries
 import network_options
+import dhcp
 import link_diagnostics
 import system_settings
 import firewall
@@ -45,6 +46,14 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == dhcp.READ:
+        settings = summarize_value(data) if isinstance(data, dict) else {}
+        try:
+            settings["dhcp_summary"] = dhcp.describe(data)
+        except ValueError:
+            settings["dhcp_summary"] = {"format_unavailable": True}
+        return {"operation": operation, "category": "network", "settings": settings,
+                "changes_applied": False, "note": "配布範囲はネットワークアドレスからの差で表示します。"}
     if operation == network_options.READ:
         return {"operation": operation, "category": "rules", "settings": network_options.describe(data),
                 "changes_applied": False, "note": "不明な項目はnullで表示します。"}
@@ -166,7 +175,7 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("service", "networkOption_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
-                                       ("network", "frequency_update")):
+                                       ("network", "lan_update"), ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"

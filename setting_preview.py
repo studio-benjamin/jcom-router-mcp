@@ -6,6 +6,7 @@ from inventory import CATALOG
 import wireless
 import alg
 import network_options
+import dhcp
 import link_diagnostics
 import system_settings
 import firewall
@@ -19,6 +20,7 @@ READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interfa
 
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
+READS.update(dict.fromkeys(dhcp.FIELDS, dhcp.READ))
 READS.update(system_settings.READS)
 READS.update(firewall.READS)
 READS.update(dict.fromkeys(ip_filter.OPERATIONS, ip_filter.READ))
@@ -35,6 +37,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     kind = change.get("kind")
     if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:
         return link_diagnostics.preview(request, change, diagnostic_target, capture)
+    if isinstance(kind, str) and kind in dhcp.FIELDS:
+        return dhcp.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in ip_filter.OPERATIONS:
         return ip_filter.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in firewall.READS:

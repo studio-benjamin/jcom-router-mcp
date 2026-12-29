@@ -1,0 +1,123 @@
+"""HGJ310V4 LAN form restricted to DHCP controls, never changing the router address."""
+from copy import deepcopy
+from ipaddress import IPv4Address, IPv4Network
+
+READ = "lan_get"
+FIELDS = {"set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
+          "set_dhcp_active": ("active",)}
+PRIVATE = tuple(IPv4Network(prefix) for prefix in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _ip(value):
+    try:
+        if isinstance(value, str):
+            address = IPv4Address(value)
+            if str(address) == value:
+                return address
+    except ValueError:
+        pass
+    raise ValueError("LAN内のIPv4アドレスを確認してください。")
+
+
+def _pool(data):
+    ipv4 = data.get("ipv4") if isinstance(data, dict) else None
+    dhcp = ipv4.get("dhcp") if isinstance(ipv4, dict) else None
+    if (not isinstance(dhcp, dict) or type(dhcp.get("active")) is not bool
+            or ipv4.get("subnet") not in ("255.255.255.0", "255.255.0.0", "255.0.0.0")):
+        raise ValueError("LANの配布設定を確認できません。")
+    router = _ip(ipv4.get("ipAddress"))
+    network = IPv4Network((router, ipv4["subnet"]), strict=False)
+    start, end = _ip(dhcp.get("startIP")), _ip(dhcp.get("endIP"))
+    if (not any(network.subnet_of(n) for n in PRIVATE) or router in (network.network_address, network.broadcast_address)
+            or start not in network or end not in network or start <= router <= end or start > end
+            or any(ip.packed[-1] in (0, 255) for ip in (start, end))):
+        raise ValueError("配布範囲はルーター自身を含まないLAN内の端末用アドレスで指定してください。")
+    return network, start, end
+
+
+def describe(data):
+    network, start, end = _pool(data)
+    config = data["ipv4"]["dhcp"]
+    seconds = config.get("leaseTime")
+    minutes = seconds // 60 if type(seconds) is int and seconds % 60 == 0 and 300 <= seconds <= 86400 else None
+    return {"active": config["active"], "lease_minutes": minutes, "prefix_length": network.prefixlen,
+            "pool_start_offset": int(start) - int(network.network_address),
+            "pool_end_offset": int(end) - int(network.network_address),
+            "address_count": int(end) - int(start) + 1}
+
+
+def _dependencies(request, catalog, original, expected):
+    network, old_start, old_end = _pool(original)
+    _, start, end = _pool(expected)
+    snapshots = []
+    for op in ("reservedip_list", "devices_list", "portforwarding_list", "upnp_portmapping_get"):
+        data = request(catalog[op]["path"], auth=True, allow_list=True)
+        if op in ("reservedip_list", "portforwarding_list"):
+            data = data.get("rules") if isinstance(data, dict) else None
+        if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
+            raise ValueError("予約・端末・転送の一覧を確認できません。")
+        bindings = []
+        for row in data:
+            if op == "devices_list" and row.get("connected") is False:
+                continue
+            if op == "devices_list" and row.get("connected") is not True:
+                raise ValueError("接続状態が不明な端末があります。")
+            ip = _ip(row.get("ipAddress"))
+            if ip not in network:
+                raise ValueError("一覧に別のネットワークの端末が含まれています。")
+            inside = start <= ip <= end
+            if op == "reservedip_list":
+                if not inside:
+                    raise ValueError("既存のIP予約が配布範囲から外れます。")
+            elif inside != (old_start <= ip <= old_end):
+                raise ValueError("接続端末または転送先が配布範囲の境界をまたぎます。")
+            bindings.append([int(ip), row.get("id"), row.get("deviceId"), row.get("macAddress")])
+        snapshots.append(bindings)
+    return snapshots
+
+
+def preview(request, catalog, change, capture):
+    kind = change["kind"]
+    if set(change) != {"kind", *FIELDS[kind]}:
+        raise ValueError("DHCP操作に対応する引数だけを指定してください。")
+    path = catalog[READ]["path"]
+    original = request(path, auth=True)
+    before = describe(original)
+    ipv4 = original["ipv4"]
+    if (set(ipv4) != {"ipAddress", "subnet", "dhcp"}
+            or set(ipv4["dhcp"]) != {"active", "startIP", "endIP", "leaseTime"}
+            or before["lease_minutes"] is None):
+        raise ValueError("IPv4の送信形式またはリース時間が不明です。")
+    expected = deepcopy(original)
+    config = expected["ipv4"]["dhcp"]
+    warnings = ["端末の再接続やリース更新時に通信が切れる可能性があります。"]
+    if kind == "set_dhcp_active":
+        if type(change["active"]) is not bool:
+            raise ValueError("DHCPの有効状態を指定してください。")
+        config["active"] = change["active"]
+        warnings.append("他のDHCPサーバーの有無と無効化後の接続手段を確認してください。")
+    elif not before["active"]:
+        raise ValueError("DHCPが無効なため配布条件を変更できません。")
+    elif kind == "set_dhcp_lease":
+        minutes = change["lease_minutes"]
+        if type(minutes) is not int or not 5 <= minutes <= 1440:
+            raise ValueError("リース時間は5〜1440分の整数です。")
+        config["leaseTime"] = minutes * 60
+    else:
+        config.update(startIP=change["pool_start"], endIP=change["pool_end"])
+    after = describe(expected)
+    identity = []
+    if after != before and after["active"] and kind != "set_dhcp_lease":
+        _, start, end = _pool(expected)
+        # Mirror both octet checks used by the LAN form.
+        if (any(a > b for a, b in zip(start.packed, end.packed))
+                or (start.packed[2] == end.packed[2] and end.packed[3] - start.packed[3] < 32)):
+            raise ValueError("管理画面の配布範囲条件を満たしません。同じ第3オクテットでは末尾の差が32以上必要です。")
+        identity = _dependencies(request, catalog, original, expected)
+        warnings.append("一覧にない固定IP端末との競合は判定できません。")
+    if capture is not None:
+        capture.update(endpoint=path, method="PUT", body={"ipv4": deepcopy(expected["ipv4"]), "ipv6": None},
+                       original=original, expected=expected, identity=identity)
+    return {"kind": kind, "before": before, "after_proposed": after,
+            "status": "already_configured" if before == after else "preview_only", "warnings": warnings,
+            "changes_applied": False, "write_attempted": False, "can_apply": False, "write_verified_on_device": False}

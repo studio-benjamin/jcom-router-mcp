@@ -8,6 +8,7 @@ from typing import Union
 from change_contract import _mac, _same
 from inventory import CATALOG
 import wireless
+import dhcp
 import link_diagnostics
 import system_settings
 import firewall
@@ -77,7 +78,7 @@ def _setting_plan(change, data):
     if kind in ("set_alg", "set_vpn_passthrough") or kind in system_settings.READS:
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if (kind in DEVICE_READS or kind in port_trigger.OPERATIONS
-            or kind in ip_filter.OPERATIONS or kind in firewall.READS):
+            or kind in ip_filter.OPERATIONS or kind in firewall.READS or kind in dhcp.FIELDS):
         read_path = CATALOG["devices_list"]["path"] if kind == "wake_device" else path
         return Plan(data["endpoint"], data["method"], data["body"], read_path, data["original"],
                     data["expected"], data["identity"])
@@ -183,7 +184,7 @@ class ChangeSession:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
             elif change["kind"] == "set_guest_wifi":
                 verified = _same(plan.expected, wireless.snapshot(actual))
-            elif list_response or change["kind"] in firewall.READS:
+            elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
                 verified = verify_add(plan.original, actual, "rules", plan.body)

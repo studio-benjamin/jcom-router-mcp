@@ -60,6 +60,7 @@ READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(dlna.ACTIONS, dlna.READ))
 READS.update({kind: service + "_get" for kind, (service, _) in anonymous_sharing.ACTIONS.items()})
 READS.update(dict.fromkeys(wifi_schedule.FIELDS, wifi_schedule.READ))
+READS[private_export.OPENVPN] = "vpn_server_get"
 READS[private_export.LOG] = "log_get"
 READS[usb_eject.KIND] = usb_eject.READ
 READS[guest_delete.KIND] = "interface_get"

@@ -17,7 +17,7 @@ import operation_mode
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
+NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
 ACTIONS = (*NO_ARGUMENTS, *wifi_schedule.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 

@@ -27,7 +27,7 @@ def read_file(source, kind):
     if firmware:
         if suffix not in (".bin", ".img") or path.name.lower().startswith("jcom-"):
             raise ValueError("配布元のbinまたはimg更新ファイルを指定してください。")
-    elif suffix not in (".bin", ".conf") or path.name.lower().startswith(("jcom-log-", "jcom-report-")):
+    elif suffix not in (".bin", ".conf") or path.name.lower().startswith(("jcom-log-", "jcom-report-", "jcom-openvpn-")):
         raise ValueError("設定バックアップのbinまたはconfファイルを指定してください。")
     try:
         if not stat.S_ISREG(path.lstat().st_mode):

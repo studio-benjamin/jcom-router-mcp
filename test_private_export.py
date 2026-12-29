@@ -182,3 +182,82 @@ class Tests(MockRouterCase):
             self.assertEqual(len(self.writes), count)
             self.assertEqual(result["save_requested"], count == 2)
         self.assertFalse(self.downloads or list(self.home.iterdir()))
+
+    def vpn_setup(self):
+        self.data["/security/vpn/server"] = {"active": True, "secret": "private-label"}
+        self.path = "/files/private-label.ovpn"
+        self.reply = {"path": self.path}
+        self.content = b"client\r\nremote private-label 1194\r\n"
+        self.length = len(self.content)
+        self.mime = "application/x-openvpn-profile"
+
+    def test_openvpn_export(self):
+        from inventory import coverage
+        from device_upload import select
+        self.vpn_setup()
+        first, reply, replay = self.run_export(export.OPENVPN)
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertTrue(preview["before"]["vpn_settings_read"])
+        result = json.loads(reply["content"][0]["text"])
+        self.assertEqual(result["status"], "private_file_saved")
+        self.assertFalse(result["contents_verified"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", "/security/openvpn/download", {})])
+        self.assertEqual(len(self.downloads), 1)
+        path = self.home / result["filename"]
+        self.assertEqual(path.read_bytes(), self.content)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(path.name.startswith("jcom-openvpn-"))
+        with self.assertRaises(ValueError):
+            select(path)
+        status = {item["name"]: item["status"] for item in coverage("security")["operations"]}
+        self.assertEqual(status["openvpn_download"], "experimental_action")
+        self.assertEqual(status["openvpn_upload"], "unverified")
+
+    def test_openvpn_cli_zip(self):
+        import zipfile
+        self.vpn_setup()
+        self.path = "/files/private-label.zip"
+        self.reply = {"path": self.path}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("private-label.ovpn", self.content)
+        self.content = buf.getvalue()
+        self.length = len(self.content)
+        self.mime = "application/zip"
+        args = ["apply-setting", export.OPENVPN, *ROUTER]
+        for flags in ([], [ENABLE, FLAG, export.OPENVPN], [FLAG, export.OPENVPN, "--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        for flags in ([], [FLAG, export.LOG], [FLAG, export.OPENVPN, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm"] + flags)[0], 0)
+        self.assertFalse(self.writes or self.downloads or list(self.home.iterdir()))
+        code, result = self.launch(args + [ENABLE, FLAG, export.OPENVPN, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual((self.home / result["filename"]).read_bytes(), self.content)
+        self.assertEqual(len(list(self.home.iterdir())), 1)
+
+    def test_openvpn_stale_or_injected(self):
+        self.vpn_setup()
+        self.assertTrue(self.run_export(export.OPENVPN, path=self.path)[0]["isError"])
+        self.calls.clear()
+        self.stale["/security/vpn/server"] = {"active": True, "secret": "changed"}
+        self.assertTrue(self.run_export(export.OPENVPN)[1]["isError"])
+        self.assertFalse(self.writes or self.downloads)
+
+    def test_openvpn_unsupported_or_failed(self):
+        self.vpn_setup()
+        for path, content, count in (("/api/v1/test.ovpn", b"", 0), ("//example.org/file.ovpn", b"", 0),
+                                     ("/file.bin", b"", 0), ("/file.zip", b"PK\x03\x04", 1),
+                                     ("/file.ovpn", b"private-label", 1), ("/a.conf", None, 1)):
+            self.writes.clear()
+            self.downloads.clear()
+            self.reply = {"path": path}
+            self.path = path
+            self.content = content
+            self.length = len(content or b"")
+            result = json.loads(self.run_export(export.OPENVPN)[1]["content"][0]["text"])
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertEqual(len(self.downloads), count)
+            self.assertEqual(len(self.writes), 1)
+        self.assertFalse(list(self.home.iterdir()))

@@ -232,7 +232,7 @@ def coverage(section=None, screen=None):
                                       ("gateway", admin_language.READ)):
                     status = "experimental_read"
                 elif (group, name) in (("gateway", "backup"), ("gateway", "restore"), ("gateway", "upgrade"), ("service", "log_save"),
-                                      ("security", "download_parental_report")):
+                                      ("security", "download_parental_report"), ("security", "openvpn_download")):
                     status = "experimental_action"
                 elif group == "gateway" and name in ("check_new_update", "reboot", "factory_reset"):
                     status = "experimental_action"

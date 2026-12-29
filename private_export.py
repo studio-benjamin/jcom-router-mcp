@@ -1,5 +1,7 @@
 """Local-only file exports via the authenticated, no-redirect router connection."""
 import http.client
+import io
+import zipfile
 import os
 from pathlib import Path
 import re
@@ -13,7 +15,8 @@ from state_snapshot import snapshot
 BACKUP = "export_router_backup"
 LOG = "export_router_log"
 REPORT = "export_parental_report"
-PATHS = {BACKUP: "/gateway/backup", LOG: "/service/log/save", REPORT: "/security/parentalControl/save"}
+OPENVPN = "export_openvpn_profile"
+PATHS = {OPENVPN: "/security/openvpn/download", BACKUP: "/gateway/backup", LOG: "/service/log/save", REPORT: "/security/parentalControl/save"}
 LIMIT = 16 * 1024 * 1024
 
 
@@ -26,17 +29,26 @@ def preview(request, catalog, change, capture):
     if kind == LOG:
         data = request(catalog["log_get"]["path"], auth=True)
         before = system_settings.summary(system_settings.settings("log_get", data))
+    original = snapshot(before)
+    if kind == OPENVPN:
+        # Bind the full private settings without publishing them or storing them in the ticket.
+        data = request(catalog["vpn_server_get"]["path"], auth=True)
+        if (not isinstance(data, dict) or not data or "error" in data or data.get("errors")
+                or data.get("success", True) is not True or not (data.keys() - {"success", "errors"})):
+            raise ValueError("VPNサーバーの設定を確認できません。")
+        original = snapshot(data)
+        before["vpn_settings_read"] = True
     if capture is not None:
-        capture.update(endpoint=PATHS[kind], original=snapshot(before))
+        capture.update(endpoint=PATHS[kind], original=original)
     return dict(kind=kind, status="preview_only", before=before, can_apply=False,
                 after_proposed={"save_private_file_in_home": True}, write_attempted=False,
                 changes_applied=False, write_verified_on_device=False,
-                warnings=["認証情報や通信履歴を含む可能性があります。実行ユーザーのホームに保存します。"
+                warnings=["秘密鍵や認証情報、通信履歴を含む可能性があります。実行ユーザーのホームに保存します。"
                           "ファイルをチャットや公開リポジトリに共有しないでください。"])
 
 
 def _save(kind, data):
-    prefix = {BACKUP: "jcom-backup-", LOG: "jcom-log-", REPORT: "jcom-report-"}[kind]
+    prefix = {OPENVPN: "jcom-openvpn-", BACKUP: "jcom-backup-", LOG: "jcom-log-", REPORT: "jcom-report-"}[kind]
     fd, path = tempfile.mkstemp(prefix=prefix, suffix=".bin", dir=Path.home())
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -49,11 +61,13 @@ def _save(kind, data):
 
 def download(router, kind, path):
     # Never use a URL, filename or directory supplied by the tool caller.
+    extensions = ((".ovpn", ".conf", ".zip") if kind == OPENVPN else
+                  (".bin", ".cfg", ".conf", ".dat", ".bak", ".zip", ".gz", ".tar", ".log", ".txt", ".csv"))
     if (kind not in PATHS or not router.base.startswith("https://") or not router.token
             or not isinstance(path, str) or len(path) > 512
             or not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*", path)
             or path.lower().startswith("/api/")
-            or not path.lower().endswith((".bin", ".cfg", ".conf", ".dat", ".bak", ".zip", ".gz", ".tar", ".log", ".txt", ".csv"))):
+            or not path.lower().endswith(extensions)):
         raise ValueError("ファイルの取得先を確認できません。")
     # The REPORTS UI downloads the generated file without an access token.
     headers = {} if kind == REPORT else {"Access-Token": router.token}
@@ -65,8 +79,12 @@ def download(router, kind, path):
         if not response.headers.get("Content-Type"):
             raise ValueError("ファイル形式が不明です。")
         mime = response.headers.get_content_type()
-        if mime not in ("text/csv", "application/octet-stream", "application/binary", "text/plain", "application/zip",
-                        "application/gzip", "application/x-gzip", "application/x-tar"):
+        allowed = {"application/octet-stream", "application/binary", "text/plain", "application/zip"}
+        if kind == OPENVPN:
+            allowed.add("application/x-openvpn-profile")
+        else:
+            allowed.update(("text/csv", "application/gzip", "application/x-gzip", "application/x-tar"))
+        if mime not in allowed:
             raise ValueError("ファイル形式を確認できません。")
         data = response.read(LIMIT + 1)
     if (not data or len(data) > LIMIT or (size is not None and int(size) != len(data))
@@ -74,6 +92,13 @@ def download(router, kind, path):
         raise ValueError("ファイルの内容を確認できません。")
     if data.lstrip().lower().startswith((b"<!doctype html", b"<html")):
         raise ValueError("ファイルを取得できません。")
+    if kind == OPENVPN:
+        if path.lower().endswith(".zip"):
+            if not data.startswith(b"PK\x03\x04") or not zipfile.is_zipfile(io.BytesIO(data)):
+                raise ValueError("ZIP形式を確認できません。")
+        elif (b"\x00" in data or not re.search(rb"(?m)^[ \t]*(?:client|tls-client)[ \t]*\r?$", data)
+              or not re.search(rb"(?m)^[ \t]*remote[ \t]+\S+", data)):
+            raise ValueError("OpenVPNクライアント設定の形式を確認できません。")
     return _save(kind, data), len(data)
 
 

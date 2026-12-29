@@ -55,6 +55,80 @@ def verify_http_sites(source, reads):
     return {"http_sites": len(sites), "verified_read_paths": len(checked)}
 
 
+def experimental_read_routes():
+    """Independent UI expectations for scoped routes, shared constants for fixed ones."""
+    import admin_language
+    import firmware_settings
+    import gateway_usage
+    import inventory
+    import link_diagnostics
+    import scoped_reads
+    import screen_queries
+    import supplemental_reads
+    import wan_settings
+
+    paths = {name: path for name, (_, path) in supplemental_reads.READS.items()}
+    paths.update(gateway_usage.PATHS)
+    paths.update({name: prefix + "{0}" for name, (prefix, _) in scoped_reads.READS.items()})
+    paths.update({
+        "user_list": "/gateway/users/{0}",
+        "security_level_passoword_get": "/gateway/users/web/securityLevel?name={0}",
+        "devices_getOne": inventory.CATALOG["devices_list"]["path"] + "/{0}",
+        "language_get": admin_language.PATH + "/{0}",
+        "wan_get_one": "/network/wan/{0}",
+        "macclone_get": "/network/wan/{0}/macClone",
+        "radio_get": "/wifi/{0}/radio",
+        "ssid_list_all": "/wifi/{0}/ssid",
+        "ssid_get": "/wifi/{0}/ssid/{1}",
+        "ssid_accesscontrol_get": "/wifi/{0}/ssid/{1}/accessControl",
+        "scan_result": "/wifi/{0}/scanResult",
+    })
+    if (paths["wan_get_one"].format(0) != link_diagnostics.WAN
+            or paths["macclone_get"].format(0) != wan_settings.CLONE
+            or any(paths["user_list"].format(key) != path for key, path in supplemental_reads.ACCOUNT_PATHS.items())):
+        raise ValueError("照会対象の指定と経路が一致しません。")
+    routes = {name: ("get", path) for name, path in paths.items()}
+    routes.update({name: ("post", path) for name, path in {
+        "user_check_default": "/gateway/users/web/checkDefault",
+        "get_login_captcha": screen_queries.CAPTCHA_PATH,
+        "upgrade_status": firmware_settings.STATUS_PATH,
+        "diagnostics_routehops": link_diagnostics.HOPS,
+        "generate_parental_report": "/security/parentalControl/generate",
+    }.items()})
+    expected = {row["name"]: row["method"].lower() for row in inventory.coverage()["operations"]
+                if row["status"] == "experimental_read"}
+    if {name: method for name, (method, _) in routes.items()} != expected:
+        raise ValueError("実験的照会の一覧と検証対象が一致しません。")
+    return routes
+
+
+def verify_experimental_reads(source, routes):
+    checked = set()
+    for wrapper in WRAPPER.finditer(source):
+        name = wrapper[1]
+        if name not in routes:
+            continue
+        start = source.index('Object(G["a"])(', wrapper.start(), wrapper.end())
+        call = HTTP_SITE.match(source, start)
+        params = re.match(r'\w+:function\(([\w,]*)\)', wrapper[0])
+        if not call or not params or name in checked:
+            raise ValueError("実験的照会の定義を確認できません。")
+        args = params[1].split(",")
+        if len(set(args)) != len(args):
+            raise ValueError("照会引数が重複しています。")
+        path = call[2].split('"')[1]
+        for arg, suffix in re.findall(r'\.concat\((\w+)(?:,"([^"]*)")?\)', call[2]):
+            if arg not in args:
+                raise ValueError("照会引数の参照元が不明です。")
+            path += "{" + str(args.index(arg)) + "}" + suffix
+        if (call[1], path) != routes[name]:
+            raise ValueError("実験的照会のメソッド・経路・引数順が一致しません。")
+        checked.add(name)
+    if checked != routes.keys():
+        raise ValueError("未照合の実験的照会があります。")
+    return len(checked)
+
+
 def inspect_bundle(source, catalog, pending):
     expected = Counter((section, method, name) for section, verbs in catalog.items()
                        for method, names in verbs.items() for name in names)
@@ -348,6 +422,7 @@ def main():
         source = args.bundle.read_text(encoding="utf-8")
         fields = inspect_bundle(source, catalog, load("unverified.json"))
         http = verify_http_sites(source, load("read_catalog.json"))
+        http["experimental_read_paths"] = verify_experimental_reads(source, experimental_read_routes())
         # Keep checking the four shared-profile call sites after partial implementation.
         shared = "ssid_bandsteering_update"
         calls = inspect_ui_calls(source, {**fields, shared: ["postData"]})

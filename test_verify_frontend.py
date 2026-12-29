@@ -37,6 +37,27 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_http_sites(changed, {})
 
+    def test_experimental_routes_match_inventory(self):
+        from verify_frontend import experimental_read_routes
+        routes = experimental_read_routes()
+        self.assertEqual(len(routes), 41)
+        self.assertEqual(sum(method == "post" for method, _ in routes.values()), 5)
+        self.assertEqual(routes["ssid_get"], ("get", "/wifi/{0}/ssid/{1}"))
+        self.assertNotIn("log_clear", routes)
+
+    def test_experimental_routes_verify_parameter_order_and_method(self):
+        from verify_frontend import verify_experimental_reads
+        routes = {"ssid_get": ("get", "/wifi/{0}/ssid/{1}"), "query": ("post", "/service/query")}
+        wifi = 'ssid_get:function(i,s,o){return Object(G["a"])("get","/wifi/".concat(i,"/ssid/").concat(s),{},o)}'
+        query = 'query:function(o){return Object(G["a"])("post","/service/query",{},o)}'
+        source = wifi + "," + query
+        self.assertEqual(verify_experimental_reads(source, routes), 2)
+        for changed in (wifi, query, source + wifi, source.replace("i,s,o", "s,i,o"),
+                        source.replace("i,s,o", "i,i,o"), source.replace("concat(s)", "concat(x)"),
+                        source.replace("/ssid/", "/other/"), source.replace('"post"', '"get"')):
+            with self.assertRaises(ValueError):
+                verify_experimental_reads(changed, routes)
+
     def test_order_and_no_execution(self):
         source = SOURCE + CALL + 'throw new Error("private-label");'
         self.assertEqual(inspect_bundle(source, CATALOG, PENDING), {"edit": ["interfaceId", "postData"]})

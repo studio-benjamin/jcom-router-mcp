@@ -217,6 +217,63 @@ class SubnetTests(MockRouterCase):
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(len(self.writes), 1)
 
+    def combined(self):
+        self.data[LAN]["ipv4"]["dhcp"]["endIP"] = "10.2.4.200"
+        self.change = dict(kind=dhcp.NARROW_POOL, lan_prefix=24, pool_start="10.2.3.10", pool_end="10.2.3.200")
+
+    def test_combined_mcp(self):
+        self.combined()
+        first, last = self.perform()
+        proposal = json.loads(first["content"][0]["text"])
+        self.assertEqual(proposal["after_proposed"]["address_count"], 191)
+        self.assertEqual(proposal["after_proposed"]["prefix_length"], 24)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (R, DEVICES, F, UPNP, LAN):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_combined_cli(self):
+        self.combined()
+        args = ["apply-setting", dhcp.NARROW_POOL, *ROUTER, "--lan-prefix", "24",
+                "--pool-start", self.change["pool_start"], "--pool-end", self.change["pool_end"]]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE], ["--confirm"], [ENABLE, "--confirm", "--http"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_combined_rejects_invalid_ranges(self):
+        self.combined()
+        for override in (dict(pool_start="10.2.3.9"), dict(pool_end="10.2.4.100"),
+                         dict(pool_end="10.2.3.41"), dict(lan_prefix=8), dict(pool_start=None)):
+            self.assertTrue(self.perform(**override)[0]["isError"])
+        self.data[LAN]["ipv4"]["dhcp"]["endIP"] = self.change["pool_end"]
+        self.assertTrue(self.perform()[0]["isError"])
+        del self.change["pool_end"]
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_combined_boundary_crossing(self):
+        self.combined()
+        for path in (DEVICES, R, F, UPNP):
+            original = self.data[path]
+            rows = [dict(ipAddress="10.2.3.201", connected=False)]
+            self.data[path] = {"rules": rows} if path in (R, F) else rows
+            self.assertTrue(self.perform()[0]["isError"])
+            self.data[path] = original
+        self.assertFalse(self.writes)
+
+    def test_combined_stale_and_partial(self):
+        self.combined()
+        self.stale[DEVICES] = []
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[LAN]["ipv4"]["subnet"] = "255.0.0.0"
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
     def test_no_expansion_or_invalid_mask(self):
         for value in (True, "24", 8, 25, 24.0):
             self.assertTrue(self.perform(lan_prefix=value)[0]["isError"])

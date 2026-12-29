@@ -11,8 +11,10 @@ from state_snapshot import snapshot
 READ = "lan_get"
 NARROW = "narrow_lan_subnet"
 EXPAND = "expand_lan_subnet"
-PREFIXES = {NARROW: (16, 24), EXPAND: (8, 16)}
+NARROW_POOL = "narrow_lan_subnet_and_pool"
+PREFIXES = {NARROW: (16, 24), NARROW_POOL: (16, 24), EXPAND: (8, 16)}
 FIELDS = {**dict.fromkeys(PREFIXES, ("lan_prefix",)),
+          NARROW_POOL: ("lan_prefix", "pool_start", "pool_end"),
           "set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
           "set_dhcp_active": ("active",)}
 PRIVATE = tuple(IPv4Network(prefix) for prefix in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -122,6 +124,10 @@ def subnet_bindings(request, catalog, expected, kind, original):
     if start.packed[-1] < router.packed[-1] < end.packed[-1]:
         raise ValueError("管理画面のLANアドレス末尾と配布範囲の条件を満たしません。")
     records = {}
+    if kind == NARROW_POOL:
+        _, old_start, old_end = _pool(original)
+        if not old_start <= start <= end <= old_end or (start, end) == (old_start, old_end):
+            raise ValueError("現在の配布範囲の内側に縮小してください。")
     if kind == EXPAND:
         records["routing"] = _expansion_routes(request, catalog, expected, network)
         # A stale host outside the current subnet must not become local by accident.
@@ -143,6 +149,8 @@ def subnet_bindings(request, catalog, expected, kind, original):
             raise ValueError("LANの関連一覧が不明です。")
         for row in data:
             ip = _ip(row.get("ipAddress") if isinstance(row, dict) else None)
+            if kind == NARROW_POOL and old_start <= ip <= old_end and not start <= ip <= end:
+                raise ValueError("既存の端末・予約・転送先が配布範囲から外れます。")
             if (ip not in network or ip in (network.network_address, network.broadcast_address, router)
                     or (op == "reservedip_list" and not start <= ip <= end)):
                 raise ValueError("端末・予約・転送先が変更後の利用可能範囲から外れます。")
@@ -180,8 +188,11 @@ def preview(request, catalog, change, capture):
         prefix = change["lan_prefix"]
         if type(prefix) is not int or prefix not in PREFIXES[kind]:
             raise ValueError("操作に対応したLANプレフィックス長を指定してください。")
-        if kind == NARROW and prefix <= before["prefix_length"]:
+        if kind in (NARROW, NARROW_POOL) and prefix <= before["prefix_length"]:
             raise ValueError("現在より狭い /16 または /24 を指定してください。")
+        if kind == NARROW_POOL:
+            config.update(startIP=change["pool_start"], endIP=change["pool_end"])
+            warnings.append("サブネットとDHCP配布範囲を同時に縮小します。配布可能なアドレス数が減ります。")
         if kind == EXPAND:
             first = _ip(ipv4["ipAddress"]).packed[0]
             if first != 10 and not (first == 172 and prefix == 16):

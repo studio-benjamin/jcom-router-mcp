@@ -90,6 +90,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `read_router_screen` の `IPV6` で `panels.ipv6_summary.router_in_pool` を確認する。DHCPv6でルーター自身が配布範囲に含まれる場合は true、範囲外は false、照合不能は null。ほかの端末との競合や実際の配布状況は判断できない。
 - LAN側が無効・SLAAC・ステートレスのときにDHCPv6への切替と配布範囲を同時指定する場合は、HTTPSで `enable_dhcpv6_with_pool` に `start_byte` と `end_byte` を16進数2桁で指定する。上位部分は保持する。他の配布元や固定アドレスとの競合と通信断の可能性を説明する。実機書き込み未検証。明示承認前は比較のみ。切替と範囲を別々に送信しない。
 - LAN側IPv6は `IPV6` の `ipv6_summary` を確認し、`set_ipv6_lan_mode` または `set_dhcpv6_pool` の差分を提示する。`wan_address_states` と `lan_address_states` は値を伏せた分類で、疎通やDNS応答を示さない。既存のDHCPv6配布範囲では開始・終了の片方または両方の末尾1バイトを16進数2桁で指定する。省略側が維持されることと配布数を確認する。WANとLANが一括送信され、再起動や通信断の可能性があることを伝える。
+- LANサブネットとDHCP配布範囲を同時に縮小する場合は `narrow_lan_subnet_and_pool` に `lan_prefix`（16または24）、`pool_start`、`pool_end` を指定する。縮小と同じ安全条件に加え、旧配布範囲内の端末（切断中を含む）・予約・転送先を新範囲に残す。配布可能数と通信断の影響を説明し、明示承認後に1回だけ送信する。実機書き込みは未検証。
 - LANサブネット拡大は `expand_lan_subnet` に現在より短い `lan_prefix`（8または16）を指定。縮小と同じ安全条件に加え、単一の固定IPv4 WAN・手動DNS・静的IPv4経路なしが必要。VPNや上流網との重複による通信断の可能性を伝える。配布数は増えない。実機書き込み未検証。明示承認前は比較のみ。
 - LANサブネット縮小は `narrow_lan_subnet` の `lan_prefix` に現在より長い16か24を指定。HTTPSでDHCP有効・DMZ無効のルーターモードに限る。比較時に管理端末の接続断、一覧外の固定IP、古いリースの影響と復旧手段を確認する。実機書き込み未検証。明示承認なしに適用せず、再起動や再送をしない。
 - DHCPは `LANSETTING` で状態を確認し、`set_dhcp_pool`、`set_dhcp_lease`、`set_dhcp_active` のいずれか1件を比較する。配布範囲は開始・終了の片側だけでも変更できる。省略側の維持と変更後の配布数を確認する。再接続・リース更新時の通信断、一覧にない固定IPの競合、他のDHCPサーバーの有無を確認する。ルーターのLANアドレス変更や再起動を伴う操作は行わない。

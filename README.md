@@ -226,7 +226,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作191件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計208件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作192件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計209件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -1036,6 +1036,7 @@ MCPで切替と配布範囲をまとめて比較するときは `preview_router_
 |---|---|
 | `expand_lan_subnet` | `lan_prefix` に現在より短い8または16を指定。ルーターのIPv4アドレスとDHCP配布範囲は維持 |
 | `narrow_lan_subnet` | `lan_prefix` に現在より長いプレフィックス長（16または24）を指定。ルーターのIPv4アドレスと配布範囲は固定 |
+| `narrow_lan_subnet_and_pool` | `lan_prefix`（16または24）、`pool_start`、`pool_end` をすべて指定。ルーターのIPv4アドレスを維持し、サブネットと配布範囲を1回のPUTで同時に縮小します |
 | `set_dhcp_pool` | `pool_start` と `pool_end` の片方または両方に同一LAN内のIPv4を指定。省略した側は現在値を維持します。ルーター自身を含めません。同じ第3オクテットでは末尾の差が32以上必要です |
 | `set_dhcp_lease` | `lease_minutes` に5〜1440分の整数を指定。送信時は秒に換算します |
 | `set_dhcp_active` | `active`（真偽値）で有効・無効を切り替えます。無効な間は配布範囲と時間を編集できません |
@@ -1053,6 +1054,8 @@ python3 jcom_router.py preview-setting set_dhcp_pool --router 192.168.1.1 --pool
 管理画面に合わせてIPv4設定全体と `ipv6: null` を送信し、読み戻しではIPv6を含むLAN全体を照合します。未知のIPv4項目があれば送信しません。ルーターのLANアドレスは維持し、再起動要求は送りません。
 
 サブネット縮小の比較例はCLIの `preview-setting narrow_lan_subnet --lan-prefix 24` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"narrow_lan_subnet","lan_prefix":24}` を渡します。HTTPSのルーターモード、DHCP有効、DMZ無効が条件です。管理画面のマスク選択肢と私設アドレス範囲に合わせ、10系の /8 から /16・/24、10系と172.16〜31系の /16 から /24 に限ります。既存の /24 は変更できません。
+
+現在の配布範囲が新しいサブネットに収まらないときは、同じ縮小条件で両方を一度に変更できます。例えば現在の配布範囲が `10.2.3.10` から `10.2.4.200`、ルーターが `10.2.3.1/16` なら、CLIでは `preview-setting narrow_lan_subnet_and_pool --lan-prefix 24 --pool-start 10.2.3.10 --pool-end 10.2.3.200` に接続先を指定します。MCPの比較例は `{"kind":"narrow_lan_subnet_and_pool","lan_prefix":24,"pool_start":"10.2.3.10","pool_end":"10.2.3.200"}` です。配布範囲は現在の内側に縮小する場合に限り、切断中を含む端末、予約、転送先が配布範囲から外れる場合も拒否します。
 
 サブネット拡大の比較はCLIの `preview-setting expand_lan_subnet --lan-prefix 16` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"expand_lan_subnet","lan_prefix":16}` を渡します。10系では /24 から /16・/8、/16 から /8、172.16〜31系では /24 から /16 に限ります。192.168系の拡大には対応しません。
 

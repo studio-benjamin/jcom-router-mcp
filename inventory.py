@@ -136,6 +136,9 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
             settings["entry_count"] = len(data["log"])
         return {"operation": operation, "category": "system", "settings": settings,
                 "changes_applied": False, "note": "ログ本文、現在時刻と同期先は非表示です。"}
+    if operation == "ssid_bandsteering_get":
+        return {"operation": operation, "category": "wifi", "settings": wireless.steering_summary(data),
+                "changes_applied": False}
     if operation == "interface_get":
         try:
             settings = {"bands": wireless.interfaces(data)}
@@ -329,6 +332,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     panels = {}
     unavailable = []
     ipv6_data = {}
+    steering = None
     devices = None
     for operation in page["related_reads"]:
         try:
@@ -344,6 +348,11 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = summarize_value(devices)
+            elif screen == "PRIMARYWIRELESS" and operation == "ssid_bandsteering_get":
+                steering = request(CATALOG[operation]["path"], auth=True, allow_list=True)
+                panels[operation] = wireless.steering_summary(steering)
+                if panels[operation].get("format_unavailable"):
+                    unavailable.append(operation)
             elif screen == "IPV6":
                 data = request(CATALOG[operation]["path"], auth=True)
                 ipv6_data[operation.split("_")[0]] = data
@@ -386,7 +395,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         bands = panels.get("interface_get", {}).get("bands")
         operation = wireless.SCREENS[screen]
         if bands and firmware == "2.1.5":
-            panels[operation] = wireless.read_details(request, screen, bands, unavailable)
+            panels[operation] = wireless.read_details(request, screen, bands, unavailable, steering=steering)
         else:
             unavailable.append(operation)
     if screen in ("PRIMARYWIRELESS", "GUESTWIRELESS") and options:

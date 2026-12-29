@@ -437,7 +437,7 @@ CLIの `screen` とMCPの `read_router_screen` で確認できます。下記の
 
 | 画面 | 追加照会 | 表示対象 |
 |---|---|---|
-| PRIMARYWIRELESS | ssid_get、ssid_accesscontrol_get | メインの有効状態、認証方式、非公開・端末分離設定、指定時のみアクセス制御 |
+| PRIMARYWIRELESS | ssid_bandsteering_get、ssid_get、ssid_accesscontrol_get | 共通設定と各帯域のSSID名・認証方式の一致、有効状態、認証方式、非公開・端末分離設定、指定時のみアクセス制御 |
 | GUESTWIRELESS | ssid_list_all、ssid_get、ssid_accesscontrol_get | 先頭2インターフェースのゲスト番号、有効状態、認証方式。指定時のみ非公開・端末分離・インターネット限定設定とアクセス制御 |
 | ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・候補一覧・帯域幅・出力・無線規格・拡張方向・802.11n保護、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
 
@@ -497,6 +497,10 @@ MCPでは `preview_router_setting` に `kind`、`interface_id`、`ssid_index` �
 - `clear_ssid_access_rules` は `clear_rule_count` に現在の登録件数を指定します。対象SSIDのアクセス制御が無効で、件数が1件以上かつ一致する場合に限ります。有効なリストの全削除を目的に自動で無効化することはありません。
 
 どちらも既定はdry-runです。明示承認後にSSIDとルール一覧を再照合します。件数が同じでも内容が変われば中止します。削除要求は1回だけ送信し、対象SSIDと残ったルールを読み戻します。結果が不明な場合は再送せず管理画面で確認してください。
+
+### バンドステアリングの照合（実機未検証）
+
+`screen PRIMARYWIRELESS` とMCPの `read_router_screen` では、`panels.ssid_bandsteering_get` にバンドステアリングの有効状態と取得できた共通設定を表示します。`panels.ssid_get` の各帯域の `steering_match` は、保存された共通設定とのSSID名（`ssid_name`）と認証方式（`security_type`）の一致を示します。比較できない項目は `null`、共通設定を取得できない場合は比較全体を省略します。無効時の差異は異常を意味しません。SSID名は表示せず、パスワードは比較しません。バンドステアリング変更は未対応です。
 
 ### WPSボタン方式（実験機能・実機未検証）
 

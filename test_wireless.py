@@ -1,7 +1,7 @@
 import json
 from unittest.mock import Mock
 
-from inventory import coverage, read_screen
+from inventory import coverage, read_panel, read_screen
 from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call
 
 PATH = "/wifi/0/ssid"
@@ -185,3 +185,54 @@ class Tests(MockRouterCase):
         _, last = self.perform()
         self.assertEqual(json.loads(last["content"][0]["text"])["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+
+class SteeringTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/wifi"] = BANDS
+        self.data["/wifi/wps"] = {}
+        self.data["/wifi/bandsteering"] = dict(active=True, name="private-label", hiddenSSID=False,
+                                               security=dict(type="WPA2-PSK", personal=dict(password="secret-value")))
+        self.data["/wifi/0/ssid/0"] = dict(MAIN, security=dict(type="wpa2-psk"))
+        self.data["/wifi/1/ssid/0"] = dict(MAIN, name="PRIVATE-LABEL", security=dict(type="WPA3-SAE"))
+        self.data["/wifi/2/ssid/0"] = dict(MAIN, name="", security=dict(type="unknown"))
+
+    def test_cli_comparison(self):
+        code, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        self.assertEqual(code, 0)
+        self.assertNotIn("secret-value", str(report))
+        self.assertNotIn("PRIVATE-LABEL", str(report))
+        self.assertEqual(report["panels"]["ssid_bandsteering_get"],
+                         dict(active=True, security="WPA2-PSK", hiddenSSID=False))
+        self.assertEqual([row["steering_match"] for row in report["panels"]["ssid_get"]],
+                         [dict(ssid_name=v, security_type=v) for v in (True, False, None)])
+        for path in ("/wifi/bandsteering", "/wifi/0/ssid/0", "/wifi/1/ssid/0", "/wifi/2/ssid/0"):
+            self.assertEqual(self.calls.count(("GET", path)), 1)
+        self.assertFalse(self.writes)
+
+    def test_disabled_profile_mcp(self):
+        self.data["/wifi/bandsteering"]["active"] = False
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
+        panels = json.loads(reply["content"][0]["text"])["panels"]
+        self.assertFalse(panels["ssid_bandsteering_get"]["active"])
+        self.assertFalse(panels["ssid_get"][1]["steering_match"]["ssid_name"])
+        self.assertNotIn("secret-value", str(reply))
+        self.assertFalse(self.writes)
+
+    def test_bad_profile_preserves_primary_details(self):
+        for invalid in (dict(active=1), dict(active=True, success=False), dict(active=True, errors=["private-label"])):
+            self.data["/wifi/bandsteering"] = invalid
+            _, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+            self.assertIn("ssid_bandsteering_get", report["unavailable"])
+            self.assertEqual(len(report["panels"]["ssid_get"]), 3)
+            self.assertNotIn("steering_match", str(report))
+        self.assertFalse(self.writes)
+
+    def test_standalone_panel_redaction(self):
+        request = Mock(return_value=self.data["/wifi/bandsteering"])
+        report = read_panel(request, "ssid_bandsteering_get")
+        self.assertEqual(report["settings"], dict(active=True, security="WPA2-PSK", hiddenSSID=False))
+        self.assertNotIn("private-label", str(report))
+        self.assertNotIn("secret-value", str(report))
+        request.assert_called_once_with("/wifi/bandsteering", auth=True, allow_list=True)

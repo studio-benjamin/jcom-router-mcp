@@ -246,7 +246,28 @@ def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
         unavailable.append("ssid_accesscontrol_get")
 
 
-def read_details(request, screen, bands, unavailable):
+def steering_summary(data):
+    if (not isinstance(data, dict) or "error" in data or data.get("errors")
+            or data.get("success", True) is not True or type(data.get("active")) is not bool):
+        return {"format_unavailable": True}
+    return _ssid_summary(data)
+
+
+def _compare_steering(profile, detail, value):
+    # Compare local values only. Do not return names, digests or credential material.
+    shared = steering_summary(profile)
+    if "active" not in shared:
+        return
+    same_name = same_security = None
+    names = (profile.get("name"), detail.get("name"))
+    if all(isinstance(name, str) and name.strip() for name in names):
+        same_name = names[0] == names[1]
+    if shared["security"] is not None and value["security"] is not None:
+        same_security = shared["security"] == value["security"]
+    value["steering_match"] = {"ssid_name": same_name, "security_type": same_security}
+
+
+def read_details(request, screen, bands, unavailable, *, steering=None):
     details = []
     for index, band in enumerate(bands):
         if screen == "GUESTWIRELESS" and index > 1:
@@ -257,11 +278,14 @@ def read_details(request, screen, bands, unavailable):
                 value = {"guests": guests(request(base + "/ssid", auth=True, allow_list=True))}
             elif screen == "PRIMARYWIRELESS":
                 detail = request(base + "/ssid/0", auth=True)
-                if (not isinstance(detail, dict) or detail.get("error") or detail.get("success", True) is not True
+                if (not isinstance(detail, dict) or "error" in detail or detail.get("errors")
+                        or detail.get("success", True) is not True
                         or detail.get("type") == "guest" or type(detail.get("index", 0)) is not int
                         or detail.get("index", 0) != 0):
                     raise ValueError("メインSSIDを確認できません。")
                 value = _ssid_summary(detail)
+                if steering is not None:
+                    _compare_steering(steering, detail, value)
             elif screen == "ADVANCED_SETTING":
                 value = _radio(request(base + "/radio", auth=True))
             else:

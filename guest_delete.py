@@ -27,7 +27,7 @@ def _lists(request, path):
     return bands, lists
 
 
-def preview(request, path, change, capture):
+def inactive_guest(request, path, change):
     interface, index = change["interface_id"], change["ssid_index"]
     if type(interface) is not int or interface not in (0, 1) or type(index) is not int or index <= 0:
         raise ValueError("ゲストの帯域番号と正のSSID番号を指定してください。")
@@ -38,7 +38,7 @@ def preview(request, path, change, capture):
     selected = next((r for r in rows if r["index"] == index), None)
     if (not selected or selected["type"] != "guest" or selected["active"] is not False
             or not isinstance(selected.get("name"), str) or not selected["name"].strip()):
-        raise ValueError("無効化済みのゲストSSIDだけが削除対象です。")
+        raise ValueError("無効化済みのゲストSSIDだけが対象です。")
     endpoint = f"/wifi/{interface}/ssid/{index}"
     detail = request(endpoint, auth=True)
     _check(detail)
@@ -54,6 +54,13 @@ def preview(request, path, change, capture):
     acl = request(endpoint + "/accessControl", auth=True)
     _check(acl)
     access = access_summary(acl)
+    return bands, lists, selected, endpoint, detail, acl, access
+
+
+def preview(request, path, change, capture):
+    interface, index = change["interface_id"], change["ssid_index"]
+    bands, lists, _, endpoint, detail, acl, access = inactive_guest(request, path, change)
+    rows = lists[interface]
     if access["active"] or access["rule_count"]:
         raise ValueError("アクセス制御が有効またはルールが残っているSSIDは削除できません。")
     if capture is not None:

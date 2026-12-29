@@ -15,6 +15,7 @@ import wifi_restart
 import wifi_defaults
 import wifi_schedule
 import guest_delete
+import guest_edit
 import usb_eject
 import private_export
 import dlna
@@ -63,6 +64,7 @@ READS.update(dict.fromkeys(wifi_schedule.FIELDS, wifi_schedule.READ))
 READS[private_export.OPENVPN] = "vpn_server_get"
 READS[private_export.LOG] = "log_get"
 READS[usb_eject.KIND] = usb_eject.READ
+READS.update(dict.fromkeys(guest_edit.FIELDS, "interface_get"))
 READS[guest_delete.KIND] = "interface_get"
 READS.update(dict.fromkeys(wifi_defaults.ACTIONS, "interface_get"))
 READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))

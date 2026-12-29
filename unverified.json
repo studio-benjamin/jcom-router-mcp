@@ -27,7 +27,6 @@
     "restartIfList": "再起動する帯域リストの送信形式が未確認。単一帯域と全帯域には別APIを使用",
     "scan_ssid": "SSID検索の開始条件と検索結果を対応付ける項目が未確認",
     "easymesh_update": "EasyMeshの役割別の送信項目と既存の接続への影響が未確認",
-    "ssid_update": "SSID更新時に既存の暗号化済み認証情報を維持する方法と再起動条件が未検証",
     "ssid_bandsteering_update": "バンドステアリングと各帯域のSSIDを整合させる更新順序・復旧方法が未検証",
     "ssid_accesscontrol_update": "SSID別の制御一覧を一括更新する際の必須項目と既存行の扱いが未確認",
     "ssid_accesscontrol_patch": "SSID別の制御ルールを1件編集する際の送信項目が未確認",

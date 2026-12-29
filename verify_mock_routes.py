@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 
+import igd
 import inventory
 import jcom_router
 from verify_frontend import HTTP_SITE, WRAPPER, inspect_bundle, verify_http_sites
@@ -57,24 +58,32 @@ def body_matches(contract, data):
     return contract is None
 
 
+SOAP_WRITES = {"add": "AddPortMapping", "remove": "DeletePortMapping"}
+
+
 def run(index):
     observed = {"cli": set(), "mcp": set()}
     kinds = {entry: set() for entry in observed}
+    soap = {entry: set() for entry in observed}
     write_routes = {(row["section"], row["name"]) for row in inventory.coverage()["operations"]
                     if row["status"] in ("experimental_change", "experimental_create", "experimental_action")}
     checked = {entry: set() for entry in observed}
     mismatches = {entry: set() for entry in observed}
     original = urllib.request.Request.__init__
+    soap_code = igd.IGD.send.__code__
     request_code = jcom_router.Router._request.__code__
 
     def record(req, *args, **kwargs):
         original(req, *args, **kwargs)
         frame = sys._getframe(1)
-        if frame.f_code is not request_code:
+        is_soap = frame.f_code is soap_code
+        if not is_soap and frame.f_code is not request_code:
             return
         kind = None
         while frame and frame.f_code not in (jcom_router.main.__code__, jcom_router.mcp.__code__):
-            if frame.f_code is jcom_router.Router.diagnostics.__code__:
+            if is_soap and frame.f_code is jcom_router.apply_temporary.__code__:
+                kind = SOAP_WRITES.get(frame.f_locals["change"]["operation"])
+            elif frame.f_code is jcom_router.Router.diagnostics.__code__:
                 state = frame.f_locals
                 if state["approved"] is not None or state["apply_change"]:
                     change = state["setting"] or state["change"]
@@ -82,6 +91,11 @@ def run(index):
             frame = frame.f_back
         if frame:
             entry = "mcp" if frame.f_code is jcom_router.mcp.__code__ else "cli"
+            if is_soap:
+                if kind and req.get_method() == "POST" and req.get_header("Soapaction") in {
+                        f'"{service}#{kind}"' for service in igd.SERVICES}:
+                    soap[entry].add(kind)
+                return
             key, contract = match_route(index, req.get_method(), req.selector.removeprefix("/api/v1"))
             observed[entry].add(key)
             if kind and key in write_routes:
@@ -97,7 +111,7 @@ def run(index):
         result = unittest.TextTestRunner(verbosity=0).run(suite)
     if not result.wasSuccessful():
         raise SystemExit(1)
-    return observed, checked, mismatches, kinds
+    return observed, checked, mismatches, kinds, soap
 
 
 def run_with_schemas(index):
@@ -148,7 +162,7 @@ def main():
         results, schema_report = run_with_schemas(index)
     else:
         results = run(index)
-    observed, checked, mismatches, kinds = results
+    observed, checked, mismatches, kinds, soap = results
     expected_kinds = set(jcom_router.READS) | set(jcom_router.METHODS) | set(jcom_router.KINDS)
     expected = {(r["section"], r["name"]) for r in inventory.coverage()["operations"] if r["status"] != "unverified"}
     report = {}
@@ -157,6 +171,8 @@ def main():
             "matched": len(keys & expected),
             "observed_change_kinds": len(kinds[entry] & expected_kinds),
             "missing_change_kinds": sorted(expected_kinds - kinds[entry]),
+            "observed_upnp_actions": sorted(soap[entry]),
+            "missing_upnp_actions": sorted(set(SOAP_WRITES.values()) - soap[entry]),
             "body_checked": len(checked[entry]),
             "body_mismatches": [".".join(k) for k in sorted(mismatches[entry])],
             "missing": [".".join(k) for k in sorted(expected - keys)],
@@ -164,7 +180,7 @@ def main():
             "unmatched": None in keys,
         }
     failed = any(row["missing_change_kinds"] or row["body_mismatches"] or row["missing"]
-                 or row["unverified"] or row["unmatched"]
+                 or row["missing_upnp_actions"] or row["unverified"] or row["unmatched"]
                  for row in report.values())
     if args.check_schemas:
         report["schemas"] = schema_report

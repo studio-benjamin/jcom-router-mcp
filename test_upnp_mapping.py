@@ -1,7 +1,9 @@
 """Only mock SSDP and SOAP. Exercise CLI and MCP without router credentials."""
+import io
 import json
+from urllib.error import HTTPError
 from unittest.mock import patch
-from xml.etree.ElementTree import fromstring
+from xml.etree.ElementTree import fromstring, tostring
 
 from igd import ENV, SERVICES, Fault
 from test_existing_change import MockRouterCase, MCP, ROUTER, TICKET, call
@@ -264,3 +266,63 @@ class TemporaryTests(MockRouterCase):
             self.assertTrue(result["isError"])
         self.assertFalse(self.calls)
         self.discovery.assert_not_called()
+
+
+class SoapTransportTests(MockRouterCase):
+    control = "http://gateway.invalid/control"
+    lookup = "GetSpecificPortMappingEntry"
+
+    def transport(self, req, timeout):
+        if req.full_url != self.control:
+            return super().transport(req, timeout)
+        self.assertEqual(req.get_method(), "POST")
+        self.assertFalse(req.has_header("Access-token"))
+        self.assertFalse(req.has_header("Cookie"))
+        op, = fromstring(req.data).find(f"{{{ENV}}}Body")
+        action = op.tag.split("}")[-1]
+        self.assertEqual(op.tag, f"{{{SERVICES[0]}}}{action}")
+        self.assertEqual(req.get_header("Soapaction"), f'"{SERVICES[0]}#{action}"')
+        self.actions.append(action)
+        fields = dict(NewRemoteHost=None, NewExternalPort="55000", NewProtocol="TCP")
+        if action == "AddPortMapping":
+            fields.update(NewInternalClient="192.168.1.2", NewInternalPort="5000", NewEnabled="1",
+                          NewPortMappingDescription="jcom-router-mcp-TCP-55000", NewLeaseDuration="300")
+        self.assertCountEqual([(child.tag, child.text) for child in op], fields.items())
+        if action != self.lookup:
+            self.present = action == "AddPortMapping"
+            if self.timeout:
+                raise TimeoutError()
+            return io.BytesIO(tostring(ack(action)))
+        if self.present:
+            return io.BytesIO(tostring(own()))
+        fault = (f'<s:Envelope xmlns:s="{ENV}"><s:Body><s:Fault><detail>'
+                 '<UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>714</errorCode>'
+                 '</UPnPError></detail></s:Fault></s:Body></s:Envelope>')
+        raise HTTPError(self.control, 500, "Fault", {}, io.BytesIO(fault.encode()))
+
+    def test_soap_round_trip_and_lost_ack(self):
+        for command, action, tool in ((ADD, "AddPortMapping", "apply_temporary_port_forward"),
+                                      (REMOVE, "DeletePortMapping", "remove_own_port_forward")):
+            change = dict(ARGS, operation=command[1])
+            if command == ADD:
+                change.update(internal_port=5000, seconds=300)
+            for mcp in (False, True):
+                for lost in (False, True):
+                    with self.subTest(action=action, mcp=mcp, lost=lost), patch(
+                            "igd.IGD.discover", return_value=("192.168.1.2", SERVICES[0], self.control)):
+                        self.actions, self.present, self.timeout = [], command == REMOVE, lost
+                        if mcp:
+                            apply = call(tool, dict(preview_id=TICKET, confirm=True))
+                            _, result, replay = self.launch(MCP + FLAGS[:1], call("preview_upnp_change", change),
+                                                            apply, apply)
+                            self.assertTrue(replay["isError"])
+                            self.assertEqual(result.get("isError", False), lost)
+                            if not lost:
+                                self.assertTrue(json.loads(result["content"][0]["text"])["verified"])
+                        else:
+                            code, result = self.launch(command + FLAGS)
+                            self.assertEqual(code != 0, lost)
+                            if not lost:
+                                self.assertTrue(result["verified"])
+                        self.assertEqual(self.actions, [self.lookup, self.lookup, action, self.lookup])
+                        self.assertFalse(self.writes)

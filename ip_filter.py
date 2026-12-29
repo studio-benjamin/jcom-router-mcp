@@ -7,7 +7,8 @@ from change_contract import _check_lan, response_ok
 
 READ = "port_ipfiltering_list"
 SIDES = {"source": "src", "destination": "dest"}
-FIELDS = tuple(p + "_" + f for p in SIDES for f in ("ipv4", "start", "end"))
+SIDE_FIELDS = {"ipv4": "ipAddress", "start": "startPort", "end": "endPort"}
+FIELDS = tuple(p + "_" + f for p in SIDES for f in SIDE_FIELDS)
 OPERATIONS = {
     "add_ip_filter": ("rule_name", "protocol", *FIELDS),
     "rename_ip_filter": ("rule_id", "rule_name"),
@@ -71,10 +72,27 @@ def _overlap(a, b):
     return True
 
 
+def lan_identity(request, catalog, row=None):
+    lan = request(catalog["lan_get"]["path"], auth=True)
+    if not response_ok(lan) or not response_ok(lan.get("ipv4")):
+        raise ValueError("LANの設定を確認できません。")
+    ipv4 = lan["ipv4"]
+    if not all(isinstance(ipv4.get(key), str) for key in ("ipAddress", "subnet")):
+        raise ValueError("LANのアドレスとサブネットを確認できません。")
+    if row is not None:
+        ips = [row[k]["ipAddress"] for k in SIDES.values() if row[k]["ipAddress"] != ANY]
+        if not ips or not all(_check_lan(lan, ip) for ip in ips):
+            raise ValueError("少なくとも片側にLAN内の端末IPv4を指定してください。")
+    return [ipv4["ipAddress"], ipv4["subnet"]]
+
+
 def preview(request, catalog, change, capture):
     kind = change["kind"]
     rid = change.get("rule_id")
-    if (set(change) != {"kind", *OPERATIONS[kind]}
+    fields = set(change) - {"kind"}
+    allowed = set(OPERATIONS[kind])
+    valid = ({"rule_id"} < fields <= allowed) if kind == "edit_ip_filter" else fields == allowed
+    if (not valid
             or ("rule_id" in change and (type(rid) is not int or rid < 0))
             or ("active" in change and type(change["active"]) is not bool)
             or ("protocol" in change and change["protocol"] not in PROTOCOLS)):
@@ -88,6 +106,7 @@ def preview(request, catalog, change, capture):
     rows = expected["rules"]
     before = None
     identity = []
+    changed = []
     if kind in ("add_ip_filter", "rename_ip_filter"):
         label = change["rule_name"]
         if (not isinstance(label, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,32}", label)
@@ -115,18 +134,21 @@ def preview(request, catalog, change, capture):
         elif kind == "rename_ip_filter":
             row["name"] = label
         else:
-            if row.get("protocol", "").upper() != change["protocol"]:
+            if "protocol" in change and row.get("protocol", "").upper() != change["protocol"]:
                 row["protocol"] = change["protocol"].lower()
-            for p, key in SIDES.items():
-                row[key] = dict(ipAddress=change[p + "_ipv4"], startPort=change[p + "_start"],
-                                endPort=change[p + "_end"])
-                _side(row[key])
+                changed.append("protocol")
+            for prefix, key in SIDES.items():
+                side = row.setdefault(key, {})
+                for suffix, wire in SIDE_FIELDS.items():
+                    field = prefix + "_" + suffix
+                    if field in change:
+                        value = change[field]
+                        if value != side.get(wire):
+                            changed.append(field)
+                        side[wire] = value
+                _side(side)
         if row != before and (kind != "set_ip_filter" or row["active"]):
-            lan = request(catalog["lan_get"]["path"], auth=True)
-            ips = [row[k]["ipAddress"] for k in SIDES.values() if row[k]["ipAddress"] != ANY]
-            if not ips or not all(_check_lan(lan, ip) for ip in ips):
-                raise ValueError("少なくとも片側にLAN内の端末IPv4を指定してください。")
-            identity = [lan["ipv4"]["ipAddress"], lan["ipv4"]["subnet"]]
+            identity = lan_identity(request, catalog, row)
             if any(r is not row and _overlap(row, r) for r in rows):
                 raise ValueError("既存のフィルター条件と重複しています。")
         body = {k: deepcopy(v) for k, v in row.items() if k != "id"}
@@ -140,6 +162,7 @@ def preview(request, catalog, change, capture):
     else:
         warnings = ["通信制限が変わります。管理画面でモード、ID、非表示のIPと対象条件を照合してください。"]
     return {"kind": kind, "rule_id": rid, "filter_mode": info["filter_mode"],
+            **({"changed_fields": changed} if kind == "edit_ip_filter" else {}),
             "name_changed": bool(before and row and before["name"] != row["name"]),
             "changed_address_fields": [p for p, k in SIDES.items() if before and row
                                        and before[k]["ipAddress"] != row[k]["ipAddress"]],

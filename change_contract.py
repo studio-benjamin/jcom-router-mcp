@@ -29,7 +29,7 @@ MAC = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")
 
 
 def response_ok(reply):
-    return (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+    return (isinstance(reply, dict) and not {"error", "errors", "errorCode", "failure"}.intersection(reply)
             and reply.get("success", True) is True)
 
 

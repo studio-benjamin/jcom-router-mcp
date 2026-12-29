@@ -259,14 +259,15 @@ class ChangeSession:
                 else _rule_plan(snapshot, change, captured))
         # Rule plans contain private tables and device identifiers. Rebuild the
         # payload on approval and compare the digest before using that fresh plan.
-        comparison = state_snapshot(vars(plan)) if snapshot is not None else plan
+        digest_only = snapshot is not None or change["kind"] in ip_filter.OPERATIONS
+        comparison = state_snapshot(vars(plan)) if digest_only else plan
         if approved is None:
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
             if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS, *device_actions.ACTIONS):
                 ttl = 30
             return self.remember(result, change, comparison, ttl)
         old, deadline = approved
-        unchanged = (_same(old, comparison) if snapshot is not None
+        unchanged = (_same(old, comparison) if digest_only
                      else _same(vars(old), vars(comparison)))
         if time.monotonic() >= deadline or not unchanged:
             raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
@@ -372,6 +373,8 @@ class ChangeSession:
                 if change["kind"] == dmz.KIND:
                     if verified and change["active"]:
                         verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
+            if verified and change["kind"] in ip_filter.OPERATIONS and plan.identity:
+                verified = _same(plan.identity, ip_filter.lan_identity(request, CATALOG))
             if verified and change["kind"] in port_trigger.OPERATIONS and plan.identity:
                 verified = _same(plan.identity, port_trigger.external_state(
                     request, CATALOG, result["after_proposed"]["forward"]))

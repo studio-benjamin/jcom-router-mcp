@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock
 
 import ip_filter
+from existing_change import ChangeSession
 from inventory import coverage, read_panel
 from jcom_router import SETTING_PREVIEW
 from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call
@@ -19,6 +20,8 @@ ROW = dict(BODY, id=3)
 TABLE = dict(maxRules=32, filterMode="blacklist", rules=[ROW])
 DELETE = dict(kind="delete_ip_filter", rule_id=3)
 RENAME = dict(kind="rename_ip_filter", rule_id=3, rule_name="new-label")
+EDIT = dict(kind="edit_ip_filter", rule_id=3, destination_end=95)
+LAN = "/network/lan"
 TOGGLE = dict(kind="set_ip_filter", rule_id=3, active=False)
 
 
@@ -41,7 +44,12 @@ class Tests(MockRouterCase):
         for kind, fields in ip_filter.OPERATIONS.items():
             self.assertIn(kind, schema["properties"]["kind"]["enum"])
             item, = [x for x in schema["oneOf"] if x["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(item["required"]), set(fields))
+            if kind == "edit_ip_filter":
+                self.assertEqual(item["required"], ["kind", "rule_id"])
+                self.assertEqual(item["minProperties"], 3)
+                self.assertEqual(set(item["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(item["required"]), set(fields))
 
     def test_redaction(self):
         result = read_panel(Mock(return_value=TABLE), ip_filter.READ)
@@ -66,6 +74,61 @@ class Tests(MockRouterCase):
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(self.writes, [("PUT", PATH + "/3", dict(BODY, protocol="udp"))])
 
+    def test_partial_mcp_preserves_hidden_fields(self):
+        row = dict(ROW, active=False, protocol="TCP")
+        self.data[PATH] = dict(TABLE, rules=[row])
+        updated = dict(row, dest=dict(row["dest"], endPort=95))
+        self.after[PATH] = dict(TABLE, rules=[updated])
+        first, last, replay = self.launch(MCP + [ENABLE], call("preview_router_setting", EDIT),
+                                          approval(), approval())
+        report = json.loads(first["content"][0]["text"])
+        self.assertEqual(report["changed_fields"], ["destination_end"])
+        self.assertEqual(report["changed_address_fields"], [])
+        self.assertNotIn(IP, str((first, last)))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/3", {k: v for k, v in updated.items() if k != "id"})])
+        self.assertEqual(self.calls.count(("GET", LAN)), 3)
+
+    def test_pending_comparison_has_no_private_rule(self):
+        session = ChangeSession()
+        session.evaluate(Mock(side_effect=[TABLE, self.data[LAN]]), EDIT, "2.1.5")
+        self.assertEqual(set(session.pending[3]), {"digest"})
+        for secret in (IP, ROW["name"]):
+            self.assertNotIn(secret, repr(session.pending))
+
+    def test_cli_protocol_only(self):
+        args = ["apply-setting", "edit_ip_filter", *ROUTER, "--rule-id", "3", "--protocol", "UDP"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["changed_fields"], ["protocol"])
+        self.assertFalse(self.writes)
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, protocol="udp")])
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", PATH + "/3", dict(BODY, protocol="udp"))])
+
+    def test_partial_rejects_invalid_or_overlapping_conditions(self):
+        for fields in ({}, dict(destination_end=70), dict(source_end=10), dict(source_ipv4=ANY),
+                       dict(protocol=None), dict(active=True), dict(source_start=False), dict(rule_name="new")):
+            self.assertTrue(self.perform(dict(kind="edit_ip_filter", rule_id=3, **fields))[0]["isError"])
+        other = dict(ROW, id=4, name="other", dest=dict(ROW["dest"], startPort=95, endPort=96))
+        self.data[PATH] = dict(TABLE, rules=[ROW, other])
+        self.assertTrue(self.perform(EDIT)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_hidden_address_drift_before_approval(self):
+        self.stale[PATH] = dict(TABLE, rules=[dict(ROW, src=dict(ROW["src"], ipAddress="192.168.1.28"))])
+        first, last = self.perform(EDIT)
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_lan_drift_after_write_is_uncertain(self):
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, dest=dict(ROW["dest"], endPort=95))])
+        self.after[LAN] = dict(ipv4=dict(self.data[LAN]["ipv4"], ipAddress="192.168.1.2"))
+        _, last = self.perform(EDIT)
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+
     def test_toggle_table_protocol(self):
         self.verify(TOGGLE, "PUT", PATH + "/3", dict(BODY, active=False, protocol="TCP"),
                     PATH, dict(TABLE, rules=[dict(ROW, active=False)]))
@@ -83,7 +146,7 @@ class Tests(MockRouterCase):
         self.assertEqual(preview["before"], preview["after_proposed"])
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", PATH + "/3", {k: v for k, v in updated.items() if k != "id"})])
-        self.assertEqual(self.calls[-2], ("GET", PATH))
+        self.assertEqual(self.calls[-3:-1], [("GET", PATH), ("GET", "/network/lan")])
 
     def test_cli_rename_dry_run_then_unexpected_mode(self):
         args = ["apply-setting", "rename_ip_filter", *ROUTER, "--rule-id", "3", "--rule-name", "demo"]

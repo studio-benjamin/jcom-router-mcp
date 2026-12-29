@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import supplemental_reads
 import gateway_usage
 import wireless
 import remote_rules
@@ -26,6 +27,7 @@ from parental import TABLES, summarize_table
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
+OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS)
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
 PRIVATE=re.compile(r"password|passwd|passphrase|secret|token|credential|macaddress|username|pre.?shared|\bpin\b|wifikey|privatekey|publickey|psk|ssid(?:name)?$|host(?:name)?$|url|linklocal|e.?mail|serial|phone",re.I)
 SAFE_KEY=re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,45}$")
@@ -34,9 +36,11 @@ SAFE_ENUMS=frozenset("udp tcp both enabled disabled yes no connected disconnecte
 def list_reads(category=None):
     if category is not None and category not in CATEGORIES:
         raise ValueError("カテゴリが見つかりません。")
-    return {"categories":dict(Counter(x["category"] for x in CATALOG.values())),
-            "operations":[{"name":n,"category":x["category"]} for n,x in CATALOG.items()
-                          if category is None or x["category"]==category]}
+    operations = [{"name": n, "category": x["category"], "status": "read"} for n, x in CATALOG.items()]
+    operations.extend({"name": n, "category": group, "status": "experimental_read"}
+                      for n, (group, _) in supplemental_reads.READS.items())
+    return {"categories": dict(Counter(x["category"] for x in operations)),
+            "operations": [x for x in operations if category is None or x["category"] == category]}
 
 def summarize_value(v,depth=0):
     if depth>5: return {"truncated":True}
@@ -50,7 +54,9 @@ def summarize_value(v,depth=0):
                 if isinstance(k,str) and SAFE_KEY.fullmatch(k) and not PRIVATE.search(k)}
     return {"type":"other"}
 
-def read_panel(request, operation):
+def read_panel(request, operation, *, firmware=None):
+    if operation in supplemental_reads.READS:
+        return supplemental_reads.read(request, operation, firmware)
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
@@ -179,7 +185,9 @@ def coverage(section=None, screen=None):
         for method, names in methods.items():
             for name in names:
                 status = "unverified"
-                if method == "GET" and name in CATALOG:
+                if method == "GET" and name in supplemental_reads.READS:
+                    status = "experimental_read"
+                elif method == "GET" and name in CATALOG:
                     status = "read"
                 elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha")):
                     status = "experimental_read"

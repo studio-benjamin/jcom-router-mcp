@@ -45,7 +45,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `set_mac_passthrough_active` は登録端末全体に影響する。個別ルールの有効状態と全体の状態を区別し、通信経路や外部公開への影響を説明する。実機書き込みは未検証。
 - `wake_device` は登録端末に起動を要求する操作。対象を所有者と照合して個別承認を得る。`wake_response_received` はルーターの応答、`connected_after_request` は直後の接続状態。起動成功と断定せず自動再送しない。
 - 設定変更と端末起動要求は実機未検証。UPnPの自動公開、転送停止、予約移動によるアドレス変更、予定再起動による通信断など、該当する影響と変更前後を提示する。所有者がその1件を明示承認した場合だけ、専用オプション `--enable-experimental-changes` で公開された `apply_existing_change` に直近の `preview_id` と `confirm: true` を渡す。IDは同じプロセスで5分以内、1回のみ。失効・差分変更時は再確認し、結果不明時は再送しない。
-- `list_router_operations` で全読み取り項目を確認し、`read_router_configuration` で必要な1件を照会する。
+- `list_router_operations` で個別照会の一覧を確認し、`read_router_configuration` で必要な1件を照会する。`experimental_read` は2.1.5の共通画面コードで送信先を確認した実機未検証のGET。対象機種で使えると断定しない。取得失敗や形式不明を示す `unavailable` は無効・0件と区別する。
 - IP予約・常設ルールの追加前は `preview_router_change` で差分と競合を確認する。プレビューの成功は設定保存ではない。
 - `prepare_router_change` は2.1.5の管理画面で確認したリクエスト形式を実機状態（LAN・端末識別・重複・上限）と照合する。送信はできない。
 - 実機接続が設定されている場合は `get_router_status` と `get_router_settings` で現在の状態を読む。IP予約と転送は有効状態・件数・上限を確認できる。認証情報や公開IPをチャットに求めない。

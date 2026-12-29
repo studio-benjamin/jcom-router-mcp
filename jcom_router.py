@@ -13,7 +13,7 @@ import urllib.request
 import warnings
 from igd import IGD
 from audit import combine
-from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
+from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
@@ -152,7 +152,9 @@ class Router:
                     if changes is not None:
                         return changes.evaluate(self._request, setting, version, approved=approved, diagnostic_target=self.diagnostic_target)
                     return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target)
-                return read_panel(self._request,operation)
+                software = about.get("software")
+                version = software.get("version") if isinstance(software, dict) else None
+                return read_panel(self._request, operation, firmware=version)
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
@@ -259,7 +261,7 @@ PORT = {"type": "integer", "minimum": 1, "maximum": 65535}
 PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案を作成。ルーターは変更しない。",
             {"port": PORT, "internal_port": PORT, "protocol": {"enum": ["TCP", "UDP"]}},
             ["port", "protocol"])
-CATALOG_TOOL=tool("list_router_operations","対応する読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
+CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を分類別に確認。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]}})
@@ -417,7 +419,7 @@ LIVE = (
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
           "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
     tool("read_router_configuration","指定の管理機能を実機から読み取り、秘匿値を伏せた状態サマリーを返す。",
-         {"operation":{"enum":list(CATALOG)}},["operation"]),
+         {"operation":{"enum":list(OPERATION_NAMES)}},["operation"]),
     tool("get_router_status", "設定済みのLAN内ルーターから機種とWAN接続の概況を取得。"),
     tool("get_router_settings", "設定済みのLAN内ルーターからIP予約とポート転送の有効状態・登録件数・上限を取得。"),
     tool("audit_router_inventory", "接続端末・IP予約・静的転送・UPnP転送を照合。公開到達性は調べない。LAN IP・端末名は明示時のみ。",
@@ -542,7 +544,7 @@ def mcp(live=None, writers=None):
                             screen_queries.validate(args["screen"], {k: v for k, v in args.items() if k != "screen"})
                             value = live(name, args)
                         elif name=="read_router_configuration":
-                            if set(args)!={"operation"} or not isinstance(args["operation"],str):
+                            if set(args)!={"operation"} or args["operation"] not in OPERATION_NAMES:
                                 raise ValueError("operationを1件指定してください。")
                             value=live(name,args)
                         else:
@@ -663,7 +665,7 @@ def main():
     rp.add_argument("--new-internal-port", type=int)
     rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
-    g.add_argument("operation",choices=CATALOG)
+    g.add_argument("operation",choices=OPERATION_NAMES)
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")
     for name,hint in (("preview","IP予約または常設転送の差分を実機で確認"),

@@ -15,6 +15,7 @@ import channel_usage
 import connected_devices
 import firmware_settings
 import operation_mode
+import usb_eject
 import alg
 import screen_queries
 import network_options
@@ -84,6 +85,13 @@ def read_panel(request, operation, *, firmware=None, username=None):
             settings = {"format_unavailable": True}
         return {"operation": operation, "category": "security", "settings": settings,
                 "changes_applied": False, "note": "許可元のIPは非表示です。"}
+    if operation == usb_eject.READ:
+        try:
+            settings = usb_eject.describe(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "media_qos", "settings": settings,
+                "changes_applied": False, "note": "機器名や共有先は表示しません。番号は管理画面で照合してください。"}
     if operation == operation_mode.READ:
         return {"operation": operation, "category": "network", "settings": operation_mode.describe(data),
                 "changes_applied": False}
@@ -224,7 +232,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "mediashare" and name == "dlna_update":
                     status = "experimental_change"
-                elif group == "mediashare" and name == "dlna_scan":
+                elif group == "mediashare" and name in ("dlna_scan", "usb_remove"):
                     status = "experimental_action"
                 elif group == "network" and name == "qmode_update":
                     status = "experimental_change"

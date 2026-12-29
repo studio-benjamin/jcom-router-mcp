@@ -14,6 +14,7 @@ import channel_usage
 import wifi_restart
 import wifi_defaults
 import guest_delete
+import usb_eject
 import dlna
 import operation_mode
 import device_actions
@@ -54,6 +55,7 @@ READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
 READS.update(dict.fromkeys(operation_mode.TARGETS, operation_mode.READ))
 READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(dlna.ACTIONS, dlna.READ))
+READS[usb_eject.KIND] = usb_eject.READ
 READS[guest_delete.KIND] = "interface_get"
 READS.update(dict.fromkeys(wifi_defaults.ACTIONS, "interface_get"))
 READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))

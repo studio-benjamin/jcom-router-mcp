@@ -552,6 +552,7 @@ SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を�
           "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "無線詳細で共有測定結果を照会。メイン・ゲストではSSID番号と併用"},
           "ssid_index": {"type": "integer", "minimum": 0, "description": "メインは0、ゲストは一覧の正の番号"},
           "named_log": {"type": "boolean", "const": True, "description": "LOG_ANALYSISのみ。ローカル指定のログと通常の抽出条件を比較"},
+          "current_destination": {"type": "boolean", "const": True, "description": "DMZの現在の有効な転送先と接続端末・予約を照合"},
           "wps_readiness": {"type": "boolean", "const": True, "description": "PRIMARYWIRELESSでWPSボタン開始条件を帯域別に照合"},
           "route_checks": {"type": "integer", "minimum": 1, "maximum": link_diagnostics.POLL_LIMIT,
                            "description": "DIAGNOSTICSのみ。経路共有結果の最大照会回数。既定1回"},
@@ -565,8 +566,9 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"const": "GUESTWIRELESS"}, "interface_id": {"enum": [0, 1]},
                     "ssid_index": {"minimum": 1}}, "required": ["interface_id", "ssid_index"], "maxProperties": 3},
     {"properties": {"screen": {"const": "DIAGNOSTICS"}}, "required": ["route_checks"], "maxProperties": 2},
-    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["named_log"]}, {"required": ["ssid_index"]}]}},
+    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["named_log"]}, {"required": ["current_destination"]}, {"required": ["ssid_index"]}]}},
     {"properties": {"screen": {"enum": list(TARGET_SCREENS)}}, "required": ["lan_ipv4"], "maxProperties": 2},
+    {"properties": {"screen": {"const": "DMZ"}}, "required": ["current_destination"], "maxProperties": 2},
     {"properties": {"screen": {"const": "DMZ"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "IPV6"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "HOMEPAGE"}}, "required": ["lan_ipv4"], "maxProperties": 2},
@@ -1035,6 +1037,8 @@ def main():
     screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細の測定結果またはSSID別照会の対象")
     screen.add_argument("--ssid-index", type=int, help="メインは0、ゲストは一覧の正の番号")
     screen.add_argument("--named-log", action="store_true", default=None, help="LOG_ANALYSISでローカル指定のログを比較")
+    screen.add_argument("--current-destination", action="store_true", default=None,
+                        help="DMZの現在の有効な転送先と接続端末・予約を照合（--targetと併用不可）")
     screen.add_argument("--wps-readiness", action="store_true", default=None, help="メインWi-FiのWPS開始条件を確認")
     screen.add_argument("--route-checks", type=int, choices=range(1, link_diagnostics.POLL_LIMIT + 1),
                         help="診断の共有経路結果を照会する最大回数（既定1）")
@@ -1241,7 +1245,7 @@ def main():
             return mcp(live,writers)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
             if screen_options.get("named_log"):
                 scoped_reads.path_for("log_get_type", https=not args.http)

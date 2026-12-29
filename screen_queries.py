@@ -35,6 +35,10 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "DMZ" and isinstance(options, dict) and set(options) == {"current_destination"}:
+        if options["current_destination"] is not True:
+            raise ValueError("現在のDMZ転送先の照合にはtrueを指定してください。")
+        return
     if screen == "LOG_ANALYSIS" and isinstance(options, dict) and set(options) == {"named_log"}:
         if options["named_log"] is not True:
             raise ValueError("種別指定ログの照会にはtrueを指定してください。")

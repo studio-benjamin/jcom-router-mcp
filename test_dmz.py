@@ -132,6 +132,51 @@ class Tests(MockRouterCase):
         self.assertTrue(result["isError"])
         self.assertFalse(self.calls)
 
+    def test_current_destination_redacted_cli_mcp(self):
+        self.data[PATH] = ENABLED
+        code, report = self.launch(["screen", "DMZ", *ROUTER, "--current-destination"])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="DMZ", current_destination=True)))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        self.assertEqual(report["panels"]["dmz_current"],
+                         dict(binding="connected_and_reserved", external_reachability_tested=False))
+        for secret in (IP, DEV["macAddress"]):
+            self.assertNotIn(secret, str(report))
+        for path in (PATH, "/network/lan", "/gateway/devices", R):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_current_destination_inactive_or_invalid(self):
+        for data in (DISABLED, {"active": True}, {"active": True, "destination": "bad"}):
+            self.data[PATH] = data
+            code, report = self.launch(["screen", "DMZ", *ROUTER, "--current-destination"])
+            if data["active"]:
+                self.assertIn("dmz_current", report["unavailable"])
+            else:
+                self.assertEqual(report["panels"]["dmz_current"]["binding"], "inactive")
+            self.assertNotIn(IP, str(report))
+        for path in ("/network/lan", "/gateway/devices", R):
+            self.assertNotIn(("GET", path), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_current_destination_unconfirmed(self):
+        self.data[PATH] = ENABLED
+        self.data[R] = dict(self.data[R], rules=[])
+        args = ["screen", "DMZ", *ROUTER, "--current-destination"]
+        self.assertEqual(self.launch(args)[1]["panels"]["dmz_current"]["binding"], "reservation_unconfirmed")
+        self.data[R] = dict(self.data[R], success=False)
+        self.assertIn("dmz_current", self.launch(args)[1]["unavailable"])
+        self.assertFalse(self.writes)
+
+    def test_current_destination_invalid_before_login(self):
+        for args in (dict(screen="DMZ", current_destination=True, lan_ipv4=IP),
+                     dict(screen="DMZ", current_destination=1), dict(screen="DMZ", current_destination=False),
+                     dict(screen="REPORTS", current_destination=True)):
+            reply, = self.launch(MCP, call("read_router_screen", args))
+            self.assertTrue(reply["isError"])
+        self.assertNotEqual(self.launch(["screen", "DMZ", *ROUTER, "--current-destination", "--target", IP])[0], 0)
+        self.assertFalse(self.calls or self.writes)
+
     def test_default_screen_no_extra_reads(self):
         self.launch(["screen", "DMZ", *ROUTER])
         self.assertNotIn(("GET", R), self.calls)

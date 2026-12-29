@@ -1284,7 +1284,9 @@ CLIの比較は `python3 jcom_router.py preview-setting replace_ddns_token --rou
 
 ### DMZ
 
-転送先を照合するにはCLIで `python3 jcom_router.py screen DMZ --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"DMZ","lan_ipv4":"192.168.1.20"}` を指定します。アドレスは例です。指定時のみLAN設定、接続端末、DHCP予約を追加照会します。設定変更や外部からの接続試験は行いません。
+現在の転送先が分からない場合は `python3 jcom_router.py screen DMZ --router 192.168.1.1 --current-destination` またはMCPの `read_router_screen` に `{"screen":"DMZ","current_destination":true}` を指定します。`panels.dmz_current.binding` に下表の照合結果を返し、IP・MACアドレス・端末名は表示しません。DMZが無効なら `inactive` と表示し、保存済みの宛先や予約を照合しません。`--target`（MCPでは `lan_ipv4`）とは併用できません。
+
+転送先を照合するにはCLIで `python3 jcom_router.py screen DMZ --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"DMZ","lan_ipv4":"192.168.1.20"}` を指定します。アドレスは例です。転送先の照合を指定した場合のみLAN設定、接続端末、DHCP予約を必要に応じて追加照会します。設定変更や外部からの接続試験は行いません。
 
 `panels.dmz_target.matches_active_destination` は有効なDMZの宛先が指定IPと一致する場合のみ真です。端末の同一性は別項目の `binding` で確認します。
 

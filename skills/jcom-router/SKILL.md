@@ -120,6 +120,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - DDNSのトークン更新はサービス番号2の有効な既存設定のみ。所有者がローカルで `JCOM_DDNS_TARGET` に現在の完全なホスト名、`JCOM_DDNS_NEW_TOKEN` に新しいトークンを用意する。値を尋ねたり表示したりしない。`preview_router_setting` に `{"kind":"replace_ddns_token"}` だけを渡す。IP通知や認証失敗によるDNS更新停止の可能性を伝える。HTTPS、操作別許可、30秒以内の個別承認が必要。実機書き込み未検証。応答不明・伏せ字の場合は再送しない。
 - 有効な既存DDNSのホスト名だけを変更する場合は `set_ddns_hostname`。新しい名前は起動前にローカルの `JCOM_DDNS_HOSTNAME` に設定し、会話や引数に載せない。登録先へのIP通知と旧名での接続断の可能性を説明する。HTTPS、起動時の操作別許可、30秒以内の個別承認が必要。サービスと認証情報は維持する。実機書き込み未検証。応答不明時は再送しない。
 - `DDNS` の有効状態と接続状態を区別する。既存設定の切替はHTTPSで `set_ddns_active` と `active` を指定する。有効化による外部へのIP通知や無効化による更新停止、既存認証項目をルーターに再送信する点を伝え、個別承認を得る。認証情報を求めない。読み戻しからDNS更新成功を断定しない。実機書込未検証。
+- 現在のDMZ転送先を確認するときは `read_router_screen` に `{"screen":"DMZ","current_destination":true}` を渡す。`dmz_current.binding` の `inactive` はDMZ無効。IP入力は不要で、`lan_ipv4` と併用しない。
 - `DMZ` に `lan_ipv4` を指定すると、`dmz_target.matches_active_destination` で有効な転送先との一致、`binding` で接続端末と予約の一致を確認できる。外部からの到達性は未検証。照合不能時は端末を推測しない。
 - `set_dmz` は広範な外部着信のリスクを伝え、対象端末を明示して承認を得る。有効化・転送先変更は `active=true` と `lan_ipv4` を指定し、接続中かつ既存DHCP予約と一致する端末だけに限る。無効化は `active=false` だけを指定する。外部接続停止の可能性を説明する。自動で予約を追加しない。実機書込未検証。
 - NATタイマーは `set_nat_tcp_timer_1500` または `set_nat_udp_timer_1500` で片方ずつ比較する。1500秒は管理画面の補完値で工場出荷値は未確認。秒数を指定する場合は別の操作名 `set_nat_tcp_timer`（30〜432000秒）または `set_nat_udp_timer`（30〜3600秒）と整数の `timer_seconds` を使う。IPv4とIPv6に共通で実機書き込みは未検証。接続への影響と全項目送信を説明し、HTTPS・実験機能・操作名の個別許可・30秒以内の明示承認を必須とする。

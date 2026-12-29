@@ -528,19 +528,27 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = connected_devices.summarize_connections(devices)
-            elif screen == "DMZ" and operation == "dmz_get" and "lan_ipv4" in options:
-                data = request(CATALOG[operation]["path"], auth=True)
+            elif screen == "DMZ" and operation == "dmz_get" and options:
+                current = options.get("current_destination")
+                panel = "dmz_current" if current else "dmz_target"
                 try:
+                    data = request(CATALOG[operation]["path"], auth=True)
                     dmz.validate(data)
                     panels[operation] = {"active": data["active"]}
                     if firmware != "2.1.5":
                         raise ValueError
-                    target = dmz.compare_target(request, CATALOG, data, options["lan_ipv4"])
-                    panels["dmz_target"] = target
+                    if current and not data["active"]:
+                        panels[panel] = {"binding": "inactive", "external_reachability_tested": False}
+                        continue
+                    ip = data["destination"] if current else options["lan_ipv4"]
+                    target = dmz.compare_target(request, CATALOG, data, ip)
+                    if current:
+                        del target["matches_active_destination"]
+                    panels[panel] = target
                     if target["binding"] == "unavailable":
-                        unavailable.append("dmz_target")
-                except ValueError:
-                    unavailable.append("dmz_target")
+                        unavailable.append(panel)
+                except (ValueError, RuntimeError):
+                    unavailable.append(panel)
                     if operation not in panels:
                         unavailable.append(operation)
             elif screen == "PRIMARYWIRELESS" and operation == "ssid_bandsteering_get":

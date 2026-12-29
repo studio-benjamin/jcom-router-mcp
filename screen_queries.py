@@ -1,7 +1,7 @@
 """Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
 import parental
 import remote_rules
-from audit import TARGET_SCREENS, ip_address
+from audit import TARGET_SCREENS, ip_address, response_ok
 from link_diagnostics import POLL_LIMIT
 from system_settings import PERIODS
 
@@ -97,15 +97,18 @@ def generate_report(request, report_type="all", period="today"):
     body = {"type": TYPES[report_type], "period": PERIODS[period]}
     data = request("/security/parentalControl/generate", body, auth=True, method="POST")
     rows = data.get("report") if isinstance(data, dict) else None
-    if (not isinstance(rows, list) or "error" in data or data.get("errors")
-            or data.get("success", True) is not True):
+    if not isinstance(rows, list) or not response_ok(data):
         raise ValueError("レポート形式が不明です。")
     counts = dict.fromkeys(("sites", "services", "devices", "unknown"), 0)
     for row in rows:
-        status = row.get("status") if isinstance(row, dict) else None
+        status = row.get("status") if response_ok(row) else None
         key = {0: "sites", 1: "services", 2: "devices"}.get(status) if type(status) is int else None
         counts[key or "unknown"] += 1
-    return {"report_type": report_type, "period": period, "entry_count": len(rows), "blocked": counts}
+    # The selection uses 1..3, whereas the returned status codes use 0..2.
+    outside = sum(count for name, count in counts.items()
+                  if report_type != "all" and name not in (report_type, "unknown"))
+    return {"report_type": report_type, "period": period, "entry_count": len(rows), "blocked": counts,
+            "outside_requested_type": outside, "period_verified": False}
 
 
 def read(request, screen, title, firmware, options):

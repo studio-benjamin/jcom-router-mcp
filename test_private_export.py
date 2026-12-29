@@ -224,7 +224,42 @@ class Tests(MockRouterCase):
         self.assertEqual(path.read_bytes(), self.content)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_report_cli_stops_before_save_on_wrong_type(self):
+        args = ["apply-setting", export.REPORT, *ROUTER, "--report-type", "sites", "--period", "today",
+                ENABLE, FLAG, export.REPORT, "--confirm"]
+        code, result = self.launch(args)
+        self.assertEqual((code, result["status"]), (1, "report_scope_unconfirmed"))
+        self.assertEqual(result["summary"]["outside_requested_type"], 1)
+        self.assertFalse(result["save_requested"] or result["file_saved"])
+        self.assertEqual(self.writes, [("POST", GENERATE, {"type": 1, "period": 0})])
+        self.assertFalse(self.downloads or list(self.home.iterdir()))
+
+    def test_report_mcp_scope_failure_consumes_approval(self):
+        for row in ({"status": 0}, {"status": 2}, {"status": True}, {"status": 99},
+                    {"status": 1, "errorCode": 1}, None):
+            self.writes.clear()
+            self.report = {"report": [{"status": 1}, row]}
+            _, second, replay = self.run_export(export.REPORT, **SCOPE)
+            result = json.loads(second["content"][0]["text"])
+            self.assertTrue(replay["isError"])
+            self.assertEqual(result["status"], "report_scope_unconfirmed")
+            self.assertFalse(result["save_requested"] or result["file_saved"])
+            self.assertEqual(len(self.writes), 1)
+        self.assertFalse(self.downloads or list(self.home.iterdir()))
+
+    def test_report_error_markers_never_download(self):
+        self.report = {"report": [], "errorCode": 1}
+        self.run_export(export.REPORT, **SCOPE)
+        self.assertEqual(len(self.writes), 1)
+        self.writes.clear()
+        self.report = {"report": [{"status": i} for i in range(3)]}
+        self.reply["failure"] = True
+        self.run_export(export.REPORT, report_type="all", period="today")
+        self.assertEqual(len(self.writes), 2)
+        self.assertFalse(self.downloads or list(self.home.iterdir()))
+
     def test_report_cli(self):
+        self.report = {"report": [{"status": 0}]}
         args = ["apply-setting", export.REPORT, *ROUTER, "--report-type", "sites", "--period", "today"]
         for flags in ([], [ENABLE, FLAG, export.REPORT], [FLAG, export.REPORT, "--confirm"]):
             self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")

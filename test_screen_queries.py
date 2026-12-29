@@ -54,6 +54,9 @@ class Tests(MockRouterCase):
         code, result = self.launch(["screen", "REPORTS", *ROUTER, "--period", "last_week", "--report-type", "services"])
         self.assertEqual(code, 0)
         self.assertEqual(self.queries, [(REPORT, {"type": 2, "period": 2})])
+        summary = result["panels"]["generate_parental_report"]
+        self.assertEqual(summary["outside_requested_type"], 2)
+        self.assertFalse(summary["period_verified"])
         self.assertEqual(result["panels"]["generate_parental_report"]["blocked"],
                          dict(sites=1, services=2, devices=1, unknown=2))
         self.assertFalse(self.writes)

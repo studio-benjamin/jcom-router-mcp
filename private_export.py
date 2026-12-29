@@ -11,6 +11,7 @@ import urllib.request
 import scoped_reads
 import system_settings
 import screen_queries
+from audit import response_ok
 from state_snapshot import snapshot
 
 BACKUP = "export_router_backup"
@@ -125,13 +126,18 @@ def execute(request, plan, result, fetch):
         body = {}
         if result["kind"] == REPORT:
             result["save_requested"] = False
-            result["summary"] = screen_queries.generate_report(request, **result["before"])
+            summary = screen_queries.generate_report(request, **result["before"])
+            result["summary"] = summary
+            if summary["outside_requested_type"] or summary["blocked"]["unknown"]:
+                result["status"] = "report_scope_unconfirmed"
+                result["warnings"].append("指定外または分類不明の行があるため保存を中止しました。再送しません。")
+                return result
             # The save wrapper receives no data argument from the REPORTS screen.
             body = None
             result["save_requested"] = True
         reply = request(plan.path, body, auth=True, method="POST")
         result["write_response_received"] = True
-        if "error" in reply or reply.get("errors") or reply.get("success", True) is not True:
+        if not response_ok(reply):
             raise ValueError
         filename, length = fetch(result["kind"], reply.get("path"))
         result.update(status="private_file_saved", file_saved=True, filename=filename, byte_count=length)

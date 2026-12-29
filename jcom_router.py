@@ -1461,7 +1461,7 @@ def main():
                     raise ValueError("設定変更を中止しました。")
                 value = apply_existing(router, changes, username, password, preview_id=ticket, confirm=True)
         print(json.dumps(value, indent=2, ensure_ascii=False))
-        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain", "measurement_uncertain", "measurement_rejected", "firmware_check_uncertain", "wps_outcome_uncertain", "wifi_restart_uncertain", "device_action_uncertain", "wan_connection_uncertain", "wifi_defaults_uncertain", "wifi_restore_uncertain", "operation_mode_uncertain"):
+        if (apply or update_enabled) and value["status"] in ("review", "report_scope_unconfirmed", "write_outcome_uncertain", "diagnostic_outcome_uncertain", "measurement_uncertain", "measurement_rejected", "firmware_check_uncertain", "wps_outcome_uncertain", "wifi_restart_uncertain", "device_action_uncertain", "wan_connection_uncertain", "wifi_defaults_uncertain", "wifi_restore_uncertain", "operation_mode_uncertain"):
             return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

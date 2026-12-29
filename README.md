@@ -477,7 +477,7 @@ MCPの `read_router_screen` では `{"screen":"REPORTS","report_type":"services"
 - `report_type` は all（既定）、sites、services、devices から選びます。
 - `period` は today（既定）、yesterday、last_week、last_month、last_90_days から選びます。
 
-REPORTSは管理画面と同じPOSTで集計対象を生成し、サイト・サービス・端末の遮断件数と分類不明の件数だけを返します。本文や閲覧先、端末名を表示せず、ファイル保存も行いません。取得失敗は `unavailable` に示し、0件と区別します。
+REPORTSは管理画面と同じPOSTで集計対象を生成し、サイト・サービス・端末の遮断件数と分類不明の件数を返します。`outside_requested_type` は指定と異なる既知の分類の件数です。例えばサービスを指定したときにサイトの行が1件あれば1を返します。分類不明の行は別に `blocked.unknown` に数えます。期間は要求値で、応答からは検証できません（`period_verified: false`）。本文や閲覧先、端末名を表示せず、ファイル保存も行いません。取得失敗は `unavailable` に示し、0件と区別します。
 
 CAPTCHAは照会用POSTで画像認証の有効状態だけを取得し、画像やトークンは返しません。CHANGE_PASSWORDはCHECKと同じ方法でログイン中の管理者の初期パスワード使用有無と強度区分を確認します。パスワード変更は未対応です。
 
@@ -646,6 +646,8 @@ NTPが有効なときだけ同期先を変更できます。管理画面で番�
 既定はdry-runです。CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名を指定します。レポート保存時は種類と期間の両方が必須です。例えばCLIは `preview-setting export_parental_report --report-type services --period last_week` に接続先を指定し、MCPは `{"kind":"export_parental_report","report_type":"services","period":"last_week"}` を指定します。プレビューではレポートを生成しません。
 
 生成・保存にはHTTPS、`--enable-experimental-changes`、起動時に対象を指定する `--enable-device-action` が必要です。CLIでは `apply-setting` で `--confirm` と対話入力 `APPLY`、MCPでは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
+
+保護者向けレポートでは、保存直前の集計に指定外の分類や分類不明の行があれば `report_scope_unconfirmed` を返します。集計要求は送信済みですが、保存要求とファイル取得は行いません（`save_requested: false`）。再送せず、管理画面で種類と期間を確認してください。分類が一致しても、期間や保存ファイルの内容までは保証できません。
 
 承認後に機器と利用者を再照合し、ログの場合は抽出条件も照合します。保存要求はPOST 1回、応答に含まれる同一ルーター上のファイル取得はGET 1回までです。保護者向けレポートは保存直前に照会用POSTで1回集計し、失敗時は保存しません。管理画面と同じくレポートのファイル取得には認証トークンを付けません。保存要求には集計IDがないため、他の管理者による同時集計は避け、保存後に内容を確認してください。外部URL、リダイレクト、APIパス、未対応のファイル名や形式、16 MiBを超えるデータは拒否し、失敗時は再送しません。保存先の指定や既存ファイルの上書きはできません。
 

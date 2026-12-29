@@ -238,7 +238,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 **network_options.account_status(request, firmware, username),
                 "note": "ログイン中のアカウントの状態のみ照会します。パスワード変更は未対応です。"}
     if screen == "DIAGNOSTICS":
-        return link_diagnostics.screen(request, page["title"], firmware, CATALOG["lan_get"]["path"])
+        return link_diagnostics.screen(request, page["title"], firmware, CATALOG["lan_get"]["path"], **options)
     if screen == "CHECK":
         return network_options.checklist(request, CATALOG, page, firmware, username)
     panels = {}

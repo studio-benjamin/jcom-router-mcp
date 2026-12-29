@@ -17,7 +17,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 無線の基本設定は `set_radio_channel`、`set_radio_bandwidth`、`set_radio_output_power`、`set_radio_wireless_mode`、`set_radio_sideband`、`set_radio_protection`。固定チャネルを `available_channels` と照合する。チャネルと帯域幅は文字列で指定し、連動する帯域幅・拡張方向・802.11n保護の変化も承認前に提示する。
 - ファイアウォールは `FIREWALL` で対象を確認し、`set_firewall_ipv4` または `set_firewall_ipv6` で有効状態、保護レベル、個別遮断のうち1項目だけを比較する。通信断や外部公開の影響を説明する。個別遮断のために自動でカスタム設定に切り替えない。
 - IP・ポートフィルターは `port_ipfiltering_list` のモードとIDを管理画面で照合する。名前とIPは非表示。メニュー表示は未確認。対象が分かる場合だけ `preview_router_setting` の `add_ip_filter`、`edit_ip_filter`、`set_ip_filter`、`delete_ip_filter` で通信制限への影響を確認する。
-- `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。既存診断の停止や再送をしない。
+- `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。開始時に既存診断を停止しない。再送しない。経路共有結果の照会だけは `route_checks` で1〜5回を指定できる。
+- `diagnostics_stop_ping` はルーター共通の停止要求。他の利用者のPingにも影響する可能性を説明し、30秒のプレビュー期限内に個別承認を得て1回だけ送信する。宛先は指定できない。応答受信だけで停止成功と判断しない。
 - `set_login_captcha` は `active` のみ指定する。有効化後のCLI・MCP再ログイン失敗の可能性、無効化による保護低下を説明し、個別承認を得る。読み戻しで確認できるのは有効状態だけ。画像認証の代行はしない。実機書込未検証。
 - `REPORTS` は `report_type` と `period` で絞り込み、遮断件数だけを返す。取得失敗を0件と扱わない。`CAPTCHA` は有効状態、`CHANGE_PASSWORD` はログイン中のアカウントの状態だけを確認する。いずれも照会用POSTを含み、画像やパスワードを求めない。
 - `CHECK` はログイン中の管理者の初期パスワード使用有無を照会するPOSTと強度区分のGETを含む。結果の不明項目を安全と判断しない。有効行数だけで外部からの到達性を断定しない。

@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import secrets
 import time
-from typing import Union
+from typing import Optional, Union
 
 from change_contract import _mac, _same
 from inventory import CATALOG
@@ -34,7 +34,7 @@ from setting_preview import READS, preview_setting
 class Plan:
     path: str
     method: str
-    body: Union[dict, list]
+    body: Optional[Union[dict, list]]
     read_path: str
     original: Union[dict, list]
     expected: Union[dict, list]
@@ -191,6 +191,8 @@ class ChangeSession:
         if approved is None:
             ticket = secrets.token_hex(16)
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
+            if change["kind"] == link_diagnostics.STOP:
+                ttl = 30
             self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(plan))
             return dict(result, preview_id=ticket, expires_in_seconds=ttl)
         old, deadline = approved

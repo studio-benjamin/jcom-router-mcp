@@ -1,9 +1,13 @@
 """One approved connectivity check to a single operator-configured address."""
 import ipaddress
+import time
 
 WAN = "/network/wan/0"
 HOPS = "/service/diagnostics/routehops"
-ACTIONS = {"diagnostics_ping": "/service/diagnostics/ping",
+STOP = "diagnostics_stop_ping"
+POLL_LIMIT = 5
+ACTIONS = {STOP: "/service/diagnostics/ping/stop",
+           "diagnostics_ping": "/service/diagnostics/ping",
            "diagnostics_traceroute": "/service/diagnostics/traceroute"}
 
 
@@ -36,13 +40,26 @@ def _wan(request):
 
 
 def _result(data):
-    if not isinstance(data, dict) or data.get("status") not in ("Complete", "Requested"):
+    if (not isinstance(data, dict) or data.get("error") or data.get("success", True) is not True
+            or data.get("status") not in ("Complete", "Requested")):
         raise ValueError("診断の応答を確認できません。")
     messages = data.get("msg")
     return {"status": data["status"], "message_count": len(messages) if isinstance(messages, (list, dict)) else None}
 
 
-def screen(request, title, firmware, lan_path):
+def _route_result(request, route_checks):
+    for attempt in range(1, route_checks + 1):
+        if attempt > 1:
+            time.sleep(1)
+        result = _result(request(HOPS, {}, auth=True, method="POST"))
+        if result["status"] == "Complete":
+            break
+    if route_checks > 1:
+        result["checks"] = attempt
+    return result
+
+
+def screen(request, title, firmware, lan_path, route_checks=1):
     panels, unavailable = {}, []
     try:
         data = request(lan_path, auth=True)
@@ -54,7 +71,7 @@ def screen(request, title, firmware, lan_path):
     except RuntimeError:
         unavailable.append("lan_get")
     for name, fetch in (("wan_get_one", lambda: _wan(request)),
-                        ("diagnostics_routehops", lambda: _result(request(HOPS, {}, auth=True, method="POST")))):
+                        ("diagnostics_routehops", lambda: _route_result(request, route_checks))):
         if firmware != "2.1.5":
             unavailable.append(name)
             continue
@@ -70,6 +87,15 @@ def screen(request, title, firmware, lan_path):
 def preview(request, change, address, capture):
     if set(change) != {"kind"}:
         raise ValueError("診断先は起動時のみ設定できます。")
+    if change["kind"] == STOP:
+        state = _wan(request)
+        if capture is not None:
+            capture.update(endpoint=ACTIONS[STOP], original=state, body=None)
+        return {"kind": STOP, "status": "preview_only", "before": dict(state, ping_running=None),
+                "after_proposed": {"stop_shared_ping": True}, "changes_applied": False,
+                "write_attempted": False, "can_apply": False, "write_verified_on_device": False,
+                "warnings": ["ルーター共通のPing停止要求です。他の利用者の診断も停止する可能性があります。"
+                             "実行中の宛先や停止の成否は確認できません。"]}
     address = target(address)
     family = "ipv6" if ":" in address else "ipv4"
     state = _wan(request)
@@ -90,6 +116,11 @@ def execute(request, plan, result):
     result.update(status="diagnostic_outcome_uncertain", diagnostic_attempted=True, changes_applied=False)
     try:
         data = request(plan.path, plan.body, auth=True, method="POST")
+        if result["kind"] == STOP:
+            if not isinstance(data, dict) or data.get("error") or data.get("success", True) is not True:
+                raise ValueError("停止応答を確認できません。")
+            result.update(status="ping_stop_response_received", stop_verified=False)
+            return result
         result["diagnostic"] = _result(data)
         result["status"] = "diagnostic_response_received"
     except (RuntimeError, ValueError):

@@ -1,6 +1,6 @@
 import io
 import json
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from inventory import coverage, read_screen
 from link_diagnostics import ACTIONS, HOPS, WAN, target
@@ -10,6 +10,7 @@ IP = "1.1.1.1"
 IP6 = "2606:4700:4700::1111"
 STATE = {"id": 0, "ipv4": {"active": True}, "ipv6": {"active": False, "mode": "pass-through"}}
 PING = {"kind": "diagnostics_ping"}
+STOP = {"kind": "diagnostics_stop_ping"}
 TRACE = {"kind": "diagnostics_traceroute"}
 ARGS = [ENABLE, "--diagnostic-target", IP]
 REPLY = {"status": "Requested", "msg": ["private-label"]}
@@ -27,10 +28,10 @@ class Tests(MockRouterCase):
         if path.startswith("/service/diagnostics/"):
             self.assertEqual(req.get_method(), "POST")
             self.assertEqual(req.get_header("Access-token"), "fake-token")
-            self.probes.append((path, json.loads(req.data)))
+            self.probes.append((path, json.loads(req.data) if req.data is not None else None))
             if self.fail_write:
                 raise TimeoutError()
-            return io.BytesIO(json.dumps(self.result).encode())
+            return io.BytesIO(json.dumps(self.result.pop(0) if isinstance(self.result, list) else self.result).encode())
         return super().transport(req, timeout)
 
     def test_screen_no_start_or_stop(self):
@@ -97,9 +98,77 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(last["content"][0]["text"])["status"], "diagnostic_outcome_uncertain")
         self.assertEqual(len(self.probes), 1)
 
+    def test_mcp_stop_separate_approval_and_no_body(self):
+        self.result = {"msg": "private-label"}
+        first, result, replay = self.launch(MCP + [ENABLE], call("preview_router_setting", STOP),
+                                            approval(), approval())
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["expires_in_seconds"], 30)
+        self.assertIsNone(plan["before"]["ping_running"])
+        self.assertIn("他の利用者", plan["warnings"][0])
+        value = json.loads(result["content"][0]["text"])
+        self.assertEqual(value["status"], "ping_stop_response_received")
+        self.assertFalse(value["stop_verified"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.probes, [("/service/diagnostics/ping/stop", None)])
+
+    def test_cli_stop_dry_run_and_lost_reply(self):
+        args = ["apply-setting", STOP["kind"], *ROUTER]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertFalse(self.probes)
+        self.fail_write = True
+        code, value = self.launch(args + [ENABLE, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(value["status"], "diagnostic_outcome_uncertain")
+        self.assertEqual(self.probes, [("/service/diagnostics/ping/stop", None)])
+
+    def test_stop_reject_overrides_and_missing_confirmation(self):
+        for params in (dict(STOP, target=IP), dict(STOP, count=1)):
+            reply, = self.launch(MCP + ARGS, call("preview_router_setting", params))
+            self.assertTrue(reply["isError"])
+        for args, action in ((MCP, approval()), (MCP + [ENABLE], approval(confirm=False))):
+            _, reply = self.launch(args, call("preview_router_setting", STOP), action)
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.probes)
+
+    @patch("link_diagnostics.time.sleep")
+    def test_route_poll_cli_stops_at_complete(self, sleep):
+        self.result = [REPLY, {"status": "Complete", "msg": {"x": "private-label"}}]
+        _, report = self.launch(["screen", "DIAGNOSTICS", *ROUTER, "--route-checks", "5"])
+        self.assertEqual(report["panels"]["diagnostics_routehops"],
+                         {"status": "Complete", "message_count": 1, "checks": 2})
+        self.assertEqual(self.probes, [(HOPS, {})] * 2)
+        sleep.assert_called_once_with(1)
+
+    @patch("link_diagnostics.time.sleep")
+    def test_route_poll_mcp_bounded(self, sleep):
+        args = dict(screen="DIAGNOSTICS", route_checks=3)
+        reply, = self.launch(MCP, call("read_router_screen", args))
+        panel = json.loads(reply["content"][0]["text"])["panels"]["diagnostics_routehops"]
+        self.assertEqual(panel["checks"], 3)
+        self.assertEqual(panel["status"], "Requested")
+        self.assertEqual(self.probes, [(HOPS, {})] * 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch("link_diagnostics.time.sleep")
+    def test_route_poll_invalid_reply_not_retried(self, sleep):
+        self.result = [REPLY, {"status": "Complete", "success": False, "msg": "private-label"}]
+        _, report = self.launch(["screen", "DIAGNOSTICS", *ROUTER, "--route-checks", "5"])
+        self.assertIn("diagnostics_routehops", report["unavailable"])
+        self.assertEqual(self.probes, [(HOPS, {})] * 2)
+
+    def test_route_checks_restricted_before_login(self):
+        for screen, checks in (("DIAGNOSTICS", True), ("DIAGNOSTICS", 0), ("DIAGNOSTICS", 6),
+                               ("DIAGNOSTICS", "2"), ("REPORTS", 2), ("HOMEPAGE", 1)):
+            reply, = self.launch(MCP, call("read_router_screen", dict(screen=screen, route_checks=checks)))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+        self.assertFalse(self.probes)
+
     def test_coverage(self):
         ops = {r["name"]: r["status"] for r in coverage()["operations"]}
         for name in ACTIONS:
             self.assertEqual(ops[name], "experimental_action")
         self.assertEqual(ops["diagnostics_routehops"], "experimental_read")
-        self.assertEqual(ops["diagnostics_stop_ping"], "unverified")
+        self.assertEqual(ops["diagnostics_stop_ping"], "experimental_action")

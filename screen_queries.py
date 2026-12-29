@@ -1,5 +1,6 @@
 """Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
 from audit import ip_address
+from link_diagnostics import POLL_LIMIT
 from system_settings import PERIODS
 
 TYPES = {"all": 0, "sites": 1, "services": 2, "devices": 3}
@@ -34,6 +35,10 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "DIAGNOSTICS" and isinstance(options, dict) and set(options) == {"route_checks"}:
+        if type(options["route_checks"]) is not int or not 1 <= options["route_checks"] <= POLL_LIMIT:
+            raise ValueError(f"経路結果の照会回数は1〜{POLL_LIMIT}の整数で指定してください。")
+        return
     if screen == "HOMEPAGE" and isinstance(options, dict) and set(options) == {"lan_ipv4"}:
         if not ip_address({"ipAddress": options["lan_ipv4"]}):
             raise ValueError("接続端末のLAN内IPv4を指定してください。")

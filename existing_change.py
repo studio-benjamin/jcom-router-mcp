@@ -353,6 +353,9 @@ class ChangeSession:
                 if verified:
                     bindings = dhcp.subnet_bindings(request, CATALOG, actual, change["kind"], plan.original)
                     verified = _same(plan.identity, bindings)
+            elif change["kind"] in dhcp.FIELDS and plan.identity:
+                verified = (_same(plan.expected, actual)
+                            and _same(plan.identity, dhcp.pool_bindings(request, CATALOG, plan.original, actual)))
             elif list_response or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):

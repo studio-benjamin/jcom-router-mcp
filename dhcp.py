@@ -2,6 +2,7 @@
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
+from audit import _valid_object
 import supplemental_reads
 import wan_connection
 import wan_settings
@@ -55,14 +56,14 @@ def describe(data):
             "address_count": int(end) - int(start) + 1}
 
 
-def _dependencies(request, catalog, original, expected):
+def pool_bindings(request, catalog, original, expected):
     network, old_start, old_end = _pool(original)
     _, start, end = _pool(expected)
     snapshots = []
     for op in ("reservedip_list", "devices_list", "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
         if op in ("reservedip_list", "portforwarding_list"):
-            data = data.get("rules") if isinstance(data, dict) else None
+            data = data.get("rules") if _valid_object(data) else None
         if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
             raise ValueError("予約・端末・転送の一覧を確認できません。")
         bindings = []
@@ -137,7 +138,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
                 raise ValueError("ルーターモードでDMZが無効な場合だけ変更できます。")
             continue
         if op in ("reservedip_list", "portforwarding_list"):
-            data = data.get("rules") if isinstance(data, dict) else None
+            data = data.get("rules") if _valid_object(data) else None
         if not isinstance(data, list):
             raise ValueError("LANの関連一覧が不明です。")
         for row in data:
@@ -150,10 +151,15 @@ def subnet_bindings(request, catalog, expected, kind, original):
 
 def preview(request, catalog, change, capture):
     kind = change["kind"]
-    if set(change) != {"kind", *FIELDS[kind]}:
+    if kind == "set_dhcp_pool":
+        if not {"kind"} < change.keys() <= {"kind", *FIELDS[kind]}:
+            raise ValueError("配布範囲の開始・終了の少なくとも一方を指定してください。")
+    elif set(change) != {"kind", *FIELDS[kind]}:
         raise ValueError("DHCP操作に対応する引数だけを指定してください。")
     path = catalog[READ]["path"]
     original = request(path, auth=True)
+    if not _valid_object(original):
+        raise ValueError("LAN設定の取得に失敗しました。")
     before = describe(original)
     ipv4 = original["ipv4"]
     if (set(ipv4) != {"ipAddress", "subnet", "dhcp"}
@@ -171,8 +177,6 @@ def preview(request, catalog, change, capture):
     elif not before["active"]:
         raise ValueError("DHCPが無効なため配布条件を変更できません。")
     elif kind in PREFIXES:
-        if "error" in original or original.get("errors") or original.get("success", True) is not True:
-            raise ValueError("LAN設定の取得に失敗しました。")
         prefix = change["lan_prefix"]
         if type(prefix) is not int or prefix not in PREFIXES[kind]:
             raise ValueError("操作に対応したLANプレフィックス長を指定してください。")
@@ -194,7 +198,8 @@ def preview(request, catalog, change, capture):
             raise ValueError("リース時間は5〜1440分の整数です。")
         config["leaseTime"] = minutes * 60
     else:
-        config.update(startIP=change["pool_start"], endIP=change["pool_end"])
+        config.update(startIP=change.get("pool_start", config["startIP"]),
+                      endIP=change.get("pool_end", config["endIP"]))
     after = describe(expected)
     identity = []
     if after != before and after["active"] and kind != "set_dhcp_lease":
@@ -206,7 +211,7 @@ def preview(request, catalog, change, capture):
         if kind in PREFIXES:
             identity = subnet_bindings(request, catalog, expected, kind, original)
         else:
-            identity = _dependencies(request, catalog, original, expected)
+            identity = pool_bindings(request, catalog, original, expected)
             warnings.append("一覧にない固定IP端末との競合は判定できません。")
     if capture is not None:
         capture.update(endpoint=path, method="PUT", body={"ipv4": deepcopy(expected["ipv4"]), "ipv6": None},

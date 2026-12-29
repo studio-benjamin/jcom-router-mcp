@@ -39,7 +39,12 @@ class Tests(MockRouterCase):
         for kind, fields in dhcp.FIELDS.items():
             item, = [s for s in SETTING_PREVIEW["inputSchema"]["oneOf"]
                      if s["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(item["required"]), set(fields))
+            if kind == "set_dhcp_pool":
+                self.assertEqual(item["required"], ["kind"])
+                self.assertEqual(item["minProperties"], 2)
+                self.assertEqual(set(item["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(item["required"]), set(fields))
         ops = {r["name"]: r["status"] for r in coverage("network")["operations"]}
         self.assertEqual(ops["lan_update"], "experimental_change")
         self.assertEqual(ops["lan_ipv6_update"], "unverified")
@@ -66,7 +71,46 @@ class Tests(MockRouterCase):
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=expected["ipv4"], ipv6=None))])
         for path in (DEVICES, R, F, UPNP):
-            self.assertEqual(self.calls.count(("GET", path)), 2)
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_end_only_preserves_start(self):
+        self.after[LAN] = table(endIP=POOL["pool_end"])
+        first, last = self.perform(dict(kind="set_dhcp_pool", pool_end=POOL["pool_end"]))
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"]["pool_start_offset"], 2)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+
+    def test_start_only_cli(self):
+        args = ["apply-setting", "set_dhcp_pool", *ROUTER, "--pool-start", POOL["pool_start"]]
+        code, result = self.launch(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["after_proposed"]["address_count"], 245)
+        self.assertFalse(self.writes)
+
+    def test_partial_rejected(self):
+        for fields in ({}, {"pool_end": None}, {"pool_start": "192.168.1.240"}, {"active": True}):
+            self.assertTrue(self.perform(dict(kind="set_dhcp_pool", **fields))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_pool_failed_reads(self):
+        for path in (LAN, R, F):
+            old = self.data[path]
+            self.data[path] = dict(old, success=False)
+            self.assertTrue(self.perform(POOL)[0]["isError"])
+            self.data[path] = old
+        self.assertFalse(self.writes)
+
+    def test_omitted_start_changed_before_approval(self):
+        self.stale[LAN] = table(startIP="192.168.1.3")
+        self.assertTrue(self.perform(dict(kind="set_dhcp_pool", pool_end=POOL["pool_end"]))[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_pool_readback_detects_changed_binding(self):
+        self.after[LAN] = table(endIP=POOL["pool_end"])
+        self.after[R] = dict(self.data[R], rules=[])
+        _, last = self.perform(dict(kind="set_dhcp_pool", pool_end=POOL["pool_end"]))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
 
     def test_toggle_off(self):
         self.after[LAN] = table(active=False)
@@ -75,8 +119,12 @@ class Tests(MockRouterCase):
     def test_toggle_on(self):
         self.data[LAN] = table(active=False)
         self.after[LAN] = table()
-        self.verify(dict(OFF, active=True), "PUT", LAN, dict(ipv4=table()["ipv4"], ipv6=None), LAN, table())
-        self.assertEqual(self.calls.count(("GET", DEVICES)), 2)
+        result = json.loads(self.apply(dict(OFF, active=True))["content"][0]["text"])
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertFalse(result["write_verified_on_device"])
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=table()["ipv4"], ipv6=None))])
+        self.assertEqual(self.calls[-6:-1], [("GET", path) for path in (LAN, R, DEVICES, F, UPNP)])
+        self.assertEqual(self.calls.count(("GET", DEVICES)), 3)
 
     def test_invalid_inputs(self):
         for change in (dict(POOL, pool_start="192.168.1.1"), dict(POOL, pool_end="192.168.1.41"),

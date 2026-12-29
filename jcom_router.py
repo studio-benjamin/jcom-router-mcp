@@ -454,6 +454,9 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     if _kind in (wifi_schedule.EDIT, "edit_managed_service"):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind", "rule_id"], minProperties=3, propertyNames={"enum": ["kind", *_fields]})
+    if _kind == "set_dhcp_pool":
+        SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
+            required=["kind"], minProperties=2, propertyNames={"enum": ["kind", *_fields]})
     if _kind in dhcp.PREFIXES:
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1]["properties"]["lan_prefix"] = {"enum": list(dhcp.PREFIXES[_kind])}
 for _kind, (_, _, _fields) in DEVICE_OPERATIONS.items():

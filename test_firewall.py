@@ -1,0 +1,110 @@
+from copy import deepcopy
+import json
+from unittest.mock import Mock
+
+import firewall
+from inventory import coverage, read_panel
+from jcom_router import SETTING_PREVIEW
+from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call
+
+V4 = "/security/firewall/ipv4"
+V6 = "/security/firewall/ipv6"
+RULE = {"serviceType": "private-label"}
+BLOCKS = {"HTTP": True, "ICMP": False, "P2P": True, "IDENT": False, "Multicast": False}
+TABLE4 = dict(active=True, level="advanced", blocks=dict(BLOCKS, ipFlood=True),
+              rules={"high": [RULE], "advanced": []})
+TABLE6 = dict(active=True, level="default", blocks=BLOCKS, rules=[RULE])
+CHANGE = dict(kind="set_firewall_ipv4", block="ICMP", blocked=True)
+LEVEL = dict(kind="set_firewall_ipv6", level="advanced")
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[V4] = deepcopy(TABLE4)
+        self.data[V6] = deepcopy(TABLE6)
+
+    def perform(self, change):
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
+
+    def test_metadata_and_masking(self):
+        operations = {r["name"]: r["status"] for r in coverage("security")["operations"]}
+        for family in firewall.LEVELS:
+            self.assertEqual(operations["firewall_" + family + "_update"], "experimental_change")
+            schemas = [x for x in SETTING_PREVIEW["inputSchema"]["oneOf"]
+                       if x["properties"]["kind"].get("const") == "set_firewall_" + family]
+            self.assertEqual(len(schemas), 3)
+            self.assertEqual(set(schemas[1]["properties"]["level"]["enum"]), set(firewall.LEVELS[family]))
+        self.assertEqual(operations["firewall_update"], "unverified")
+        result = read_panel(Mock(return_value=TABLE4), "firewall_ipv4_get")
+        self.assertNotIn("private-label", json.dumps(result))
+        self.assertEqual(result["settings"]["level"], "advanced")
+
+    def test_mcp_one_block(self):
+        blocks = dict(TABLE4["blocks"], ICMP=True)
+        self.after[V4] = dict(TABLE4, blocks=blocks)
+        first, last = self.perform(CHANGE)
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", V4, dict(active=True, level="advanced", blocks=blocks))])
+        self.assertEqual(self.calls.count(("GET", V4)), 3)
+        self.assertNotIn(("GET", V6), self.calls)
+
+    def test_cli_level_dry_run_and_apply(self):
+        args = ["apply-setting", "set_firewall_ipv6", *ROUTER, "--level", "advanced"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[V6] = dict(TABLE6, level="advanced")
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", V6, dict(active=True, level="advanced", blocks=BLOCKS))])
+
+    def test_cli_block_off(self):
+        args = ["preview-setting", "set_firewall_ipv4", *ROUTER, "--block", "HTTP", "--blocked", "off"]
+        self.assertFalse(self.launch(args)[1]["after_proposed"]["blocks"]["HTTP"])
+        self.assertFalse(self.writes)
+
+    def test_toggle_and_warning(self):
+        self.after[V6] = dict(TABLE6, active=False)
+        first, last = self.perform(dict(kind="set_firewall_ipv6", active=False))
+        self.assertIn("無効", json.loads(first["content"][0]["text"])["warnings"][-1])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", V6, dict(active=False, level="default", blocks=BLOCKS))])
+
+    def test_wrong_mode_and_invalid(self):
+        for change in (dict(LEVEL, level="high"), dict(CHANGE, kind="set_firewall_ipv6"),
+                       dict(CHANGE, active=True), dict(CHANGE, block="ipFlood"), dict(CHANGE, blocked=1),
+                       dict(kind="set_firewall_ipv4", level="default"), dict(LEVEL, rules=[])):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.data[V4]["active"] = False
+        self.assertTrue(self.perform(CHANGE)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_custom_requires_known_controls(self):
+        self.data[V6] = dict(TABLE6, blocks={})
+        self.assertTrue(self.perform(LEVEL)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_noop(self):
+        first, last = self.perform(dict(CHANGE, blocked=False))
+        self.assertEqual(json.loads(first["content"][0]["text"])["status"], "already_configured")
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_unrecognized(self):
+        for table in (dict(TABLE4, password="private-label"), dict(TABLE4, rules=[]),
+                      dict(TABLE4, blocks={"ICMP": 0}), dict(TABLE4, blocks={})):
+            self.data[V4] = table
+            self.assertTrue(self.perform(CHANGE)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_hidden_rule(self):
+        self.stale[V4] = dict(TABLE4, rules={"high": [], "advanced": []})
+        self.assertTrue(self.perform(CHANGE)[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_readback_rule_drift_no_retry(self):
+        self.fail_write = True
+        self.after[V6] = dict(TABLE6, rules=[], level="advanced")
+        _, last = self.perform(LEVEL)
+        self.assertEqual(json.loads(last["content"][0]["text"])["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", V6))

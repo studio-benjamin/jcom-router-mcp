@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import alg
+import firewall
 import ip_filter
 import port_trigger
 from parental import TABLES, summarize_table
@@ -39,6 +40,13 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in firewall.READS.values():
+        try:
+            settings = firewall.describe(data, operation.split("_")[1])
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "security", "settings": settings,
+                "changes_applied": False, "note": "ルールの内容は非表示です。"}
     if operation == "alg_get":
         try:
             states = alg.describe(data)
@@ -125,7 +133,8 @@ def coverage(section=None, screen=None):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"
-                elif group == "security" and name in ("managed_sites_set", "managed_services_set"):
+                elif group == "security" and name in ("managed_sites_set", "managed_services_set",
+                                                        "firewall_ipv4_update", "firewall_ipv6_update"):
                     status = "experimental_change"
                 elif group == "security" and name in {
                         op[:-3] + action for op in TABLES for action in ("update", "delete")}:

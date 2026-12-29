@@ -18,6 +18,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
 import alg
+import firewall
 import ip_filter
 import port_trigger
 from device_rules import OPERATIONS as DEVICE_OPERATIONS
@@ -246,7 +247,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
@@ -274,6 +275,15 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
     {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
 ]
+FIREWALL_LEVELS = sorted(set().union(*firewall.LEVELS.values()))
+SETTING_PREVIEW["inputSchema"]["properties"].update(
+    level={"enum": FIREWALL_LEVELS}, block={"enum": list(firewall.BLOCKS)}, blocked={"type": "boolean"})
+for _family, _levels in firewall.LEVELS.items():
+    for _required in (["active"], ["level"], ["block", "blocked"]):
+        SETTING_PREVIEW["inputSchema"]["oneOf"].append({
+            "properties": {"kind": {"const": "set_firewall_" + _family}, "level": {"enum": list(_levels)}},
+            "required": _required, "maxProperties": 1 + len(_required),
+        })
 for _field in port_trigger.FIELDS:
     SETTING_PREVIEW["inputSchema"]["properties"][_field] = (
         {"enum": list(port_trigger.PROTOCOLS)} if _field.endswith("_protocol") else PORT)
@@ -476,12 +486,15 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
+    sp.add_argument("--level", choices=FIREWALL_LEVELS)
+    sp.add_argument("--block", choices=firewall.BLOCKS)
+    sp.add_argument("--blocked", choices=("on", "off"))
     sp.add_argument("--service", choices=alg.SERVICES)
     sp.add_argument("--effect", choices=("allow", "block"))
     sp.add_argument("--rule-name", help="サイト、キーワード、サービス名。秘密情報を含めないでください")
@@ -646,10 +659,12 @@ def main():
             setting = None
             if args.command in ("preview-setting", "apply-setting"):
                 setting = {"kind": args.kind}
+                if args.blocked is not None:
+                    setting["blocked"] = args.blocked == "on"
                 if args.active is not None:
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
-                            "filter_mode", "always", "effect", "service", "rule_name", "site_type", "protocol", "start_port", "end_port",
+                            "filter_mode", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)

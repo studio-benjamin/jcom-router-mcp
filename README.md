@@ -339,9 +339,11 @@ python3 jcom_router.py preview-setting rename_connected_device --router 192.168.
 
 `read_router_screen` に `{"screen":"FIRMWARE_UPDATE"}` を指定すると、`panels.firmware_get.auto_update` に自動更新の有効状態を表示し、照会用POSTで更新状況を1回確認します。`panels.upgrade_status` は0〜100を進捗値、負数をエラー、100を超える値を範囲外と表示します。100だけで更新成功は判定できません。状態を取得できない場合は `unavailable` に表示します。
 
+`panels.about.version` は現在のファームウェア版です。ビルド日時が年・月・日の形式（例 `2024-02-29`）またはその後に時分秒を続けた形式なら、日付だけを `build_date` に表示します。`panels.wan_get_one.connectivity` はWAN 0の接続状態（connected、connecting、disconnected）です。接続中でも更新サーバーへの到達性は分かりません。通常の画面照会では新版の有無を問い合わせません。
+
 | `preview_router_setting` の kind | 承認後の処理 |
 |---|---|
-| `check_firmware_available` | 追加引数なし。ルーターに新版の有無を1回問い合わせます。外部通信が発生する可能性があります。応答の `update_available` が真偽値で確認できない場合は `firmware_check_uncertain` とし、再送しません |
+| `check_firmware_available` | 追加引数なし。ルーターに新版の有無を1回問い合わせます。外部通信が発生する可能性があります。更新ありの場合だけ、数字3組をドットで区切った候補版を `available_version` に表示します。エラー応答や `update_available` が真偽値で確認できない場合は `firmware_check_uncertain` とし、再送しません |
 | `set_firmware_auto_update` | `active` で自動更新を有効・無効にします。有効化後は将来の更新時に通信が切れる可能性があり、無効化するとセキュリティ修正が遅れる可能性があります |
 
 以下は状態照会とプレビューです。新版の問い合わせ、自動更新設定の送信は行いません。ファームウェアのアップロード、更新開始、再起動はこれらの操作に含みません。

@@ -449,7 +449,13 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     mesh = mesh_target = None
     for operation in page["related_reads"]:
         try:
-            if screen == "HOMEPAGE" and operation == "about":
+            if screen == "FIRMWARE_UPDATE" and operation == "about":
+                data = cached_about if cached_about is not None else request(CATALOG["about"]["path"], auth=True)
+                try:
+                    panels[operation] = firmware_settings.installed(data)
+                except ValueError:
+                    unavailable.append(operation)
+            elif screen == "HOMEPAGE" and operation == "about":
                 data = cached_about if cached_about is not None else request(CATALOG["about"]["path"], auth=True)
                 panels[operation] = summarize_value(data)
                 if firmware == "2.1.5":
@@ -490,7 +496,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
                 check_format = operation in docsis.PANELS or operation in audit.RULE_TABLES or operation in (
-                    "open_sync_get", "physical_interfaces_get", "reboot_schedule_get")
+                    "open_sync_get", "physical_interfaces_get", "reboot_schedule_get", "firmware_get")
                 if check_format and panels[operation].get("format_unavailable"):
                     unavailable.append(operation)
         except RuntimeError:
@@ -508,6 +514,12 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 match = all(default[k] == value for k, value in filters.items())
             panels["log_get_type"] = dict(details, filters_match=match, device_verified=False)
     if screen == "FIRMWARE_UPDATE":
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            panels["wan_get_one"] = firmware_settings.wan_status(request(wan_settings.WAN, auth=True))
+        except (RuntimeError, ValueError):
+            unavailable.append("wan_get_one")
         try:
             if firmware != "2.1.5":
                 raise ValueError

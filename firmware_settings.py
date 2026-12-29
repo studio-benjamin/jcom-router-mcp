@@ -1,4 +1,7 @@
 """Firmware information and update preferences. Never start an upgrade."""
+from datetime import datetime
+import re
+
 from state_snapshot import snapshot
 
 CHECK = "check_firmware_available"
@@ -8,8 +11,43 @@ CHECK_PATH = "/gateway/firmware/checkNew"
 STATUS_PATH = "/gateway/upgrade/status"
 
 
+def _valid(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "errorCode", "failure"}.intersection(data))
+
+
+def _version(value):
+    # Never return arbitrary release notes, URLs or device-specific build strings.
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,3}){2}", value):
+        return value
+    return None
+
+
+def installed(data):
+    software = data.get("software") if _valid(data) and data.get("modelName") == "HGJ310V4" else None
+    version = _version(software.get("version")) if _valid(software) else None
+    if version is None:
+        raise ValueError("現在のファームウェア版を確認できません。")
+    result = {"version": version}
+    stamp = software.get("buildTime")
+    if isinstance(stamp, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}:[0-9]{2})?", stamp):
+        try:
+            result["build_date"] = datetime.fromisoformat(stamp).date().isoformat()
+        except ValueError:
+            pass
+    return result
+
+
+def wan_status(data):
+    if (not _valid(data) or type(data.get("id")) is not int or data["id"] != 0
+            or data.get("connectivity") not in ("connected", "connecting", "disconnected")):
+        raise ValueError("WAN 0の接続状態を確認できません。")
+    return {"connectivity": data["connectivity"]}
+
+
 def preference(data):
-    if not isinstance(data, dict) or type(data.get("autoUpdate")) is not bool or "error" in data:
+    if not _valid(data) or type(data.get("autoUpdate")) is not bool:
         raise ValueError("自動更新の設定を確認できません。")
     return {"auto_update": data["autoUpdate"]}
 
@@ -17,7 +55,7 @@ def preference(data):
 def progress(request):
     reply = request(STATUS_PATH, {}, auth=True, method="POST")
     value = reply.get("status") if isinstance(reply, dict) else None
-    if type(value) is not int or "error" in reply:
+    if type(value) is not int or not _valid(reply):
         raise ValueError("更新状態を確認できません。")
     if value < 0:
         return {"reported_state": "error"}
@@ -55,8 +93,11 @@ def check(request, plan, result):
     result.update(status="firmware_check_uncertain", check_attempted=True)
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
-        if isinstance(reply, dict) and type(reply.get("isUpgradable")) is bool and "error" not in reply:
+        if _valid(reply) and type(reply.get("isUpgradable")) is bool:
             result.update(status="firmware_check_received", update_available=reply["isUpgradable"])
+            version = _version(reply.get("version"))
+            if reply["isUpgradable"] and version is not None:
+                result["available_version"] = version
             return result
     except RuntimeError:
         pass

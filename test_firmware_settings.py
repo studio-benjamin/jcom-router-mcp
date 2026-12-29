@@ -16,6 +16,7 @@ class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data[PATH] = dict(autoUpdate=False, url="private-label")
+        self.data["/network/wan/0"] = dict(id=0, connectivity="connected", address="private-label")
         self.progress = dict(status=41, token="private-label")
         self.check = dict(isUpgradable=True, version="private-label")
         self.queries = []
@@ -42,6 +43,49 @@ class Tests(MockRouterCase):
         self.assertEqual(data["panels"]["upgrade_status"], dict(reported_state="progress_value", percent=41))
         self.assertEqual(self.queries, [STATUS_PATH])
         self.assertFalse(self.writes)
+
+    def test_current_release_cli_mcp_and_cached_about(self):
+        self.data["/gateway/about"]["software"].update(buildTime="2024-02-29 15:16:17", serial="private-label")
+        code, report = self.launch(["screen", "FIRMWARE_UPDATE", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="FIRMWARE_UPDATE")))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), report)
+        self.assertEqual(report["panels"]["about"], dict(version="2.1.5", build_date="2024-02-29"))
+        self.assertEqual(report["panels"]["wan_get_one"], dict(connectivity="connected"))
+        self.assertEqual(self.calls.count(("GET", "/gateway/about")), 2)
+        self.assertEqual(self.queries, [STATUS_PATH, STATUS_PATH])
+        self.assertFalse(self.writes)
+
+    def test_bad_fields_are_isolated(self):
+        self.data["/gateway/about"]["software"]["buildTime"] = "2025-02-29"
+        self.data["/network/wan/0"]["id"] = False
+        self.data[PATH]["success"] = False
+        self.progress["errors"] = ["private-label"]
+        _, report = self.launch(["screen", "FIRMWARE_UPDATE", *ROUTER])
+        self.assertEqual(report["panels"]["about"], dict(version="2.1.5"))
+        self.assertCountEqual(report["unavailable"], ["wan_get_one", "firmware_get", "upgrade_status"])
+        self.assertTrue(self.perform(CHANGE)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_candidate_version_only_after_approved_positive_check(self):
+        self.check = dict(isUpgradable=True, version="2.2.1", url="private-label")
+        _, last = self.perform(dict(kind=CHECK))
+        self.assertEqual(json.loads(last["content"][0]["text"])["available_version"], "2.2.1")
+        for flag, version in ((False, "2.2.1"), (True, "2.2.1-private-label"), (True, 123)):
+            self.check = dict(isUpgradable=flag, version=version)
+            code, result = self.launch(["apply-setting", CHECK, *ROUTER, ENABLE, "--confirm"])
+            self.assertEqual(code, 0)
+            self.assertEqual(result["update_available"], flag)
+            self.assertNotIn("available_version", result)
+        self.assertEqual(self.queries, [CHECK_PATH] * 4)
+        self.assertFalse(self.writes)
+
+    def test_failed_check_cannot_report_candidate(self):
+        self.check = dict(isUpgradable=True, version="2.2.1", success=False)
+        _, last = self.perform(dict(kind=CHECK))
+        self.assertIn("firmware_check_uncertain", str(last))
+        self.assertNotIn("available_version", str(last))
+        self.assertEqual(self.queries, [CHECK_PATH])
 
     def test_progress_limits(self):
         for value, expected in [(-1, "error"), (101, "outside_progress_range"), (True, None)]:

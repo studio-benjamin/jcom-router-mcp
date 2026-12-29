@@ -40,7 +40,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - メッシュの接続先は `HOMEPAGE` の `mesh_devices_list.nodes` で確認する。番号0は親機、1以降は中継機。番号を別の照会で再利用しない。`selected` がなければ指定端末の接続先を推測しない。リンク速度から実効速度を断定しない。
 - `HOMEPAGE` の `devices_list.connected_by_network` は有線・メイン・ゲストの接続中の行数。重複を含み得る。`unknown_status` を切断済みに含めず、`devices_getOne.network` が不明なら接続先を推測しない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
-- `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。これらの操作に更新開始や再起動は含めない。
+- `FIRMWARE_UPDATE` は現在の版、取得できたビルド日、WAN 0の接続状態、自動更新設定と進捗を照会する。承認後の新版確認で `available_version` が省略されても更新なしとは判断せず、`update_available` と応答状態を確認する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。これらの操作に更新開始や再起動は含めない。
 - 手動更新 `install_firmware_file` は実機書込未検証。起動不能や通信断の危険を説明し、対象機種、電源、有線接続、現地復旧手段を確認する。配布元のファイルと別途公表されたSHA-256を所有者が起動時に `--firmware-file` と `--firmware-sha256` で指定する。照合値を自作しない。HTTPS、通常の変更許可、`--enable-device-action install_firmware_file`、30秒以内のプレビューと所有者の個別承認が必要。応答だけで成功と断定せず、再送・追加再起動をしない。
 - SSID別アクセス制御は `read_router_screen` に `interface_id` と `ssid_index` を併せて指定する。メインは番号0、ゲストは一覧にある正の番号を使う。取得不能を無効や0件と扱わない。端末名やMACアドレスは出力しない。実機未検証。
 - 有効なゲストの名前変更は `rename_active_guest_wifi`、非表示の切替は `set_active_guest_hidden` を使う。認証なし・アクセス制御とルールなしに限定し、認証は解除しない。帯域とSSID番号を照合し、新名は起動環境の `JCOM_GUEST_SSID` だけから取得する。表示切替だけに `active` を渡し、trueは非表示、falseは周囲に名前を表示する。非表示でも接続を防げない。通信断や再接続の可能性を説明し、別の管理経路を確認する。HTTPS、通常の変更許可、操作名の個別許可、30秒以内の明示承認が必要。実機書込未検証。

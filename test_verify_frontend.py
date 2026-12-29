@@ -200,6 +200,21 @@ class MenuTests(unittest.TestCase):
         from verify_frontend import verify_menus
         self.assertEqual(verify_menus(self.source, self.catalog), 1)
 
+    def test_parent_and_leaf_conditions_remain_separate(self):
+        from verify_frontend import inspect_menus
+        aliases, leaf = self.source.split("{path:", 1)
+        source = (aliases + '{path:fe["b"].LAN.url,redirect:{name:"home"},show:!0,'
+                  'roles:[u],activeMode:[r],wanType:fe["xb"].IPV4,children:[{path:' + leaf + ']}')
+        page = inspect_menus(source)["HOME"]["A"]
+        self.assertEqual(page["parent"], {"name": "LAN", "roles": ["ADMIN"],
+                                          "modes": ["ROUTER"], "wan_type": "IPV4"})
+        self.assertNotIn("wan_type", page)
+        self.assertEqual(page["modes"], ["ROUTER", "BRIDGE"])
+        for broken in (source.replace("IPV4", "UNKNOWN"), source.replace("roles:[u]", "roles:[b]", 1),
+                       source.replace("]}", ",other]}"), source + source[len(aliases):]):
+            with self.assertRaises(ValueError):
+                inspect_menus(broken)
+
     def test_condition_drift_and_unknown_aliases(self):
         from verify_frontend import verify_menus
         for changed in ("[r]", "[r,r]", "[u]", "[r,missing]", "computed"):

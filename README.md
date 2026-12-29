@@ -245,7 +245,9 @@ MCPでは `read_router_configuration` に `{"operation":"staticroute_list","rule
 
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
-`python3 jcom_router.py coverage --screen GUESTWIRELESS` または `get_router_coverage` の `{"screen":"GUESTWIRELESS"}` で表示条件を確認できます。`menus` は権限一覧に `ADMIN` が含まれる定義です。`menu_conditions` は管理者以外に限定された定義も含み、各画面の `modes`（動作モード）と `roles`（権限）を示します。空の `modes` は画面単体で指定がないことを表します。親メニューや実機の状態による絞り込み、APIの実行権限は判定しません。
+`python3 jcom_router.py coverage --screen GUESTWIRELESS` または `get_router_coverage` の `{"screen":"GUESTWIRELESS"}` で表示条件を確認できます。`menus` は権限一覧に `ADMIN` が含まれる定義です。`menu_conditions` は管理者以外に限定された定義も含み、各画面の `modes`（動作モード）と `roles`（権限）を示します。空の `modes` は画面単体で指定がないことを表します。親メニューのある画面は `parent` に親の識別名・動作モード・権限も表示します。親と画面それぞれにWAN種別の指定がある場合は、その階層に `wan_type` を表示します。実機での表示やAPIの実行権限は判定しません。
+
+例えば `coverage --screen PORT_FORWARDING` ではAの親が `SERVICE`、Bの親が `ADVANCED` です。Bの親はルーター・ブリッジ両方に対応しますが、ポート転送画面の指定はルーターモード・IPv4です。Bの `RESERVED_IP` では親の `LAN` にIPv4指定があります。
 
 | 画面 | 定義A | 定義B |
 |---|---|---|

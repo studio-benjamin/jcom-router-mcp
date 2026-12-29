@@ -347,7 +347,7 @@ def coverage(section=None, screen=None, *, unverified_only=False, evidence=None)
             return _screen_gaps(screen, evidence)
         return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
                 "changes_applied": False,
-                "note": "menusはADMINの表示候補、menu_conditionsは各画面定義の動作モードと権限です。空のmodesは指定なし。実機の表示や操作権限は未確認です。"}
+                "note": "menusはADMINの表示候補、menu_conditionsは画面と親メニューの動作モード・権限・WAN指定です。空のmodesは指定なし。実機の表示や操作権限は未確認です。"}
     if section is not None and (not isinstance(section, str) or section not in FRONTEND):
         raise ValueError("管理画面の分類を指定してください。")
     operations = []

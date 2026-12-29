@@ -360,7 +360,7 @@ def verify_account_forms(source, forms):
 
 
 def inspect_menus(source):
-    """Read literal leaf declarations only. Never infer runtime access from a route."""
+    """Read literal menu and leaf declarations. Never infer runtime access from a route."""
     screens = {}
     for menu, namespace in (("A", "fe"), ("B", "pe")):
         alias_pattern = (r'\b(\w+)=' + namespace + r'\["(qb|ub)"\]\.(\w+)\b')
@@ -369,10 +369,7 @@ def inspect_menus(source):
             if alias in aliases:
                 raise ValueError("メニューの識別子が重複しています。")
             aliases[alias] = (group, value)
-        pattern = r'\{path:' + namespace + r'\["b"\]\.(\w+)\.url,([^{}]+)\}'
-        for name, body in re.findall(pattern, source):
-            if "component:" not in body or "show:!0" not in body:
-                continue
+        def parse_conditions(body):
             conditions = {}
             for field, group, allowed in (
                 ("activeMode", "qb", {"ROUTER", "BRIDGE"}),
@@ -388,6 +385,41 @@ def inspect_menus(source):
                         raise ValueError("画面の表示条件が未対応です。")
                     values.append(value)
                 conditions["modes" if field == "activeMode" else "roles"] = values
+            if "wanType:" in body:
+                wan = re.findall(r'(?:^|,)wanType:' + namespace + r'\["xb"\]\.(IPV4|IPV6)(?=,|$)', body)
+                if len(wan) != 1 or body.count("wanType:") != 1:
+                    raise ValueError("WANの表示条件を特定できません。")
+                conditions["wan_type"] = wan[0]
+            return conditions
+
+        prefix = r'\{path:' + namespace + r'\["b"\]\.(\w+)\.url,'
+        leaf = re.compile(prefix + r'([^{}]+)\}')
+        # The two saved route tables use one flat array of leaves per parent.
+        parent = prefix + r'((?:[^{}]|\{name:"\w+"\})+?),children:\['
+        parents = {}
+        for match in re.finditer(parent, source):
+            if "show:!0" not in match[2]:
+                raise ValueError("親メニューの表示条件が不明です。")
+            group = dict(name=match[1], **parse_conditions(match[2]))
+            pos = match.end()
+            while True:
+                child = leaf.match(source, pos)
+                if not child or child[1] in parents:
+                    raise ValueError("親メニューの子画面が不明または重複しています。")
+                parents[child[1]] = group
+                pos = child.end()
+                if source.startswith("]}", pos):
+                    break
+                if not source.startswith(",", pos):
+                    raise ValueError("子画面一覧の区切りが不明です。")
+                pos += 1
+
+        for name, body in leaf.findall(source):
+            if "component:" not in body or "show:!0" not in body:
+                continue
+            conditions = parse_conditions(body)
+            if name in parents:
+                conditions["parent"] = parents[name]
             page = screens.setdefault(name, {})
             if menu in page:
                 raise ValueError("画面定義が重複しています。")

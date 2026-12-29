@@ -191,6 +191,13 @@ class Tests(MockRouterCase):
             for page in pages.values():
                 self.assertEqual(page["menus"], [key for key, entry in page["menu_conditions"].items()
                                                  if "ADMIN" in entry["roles"]])
+            forward = pages["PORT_FORWARDING"]["menu_conditions"]
+            self.assertEqual(forward["A"]["parent"]["name"], "SERVICE")
+            self.assertEqual(forward["B"]["parent"]["name"], "ADVANCED")
+            self.assertEqual(forward["B"]["wan_type"], "IPV4")
+            self.assertNotIn("wan_type", forward["A"])
+            self.assertNotIn("parent", pages["HOMEPAGE"]["menu_conditions"]["B"])
+            self.assertEqual(pages["RESERVED_IP"]["menu_conditions"]["B"]["parent"]["wan_type"], "IPV4")
             guest = pages["GUESTWIRELESS"]["menu_conditions"]
             self.assertEqual(guest["A"]["modes"], ["ROUTER", "BRIDGE"])
             self.assertEqual(guest["B"]["modes"], ["ROUTER"])

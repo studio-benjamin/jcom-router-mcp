@@ -11,6 +11,16 @@ PRESETS = {
 }
 
 
+def matching_preset(label, protocol, port_range):
+    """Return a fixed catalog name only for an exact service definition."""
+    if not isinstance(protocol, str) or not protocol.isascii():
+        return None
+    for name, (start, end, transport) in PRESETS.items():
+        if label == name and protocol.upper() == transport and port_range == [start, end]:
+            return name
+    return None
+
+
 def expand(change):
     if set(change) != {"kind", "lan_ipv4", "service_preset"} or change["kind"] != "add_static_forward":
         raise ValueError("定義済みサービスと手入力のポート・プロトコル・名前は併用できません。")

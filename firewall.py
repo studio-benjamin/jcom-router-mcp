@@ -1,6 +1,7 @@
 """HGJ310V4 family-specific firewall forms, one control per approval."""
 from copy import deepcopy
 
+from forward_presets import matching_preset
 from state_snapshot import snapshot
 
 DELETE = "delete_firewall_ipv4_rule"
@@ -41,7 +42,12 @@ def _public_rule(row, family):
             ports = [start, end]
         elif family == "ipv4" and start == end == 0:
             ports = []  # The IPv4 table renders 0/0 as a dash.
-    return {"protocol": protocol, "ports": ports}
+    result = {"protocol": protocol, "ports": ports}
+    if family == "ipv4":
+        preset = matching_preset(row.get("serviceType"), protocol, ports)
+        if preset:
+            result["service_preset"] = preset
+    return result
 
 
 def _valid_record(data):

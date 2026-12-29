@@ -27,6 +27,31 @@ class Tests(MockRouterCase):
             self.assertEqual(result["request_body_preview"], dict(FTP, serviceType=name, protocol=protocol,
                              localPort=dict(start=start, end=end), externalPort=dict(start=start, end=end)))
 
+    def test_preset_display_only_for_exact_matches(self):
+        self.data[F]["rules"] = [dict(FTP, id=1), dict(FTP, id=2, localPort=dict(start=22, end=23)),
+                                  dict(FTP, id=3, serviceType="private-label"), dict(FTP, id=4, protocol="UDP")]
+        code, cli = self.launch(["get", "portforwarding_list", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PORT_FORWARDING", lan_ipv4=IP)))
+        target = json.loads(reply["content"][0]["text"])["panels"]["target_summary"]
+        for rows in (cli["settings"]["entries"], target["port_rules"]):
+            self.assertEqual([row.get("service_preset") for row in rows], ["FTP", None, None, None])
+            self.assertNotIn("private-label", str(rows))
+        self.assertFalse(self.writes)
+
+    def test_preview_reports_current_preset_independently_of_new_choice(self):
+        self.data[F]["rules"] = [dict(FTP, id=4)]
+        edit = dict(EDIT, external_port=20, external_port_end=21, protocol="TCP")
+        first, same = self.launch(MCP, preview(edit), preview(dict(edit, service_preset="FTP")))
+        result = json.loads(first["content"][0]["text"])
+        self.assertEqual(result["before"]["service_preset"], "FTP")
+        self.assertEqual(result["after_proposed"]["service_preset"], "HTTPS")
+        self.assertEqual(json.loads(same["content"][0]["text"])["status"], "already_configured")
+        self.data[F]["rules"] = [dict(FORWARD, serviceType="HTTPS")]
+        mismatch, = self.launch(MCP, preview(EDIT))
+        self.assertIsNone(json.loads(mismatch["content"][0]["text"])["before"]["service_preset"])
+        self.assertFalse(self.writes)
+
     def test_cli_preset_dry_run(self):
         args = ["apply", ADD["kind"], *ROUTER, "--target", IP, "--service-preset", "FTP"]
         self.assertEqual(self.launch(args)[1]["request_body_preview"], FTP)

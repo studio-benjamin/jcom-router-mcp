@@ -4,6 +4,8 @@ from ipaddress import IPv4Address, ip_network
 import re
 import unicodedata
 
+from forward_presets import matching_preset
+
 NETWORKS = tuple(ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 
 def rows(value, field="rules"):
@@ -41,10 +43,15 @@ TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP", *MANAGED_TARGETS, *D
 
 def _port_rule(rule, source, active):
     proto = rule.get("protocol")
-    return {"source": source, "enabled": False if active is False else truth(rule.get("active")),
-            "protocol": proto.upper() if isinstance(proto, str) and proto.upper() in ("UDP", "TCP", "TCP/UDP", "BOTH") else None,
-            "external_ports": ports(rule.get("externalPort")),
-            "internal_ports": ports(rule.get("localPort" if source == "static" else "internalPort"))}
+    result = {"source": source, "enabled": False if active is False else truth(rule.get("active")),
+              "protocol": proto.upper() if isinstance(proto, str) and proto.upper() in ("UDP", "TCP", "TCP/UDP", "BOTH") else None,
+              "external_ports": ports(rule.get("externalPort")),
+              "internal_ports": ports(rule.get("localPort" if source == "static" else "internalPort"))}
+    if source == "static" and result["external_ports"] == result["internal_ports"]:
+        preset = matching_preset(rule.get("serviceType"), proto, result["external_ports"])
+        if preset:
+            result["service_preset"] = preset
+    return result
 
 
 def _valid_object(data):

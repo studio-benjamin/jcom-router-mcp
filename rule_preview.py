@@ -161,7 +161,8 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             if kind == "enable_forward":
                 after["active"] = True
             if kind == "preset_forward":
-                before["service_preset"] = name if row["serviceType"] == name else None
+                before["service_preset"] = (forward_presets.matching_preset(row["serviceType"], row["protocol"], local)
+                                            if local == [port, end] else None)
                 after = dict(checked["after_proposed"], lan_ipv4=ip, active=row["active"], service_preset=name)
                 if end != port:
                     before["port_count"] = end - port + 1

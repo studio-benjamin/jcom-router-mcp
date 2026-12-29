@@ -172,6 +172,21 @@ class RuleDisplayTests(MockRouterCase):
                                           "advanced": [self.first]})
         self.data[V6] = dict(TABLE6, rules=[dict(self.first, protocol="udp", startPort=53, endPort=53)])
 
+    def test_ipv4_service_display_uses_known_definitions_only(self):
+        rule = dict(self.first, serviceType="HTTP", endPort=80)
+        rows = [rule, dict(rule, protocol="UDP"), dict(rule, endPort=81),
+                dict(rule, serviceType="private-label"), dict(rule, serviceType=["HTTP"])]
+        self.data[V4] = dict(TABLE4, rules={"advanced": rows})
+        code, cli = self.launch(["get", "firewall_ipv4_get", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "FIREWALL"}))
+        panel = json.loads(reply["content"][0]["text"])["panels"]["firewall_ipv4_get"]
+        self.assertEqual(panel, cli["settings"])
+        for group in (panel["selected_rules"], panel["level_comparison"]["advanced"]["rules"]):
+            self.assertEqual([r.get("service_preset") for r in group], ["HTTP", None, None, None, None])
+        self.assertNotIn("private-label", str(panel))
+        self.assertFalse(self.writes)
+
     def test_cli_mcp_redacted_selected_tables(self):
         code, cli = self.launch(["screen", "FIREWALL", *ROUTER])
         self.assertEqual(code, 0)

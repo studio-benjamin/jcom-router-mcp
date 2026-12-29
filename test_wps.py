@@ -25,6 +25,8 @@ class Tests(MockRouterCase):
     def transport(self, req, timeout):
         response = super().transport(req, timeout)
         if req.full_url.endswith("/wps/activate"):
+            if hasattr(self, "mixed_reply"):
+                return io.BytesIO(json.dumps(self.mixed_reply).encode())
             if getattr(self, "reject", False):
                 return io.BytesIO(b'{"success":false}')
             return io.BytesIO(b'{"location":"https://example.invalid/private-label","maxRetry":20}')
@@ -46,9 +48,42 @@ class Tests(MockRouterCase):
         self.assertIn("2.4g", str(first))
         result = json.loads(last["content"][0]["text"])
         self.assertEqual(result["status"], "wps_state_observed")
+        self.assertTrue(result["settings_match"])
         self.assertFalse(result["device_connection_verified"])
         self.assertEqual(self.writes, [("POST", PATH + "/activate", {})])
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_start_config_drift(self):
+        self.after[PATH] = RUNNING
+        self.after[PRIMARY] = dict(self.data[PRIMARY], name="changed")
+        _, last = self.perform(START)
+        result = json.loads(last["content"][0]["text"])
+        self.assertEqual(result["readback"]["status"], "in_progress")
+        self.assertIs(result["settings_match"], False)
+        self.assertEqual(result["status"], "wps_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_cli_missing_config_after_start(self):
+        self.after[PATH] = RUNNING
+        self.after[PRIMARY] = None
+        code, result = self.launch(["apply-setting", START, *ROUTER, ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "wps_outcome_uncertain"))
+        self.assertIsNone(result["settings_match"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_error_before_start(self):
+        for path in (PATH, "/wifi/0/radio"):
+            original = self.data[path]
+            self.data[path] = dict(original, errorCode=1)
+            self.assertTrue(self.perform(START)[0]["isError"])
+            self.data[path] = original
+        self.assertFalse(self.writes)
+
+    def test_mixed_reply(self):
+        self.mixed_reply = dict(success=True, failure="private-label")
+        self.after[PATH] = RUNNING
+        self.assertIn("wps_outcome_uncertain", str(self.perform(START)[1]))
+        self.assertEqual(len(self.writes), 1)
 
     def test_cancel(self):
         self.data[PATH] = RUNNING

@@ -1,5 +1,6 @@
 """Explicit Wi-Fi default requests. Factory values cannot be inferred from a GET."""
 from wifi_restart import radio_state
+from wireless import valid_record
 
 ONE = "restore_radio_defaults"
 ALL = "reset_wifi_defaults"
@@ -46,7 +47,7 @@ def execute(request, catalog, plan, result, identity):
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = valid_record(reply)
     except RuntimeError:
         pass
     if result["kind"] == RESTORE:

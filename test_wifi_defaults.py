@@ -1,3 +1,4 @@
+import io
 import json
 
 from existing_change import ChangeSession
@@ -36,6 +37,23 @@ class Tests(MockRouterCase):
         self.assertIsNone(result["changes_applied"])
         self.assertTrue(replay["isError"])
         self.assertEqual(self.writes, [("POST", "/wifi/1/radio/restoreDefault", {})])
+
+    def test_error_despite_observed_change(self):
+        transport = self.transport
+
+        def mixed_reply(req, timeout):
+            response = transport(req, timeout)
+            if req.full_url.endswith("/radio/restoreDefault"):
+                return io.BytesIO(b'{"success":true,"errorCode":1}')
+            return response
+
+        self.transport = mixed_reply
+        _, second, replay = self.perform()
+        result = json.loads(second["content"][0]["text"])
+        self.assertTrue(result["target_changed"])
+        self.assertEqual(result["status"], "wifi_defaults_uncertain")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(len(self.writes), 1)
 
     def test_all_cli(self):
         args = ["apply-setting", ALL, *ROUTER]

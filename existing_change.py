@@ -276,7 +276,7 @@ class ChangeSession:
         if change["kind"] in wps.ACTIONS:
             if change["kind"] == wps.CANCEL and abs(deadline - time.monotonic() - result["before"]["seconds_remaining"]) > 2:
                 raise ValueError("WPS受付の残り時間が一致しません。")
-            return wps.execute(request, plan, result)
+            return wps.execute(request, CATALOG, plan, result)
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
         if change["kind"] in device_actions.ACTIONS:

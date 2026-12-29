@@ -852,7 +852,7 @@ python3 jcom_router.py preview-setting start_wps_button --router 192.168.1.1
 python3 jcom_router.py preview-setting cancel_wps_button --router 192.168.1.1
 ```
 
-明示承認後は1回だけ要求し、固定の状態照会先を1回読み戻します。応答内のURLには接続しません。`wps_state_observed` は期待した受付状態を確認したことだけを示します。目的の端末が接続したかは別途確認が必要です。`wps_outcome_uncertain` の場合も再送しません。
+明示承認後は1回だけ要求し、固定の状態照会先を1回読み戻します。応答内のURLには接続しません。`wps_state_observed` は期待した受付状態を確認したことを示します。開始時は帯域一覧、各帯域の無線設定、有効な帯域のメインSSID設定も再照合します。`settings_match` が `true` の場合だけ受付確認とし、差分がある場合（`false`）や照合できない場合（`null`）は `wps_outcome_uncertain` を返します。目的の端末が接続したかは別途確認が必要です。`wps_outcome_uncertain` の場合も再送しません。
 
 ### 無線チャネルの測定と共有結果（実験機能・実機未検証）
 

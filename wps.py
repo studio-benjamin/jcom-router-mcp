@@ -1,6 +1,6 @@
 """One confirmed WPS push-button action. Never use PINs or response-supplied URLs."""
 from state_snapshot import snapshot
-from wireless import interfaces, primary_summary
+from wireless import interfaces, primary_summary, valid_record
 
 START = "start_wps_button"
 CANCEL = "cancel_wps_button"
@@ -9,14 +9,9 @@ STATES = {"In Progress": "in_progress", "InProgress": "in_progress",
           "Cancel": "canceled", "Fail": "failed", "Success": "succeeded"}
 
 
-def _valid(data):
-    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
-            and data.get("success", True) is True)
-
-
 def describe(data):
     value = data.get("status") if isinstance(data, dict) else None
-    if not isinstance(value, str) or value not in STATES or not _valid(data):
+    if not isinstance(value, str) or value not in STATES or not valid_record(data):
         raise ValueError("WPSの状態を確認できません。")
     state = {"status": STATES[value]}
     seconds = data.get("timeEnd")
@@ -26,7 +21,7 @@ def describe(data):
 
 
 def _condition(radio, primary):
-    if not _valid(radio) or type(radio.get("active")) is not bool:
+    if not valid_record(radio) or type(radio.get("active")) is not bool:
         return "radio_unknown"
     if not radio["active"]:
         return "radio_off"
@@ -62,7 +57,7 @@ def readiness(request, bands, details, status):
 
 def _eligible(request, path):
     data = request(path, auth=True)
-    if not _valid(data):
+    if not valid_record(data):
         raise ValueError("無線構成を確認できません。")
     bands = interfaces(data)
     eligible, records = [], []
@@ -71,7 +66,7 @@ def _eligible(request, path):
         radio = request(base + "/radio", auth=True)
         records.append(radio)
         primary = None
-        if _valid(radio) and radio.get("active") is True:
+        if valid_record(radio) and radio.get("active") is True:
             detail = request(base + "/ssid/0", auth=True)
             records.append(detail)
             primary = primary_summary(detail)
@@ -114,22 +109,29 @@ def preview(request, catalog, change, capture):
             "write_verified_on_device": False, "warnings": [warning]}
 
 
-def execute(request, plan, result):
+def execute(request, catalog, plan, result):
     result.update(status="wps_outcome_uncertain", write_attempted=True, write_response_received=False,
                   device_connection_verified=False)
+    starting = result["kind"] == START
+    if starting:
+        result["settings_match"] = None
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
-        result["write_response_received"] = _valid(reply)
+        result["write_response_received"] = valid_record(reply)
     except RuntimeError:
         pass
     try:
         after = describe(request(plan.read_path, auth=True))
         result["readback"] = after
-        expected = "in_progress" if result["kind"] == START else "canceled"
-        if result["write_response_received"] and after["status"] == expected:
+        if starting:
+            _, config = _eligible(request, catalog["interface_get"]["path"])
+            result["settings_match"] = config == plan.identity[0]
+        expected = "in_progress" if starting else "canceled"
+        if (result["write_response_received"] and after["status"] == expected
+                and (not starting or result["settings_match"])):
             result["status"] = "wps_state_observed"
             return result
-    except (RuntimeError, ValueError):
+    except (RuntimeError, ValueError, RecursionError):
         pass
     result["warnings"].append("結果は不明です。再送せず管理画面で状態を確認してください。")
     return result

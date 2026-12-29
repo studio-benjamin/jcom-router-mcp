@@ -251,7 +251,9 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result", "ssid_accesscontrol_get"):
                     status = "experimental_read"
-                elif group == "wifi" and name in ("ssid_active", "ssid_guest_delete", "radio_active", "radio_change",
+                elif group == "wifi" and name == "deactivation_create":
+                    status = "experimental_create"
+                elif group == "wifi" and name in ("deactivation_update", "ssid_active", "ssid_guest_delete", "radio_active", "radio_change",
                                                       "ssid_accesscontrol_delete_one", "ssid_accesscontrol_delete_all"):
                     status = "experimental_change"
                 elif group == "gateway" and name in ("get_auth", "login", "logout"):

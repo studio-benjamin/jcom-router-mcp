@@ -2,6 +2,8 @@
 from state_snapshot import snapshot
 import wan_connection
 import wifi_defaults
+import wifi_schedule
+import supplemental_reads
 import guest_delete
 import firewall
 import usb_eject
@@ -15,7 +17,7 @@ REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
-ACTIONS = (*NO_ARGUMENTS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
+ACTIONS = (*NO_ARGUMENTS, *wifi_schedule.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
 def identity(about):
@@ -29,6 +31,8 @@ def identity(about):
 def preview(request, catalog, change, about, username, capture, selected_file=None):
     kind = change["kind"]
     fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
+    if kind in wifi_schedule.FIELDS:
+        fields = {"kind", *wifi_schedule.FIELDS[kind]}
     if kind == guest_delete.KIND:
         fields = {"kind", "interface_id", "ssid_index"}
     if kind == usb_eject.KIND:
@@ -42,6 +46,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind in wifi_schedule.FIELDS:
+        return wifi_schedule.preview(request, supplemental_reads.READS[wifi_schedule.READ][1], change, capture)
     if kind == guest_delete.KIND:
         return guest_delete.preview(request, catalog["interface_get"]["path"], change, capture)
     if kind == usb_eject.KIND:
@@ -75,6 +81,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
+    if result["kind"] in wifi_schedule.FIELDS:
+        return wifi_schedule.execute(request, plan, result, captured["schedule_table"])
     if result["kind"] in device_upload.PATHS:
         return device_upload.execute(request, plan, result, captured["device_upload_data"], identity)
     if result["kind"] in private_export.PATHS:

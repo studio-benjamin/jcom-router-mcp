@@ -1,6 +1,7 @@
 """Shared frontend GETs and single-row deletion contracts. Not device-verified."""
 from copy import deepcopy
 from state_snapshot import snapshot
+import wifi_schedule
 
 # These wrappers exist in the shared code. Firmware support and menu visibility vary.
 # Never include them in automatic diagnostic or screen reads.
@@ -163,6 +164,8 @@ def read(request, operation, firmware):
     try:
         data = request(path, auth=True, allow_list=operation in TABLES or operation == "gpon_gem_get")
         result["settings"] = _summary(operation, data)
+        if operation == wifi_schedule.READ:
+            result["settings"].update(wifi_schedule.describe(data))
     except (RuntimeError, ValueError):
         result.update(settings={}, unavailable=[operation])
     return result

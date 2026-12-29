@@ -99,3 +99,41 @@ class Tests(MockRouterCase):
         self.after[SITE] = dict(active=False, rules=[dict(BASE, type="site", name=SITE_CHANGE["rule_name"])], trust=[])
         self.assertIn("write_outcome_uncertain", str(self.perform(SITE_CHANGE)[1]))
         self.assertEqual(len(self.writes), 1)
+
+    def test_site_end_only_preserves_day_order(self):
+        days = ["sun", "mon"]
+        self.data[SITE]["rules"][0]["schedule"] = dict(TIMES, day=days)
+        schedule = dict(TIMES, day=days, time=dict(start="10:00", end="20:00"))
+        first = self.verify_edit(dict(kind="schedule_managed_site", rule_id=5, end_time="20:00"),
+                                 SITE, schedule=schedule)
+        self.assertEqual(first["after_proposed"]["schedule"]["time"], schedule["time"])
+
+    def test_service_days_only(self):
+        self.verify_edit(dict(kind="schedule_managed_service", rule_id=5, days=["fri"]),
+                         SERVICE, schedule=dict(TIMES, day=["fri"]))
+
+    def test_device_start_only_cli(self):
+        args = ["apply-setting", "schedule_managed_device", *ROUTER, "--rule-id", "5", "--start-time", "09:00"]
+        result = self.launch(args)[1]
+        expected = dict(TIMES, time=dict(start="09:00", end="18:00"))
+        self.assertEqual(result["after_proposed"]["schedule"], expected)
+        self.assertFalse(self.writes)
+
+    def test_reject_partial_always_and_invalid_merged_times(self):
+        row = self.data[SITE]["rules"][0]
+        for current, args in ((dict(TIMES, always=True), ["--end-time", "20:00"]),
+                              (TIMES, ["--start-time", "18:00"]), (TIMES, ["--end-time", "09:00"]),
+                              (TIMES, [])):
+            row["schedule"] = current
+            code, result = self.launch(["apply-setting", "schedule_managed_site", *ROUTER,
+                                        "--rule-id", "5", *args, ENABLE, "--confirm"])
+            self.assertNotEqual(code, 0)
+            self.assertFalse(self.writes)
+
+    def test_partial_rejects_changed_omitted_days(self):
+        row = dict(self.data[SITE]["rules"][0], schedule=dict(TIMES, day=["fri"]))
+        self.stale[SITE] = dict(self.data[SITE], rules=[row])
+        first, last = self.perform(dict(kind="schedule_managed_site", rule_id=5, end_time="19:00"))
+        self.assertIn("preview_id", first["content"][0]["text"])
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)

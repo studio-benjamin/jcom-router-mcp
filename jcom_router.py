@@ -389,8 +389,8 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                        ["kind"])
 SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": list(TRUST_ACTIONS)}}, "required": ["active", "lan_ipv4"], "maxProperties": 3},
-    {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "days", "start_time", "end_time"],
-     "maxProperties": 5},
+    {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id"], "minProperties": 3,
+     "propertyNames": {"enum": ["kind", "rule_id", "days", "start_time", "end_time"]}},
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "always"], "maxProperties": 3},
     {"properties": {"kind": {"enum": [*DELETIONS, *supplemental_reads.DELETIONS, firewall.DELETE]}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},

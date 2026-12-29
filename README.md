@@ -1233,7 +1233,7 @@ python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --r
 
 `preview_router_setting` に上表の `kind` と以下の引数を渡します。
 
-- 時間帯の変更には `rule_id`、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` を指定します。同日内の毎正時で、終了は24:00までです。常時適用に戻す場合は曜日と時刻を省き、`rule_id` と `always: true`（CLIは `--always`）を指定します。許可・拒否の種別は維持します。
+- 時間帯の変更には `rule_id` と、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` のうち変更する項目を指定します。例えば `{"kind":"schedule_managed_site","rule_id":3,"end_time":"21:00"}` は曜日と開始時刻を維持します。常時適用から切り替える場合は3項目すべてが必要です。同日内の毎正時で、終了は24:00までです。常時適用に戻す場合は曜日と時刻を省き、`rule_id` と `always: true`（CLIは `--always`）を指定します。許可・拒否の種別は維持します。
 - 削除には `rule_id` だけを追加します。許可ルールの削除で端末が接続できなくなる場合があります。端末制限のモード変更や一括削除は行いません。
 - 除外設定には `lan_ipv4` と `active` を指定します。**true は対象端末をその分類の制限から除外し、false は除外を解除します。** 接続端末と既存の除外一覧を照合し、承認後に端末IDやMACアドレスが変わっていたら停止します。管理画面と同じく一覧全体を送るため、他の画面との同時編集は避けてください。
 

@@ -123,19 +123,32 @@ def _trust_state(data, device_id, mac):
     return active
 
 
+def _merged_schedule(change, current):
+    if change.get("always") is True:
+        return {"always": True}
+    if current["always"] and not {"days", "start_time", "end_time"} <= change.keys():
+        raise ValueError("常時適用からの変更には曜日と開始・終了時刻が必要です。")
+    times = current.get("time", {}) if not current["always"] else {}
+    return _schedule(change.get("days", current.get("day")),
+                     change.get("start_time", times.get("start")),
+                     change.get("end_time", times.get("end")))
+
+
 def preview_managed(request, path, change, capture):
     kind = change["kind"]
     operation = ACTIONS[kind]
     delete = kind in DELETIONS
-    fields = {"kind", "rule_id"}
-    if not delete:
-        fields.update({"always"} if change.get("always") is True else {"days", "start_time", "end_time"})
-    if set(change) != fields or type(change.get("rule_id")) is not int or change["rule_id"] < 0:
+    edits = change.keys() - {"kind", "rule_id"}
+    timed = not delete and change.get("always") is not True
+    if (type(change.get("rule_id")) is not int or change["rule_id"] < 0
+            or (delete and edits)
+            or (not delete and not timed and edits != {"always"})
+            or (timed and not (edits and edits <= {"days", "start_time", "end_time"}))):
         raise ValueError("制限ルールIDと操作に必要な項目だけ指定してください。")
-    proposed = None
-    if not delete:
-        proposed = ({"always": True} if change.get("always") is True
-                    else _schedule(change["days"], change["start_time"], change["end_time"]))
+    if timed:
+        # Validate supplied fields before reading. Check the actual pair again after merging.
+        _schedule(change.get("days", ["mon"]), change.get("start_time", "00:00"),
+                  change.get("end_time", "24:00"))
     data = request(path, auth=True)
     summary = summarize_table(operation, data)
     before = next((r for r in summary["entries"] if r["rule_id"] == change["rule_id"]), None)
@@ -143,7 +156,7 @@ def preview_managed(request, path, change, capture):
         raise ValueError("指定した制限ルールが見つかりません。")
     if capture is not None:
         capture.update(data)
-    after = None if delete else dict(before, schedule=proposed)
+    after = None if delete else dict(before, schedule=_merged_schedule(change, before["schedule"]))
     return {"kind": kind, "before": before, "after_proposed": after,
             "table_active": summary["active"], "default_type": summary.get("default_type"),
             "status": "already_configured" if before == after else "preview_only",
@@ -189,7 +202,10 @@ def managed_payload(change, data):
     if change.get("always") is True:
         row["schedule"].update(always=True, day=list(ALL_DAYS))
     else:
-        row["schedule"] = _schedule(change["days"], change["start_time"], change["end_time"])
+        proposed = _merged_schedule(change, row["schedule"])
+        if "days" not in change:
+            proposed["day"] = row["schedule"]["day"]
+        row["schedule"] = proposed
     return "PUT", {field: row[field] for field in fields}, expected
 
 

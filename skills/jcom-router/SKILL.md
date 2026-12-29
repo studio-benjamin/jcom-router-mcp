@@ -104,6 +104,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 分類全体の有効切替は `set_managed_sites_active`、`set_managed_services_active`、`set_managed_devices_active`。端末制限の `effect` は現在の既定動作を指定する。許可や拒否の範囲と除外件数を確認し、制限解除・通信遮断のリスクを伝える。
 - 端末制限が有効で例外0件の場合、既定許可は `allow_all_managed_devices`、既定拒否は `block_all_managed_devices`。全端末の拒否解除または操作端末を含む通信断の可能性を説明し、現地復旧手段を確認する。HTTPS、実験機能、操作名の個別許可、30秒以内の個別承認が必要。例外削除や再送は禁止。
 - `change_managed_device_mode` の `effect` は切替先。端末制限が無効で例外0件の場合に限る。モード変更のために例外削除や制限解除を自動実行しない。実機書き込みは未検証。
+- 保護者制限の時間帯変更では、既存の時間指定なら `rule_id` と変更する曜日・時刻だけを指定し、維持される項目もプレビューで確認する。常時適用からの切替には曜日と開始・終了時刻をすべて指定する。
 - 保護者制限の追加は `preview_router_setting` の `add_managed_site`、`add_managed_service`、`add_managed_device` を使う。指定曜日・時間帯と常時適用を区別し、適用対象や許可・拒否を推測しない。対象名は結果に出ないため入力時の対象と照合する。操作端末の遮断リスクを伝え、全体モードを変えない。承認後の送信には `apply_existing_change` を使用する。
 - 保護者向け制限は `read_router_screen` で `MANAGED_SITES`、`MANAGED_SERVICES`、`MANAGED_DEVICES` を確認する。対象名は伏せられるため、所有者が対象とルールIDを照合できない場合は変更しない。`preview_router_setting` の `schedule_managed_*` は時間帯変更、`delete_managed_*` は1件削除。許可と拒否で結果が逆になるので種別と全体のモードを確認する。
 - 対象変更は `edit_managed_site`、`edit_managed_service`、`edit_managed_device` に `rule_id` と変更先を指定する。元の対象と新しい対象の両方への影響を提示し、端末の例外は許可・拒否の種別を保つ。常時適用に戻すときは `schedule_managed_*` に `rule_id` と `always: true` を渡し、曜日と時刻は省く。

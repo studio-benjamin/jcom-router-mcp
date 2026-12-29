@@ -44,6 +44,30 @@ def _public_rule(row, family):
     return {"protocol": protocol, "ports": ports}
 
 
+def _valid_record(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "failure", "errorCode"}.intersection(data))
+
+
+def _policy(family, level):
+    outbound, inbound = LEVEL_POLICY[family][level]
+    return {"lan_to_wan": outbound, "wan_to_lan": inbound}
+
+
+def describe_panel(data, family):
+    """Compare the UI level choices locally without staging a change."""
+    summary = describe(data, family)
+    comparison = {}
+    for level in LEVELS[family]:
+        entry = _policy(family, level)
+        if family == "ipv4":
+            rows = data.get("rules", {}).get(level)
+            entry["rules"] = None if rows is None else [_public_rule(row, family) for row in rows]
+        comparison[level] = entry
+    summary["level_comparison"] = comparison
+    return summary
+
+
 def describe(data, family):
     if (not isinstance(data, dict) or set(data) - {"active", "level", "blocks", "rules"}
             or type(data.get("active")) is not bool or data.get("level") not in LEVELS[family]):
@@ -61,9 +85,8 @@ def describe(data, family):
             groups = rules.values()
         else:
             groups = [rules]
-        if any(not isinstance(group, list) or any(
-                not isinstance(r, dict) or "error" in r or r.get("errors") or r.get("success", True) is not True
-                for r in group) for group in groups):
+        if any(not isinstance(group, list) or any(not _valid_record(r) for r in group)
+               for group in groups):
             raise ValueError("ルール一覧を確認できません。")
     summary = {"active": data["active"], "level": data["level"],
                "blocks": {k: blocks[k] for k in BLOCKS if k in blocks}}
@@ -73,8 +96,7 @@ def describe(data, family):
         ids = [row.get("id") for group in data["rules"].values() for row in group]
         if all(type(key) is int and key >= 0 for key in ids) and len(set(ids)) == len(ids):
             summary["advanced_rule_ids"] = [row["id"] for row in rows]
-    outbound, inbound = LEVEL_POLICY[family][data["level"]]
-    summary["level_policy"] = {"lan_to_wan": outbound, "wan_to_lan": inbound}
+    summary["level_policy"] = _policy(family, data["level"])
     selected = data.get("rules")
     if family == "ipv4" and selected is not None:
         selected = selected.get(data["level"])
@@ -162,7 +184,7 @@ def execute_delete(request, plan, result):
     try:
         reply = request(plan.path, {}, auth=True, method="DELETE")
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = _valid_record(reply)
     except RuntimeError:
         pass
     try:

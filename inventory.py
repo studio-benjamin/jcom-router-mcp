@@ -209,11 +209,11 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
         return {"operation": operation, "category": "wifi", "settings": settings, "changes_applied": False}
     if operation in firewall.READS.values():
         try:
-            settings = firewall.describe(data, operation.split("_")[1])
+            settings = firewall.describe_panel(data, operation.split("_")[1])
         except ValueError:
             settings = {"format_unavailable": True}
         return {"operation": operation, "category": "security", "settings": settings,
-                "changes_applied": False, "note": "選択レベルの方針です。サービス名・アドレスは非表示です。実際の通信可否は未確認です。"}
+                "changes_applied": False, "note": "保護レベル別の方針です。サービス名・アドレスは非表示です。実際の通信可否は未確認です。"}
     if operation == "alg_get":
         try:
             states = alg.describe(data)

@@ -949,6 +949,8 @@ CLI の `screen FIREWALL` または MCP の `read_router_screen`（`screen=FIREW
 | `ids_block_listed_services` | IDSと一覧のサービスの遮断 |
 | `ids_optional_blocks` | IDSと個別に選択した項目の遮断 |
 
+`level_comparison` で設定を変更せずに各レベルの方針を比較できます。IPv4は `high`、`medium`、`low`、`advanced` の各項目に `rules` も表示します。例えば `level_comparison.high.rules` で高レベルの一覧を確認できます。比較欄には削除用のIDを含めません。IPv6の `default` と `advanced` は方針のみを比較し、ルールは共通の `selected_rules` を参照します。比較のための追加通信はありません。
+
 `selected_rules` はIPv4では選択レベルの一覧、IPv6では共通の一覧です。レベル変更のプレビューでは変更案に対応する一覧を表示します。一覧がない場合は `null`、0件なら `[]` です。
 
 - 各行には `protocol` と `ports`（開始・終了の順）を表示します。判別できない値は `null`、IPv4のポート欄が「–」の場合は `[]` です。

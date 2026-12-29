@@ -26,7 +26,8 @@ class Tests(MockRouterCase):
     def transport(self, req, timeout):
         reply = super().transport(req, timeout)
         if self.reject and req.get_method() == "DELETE":
-            return io.BytesIO(b'{"error":"private-label"}')
+            body = self.reject if isinstance(self.reject, dict) else {"error": "private-label"}
+            return io.BytesIO(json.dumps(body).encode())
         return reply
 
     def perform(self, change=CHANGE):
@@ -83,6 +84,21 @@ class Tests(MockRouterCase):
             self.assertEqual(result["status"], "write_outcome_uncertain")
             self.assertIsNone(result["changes_applied"])
             self.assertEqual(self.writes, [WRITE])
+
+    def test_error_code_cannot_verify_delete_even_with_matching_readback(self):
+        self.reject = {"errorCode": 1, "success": True}
+        _, reply, replay = self.perform()
+        report = json.loads(reply["content"][0]["text"])
+        self.assertTrue(report["settings_match"])
+        self.assertEqual(report["status"], "write_outcome_uncertain")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [WRITE])
+
+    def test_invalid_unselected_level_blocks_delete(self):
+        for field in ("errorCode", "failure", "errors"):
+            self.data[V4] = dict(BEFORE, rules={"advanced": [FIRST], "low": [dict(PRESET, **{field: 0})]})
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_private_table_and_ticket(self):
         session = ChangeSession(device_action=DELETE)

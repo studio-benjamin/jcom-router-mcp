@@ -186,10 +186,37 @@ class RuleDisplayTests(MockRouterCase):
             self.assertEqual(self.calls.count(("GET", path)), 2)
         self.assertFalse(self.writes)
 
+    def test_compare_levels_without_changing_disabled_firewall(self):
+        self.data[V4] = dict(TABLE4, active=False, level="low", rules={
+            "high": [dict(self.first, serviceType="private-label")], "medium": [],
+            "advanced": [dict(self.first, id=7, protocol="private-label", startPort=-1)]})
+        _, cli = self.launch(["screen", "FIREWALL", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "FIREWALL"}))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        self.assertNotIn("private-label", str(reply))
+        panel = cli["panels"]["firewall_ipv4_get"]
+        self.assertFalse(panel["active"])
+        self.assertEqual(panel["level"], "low")
+        levels = panel["level_comparison"]
+        self.assertEqual(set(levels), {"high", "medium", "low", "advanced"})
+        self.assertEqual(levels["high"]["rules"], [{"protocol": "TCP", "ports": [80, 81]}])
+        self.assertEqual(levels["advanced"]["rules"], [{"protocol": None, "ports": None}])
+        self.assertEqual(levels["medium"]["rules"], [])
+        self.assertIsNone(levels["low"]["rules"])
+        self.assertEqual(levels["medium"]["lan_to_wan"], "ids_block_unrelated")
+        v6 = cli["panels"]["firewall_ipv6_get"]["level_comparison"]
+        self.assertEqual(set(v6), {"default", "advanced"})
+        self.assertEqual(v6["advanced"]["wan_to_lan"], "ids_optional_blocks")
+        self.assertNotIn("rules", v6["default"])
+        for path in (V4, V6):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
     def test_preview_uses_proposed_level_and_no_other_rows(self):
         code, reply = self.launch(["preview-setting", "set_firewall_ipv4", *ROUTER, "--level", "high"])
         self.assertEqual(code, 0)
         after = reply["after_proposed"]
+        self.assertNotIn("level_comparison", after)
         self.assertEqual(after["selected_rules"], [dict(protocol="TCP", ports=[22, 22])])
         self.assertEqual(after["level_policy"]["lan_to_wan"], "allow_listed_services")
         self.assertEqual(reply["before"]["selected_rules"][0]["rule_id"], 3)

@@ -40,6 +40,9 @@ class Tests(MockRouterCase):
                 preview = json.loads(first["content"][0]["text"])
                 self.assertEqual(preview["before"]["rule_ids"], [7, 3])
                 self.assertEqual(preview["after_proposed"]["rule_ids"], [3])
+                self.assertEqual(preview["before"]["rule_states"], [
+                    dict(rule_id=7, active=True), dict(rule_id=3, active=False)])
+                self.assertEqual(preview["after_proposed"]["rule_states"], [dict(rule_id=3, active=False)])
                 self.assertEqual(json.loads(result["content"][0]["text"])["status"], "applied_readback_verified")
                 self.assertTrue(replay["isError"])
                 self.assertEqual(self.writes, [("DELETE", endpoint, {})])
@@ -59,6 +62,36 @@ class Tests(MockRouterCase):
                 self.assertEqual(code, 0)
                 self.assertFalse(result["write_verified_on_device"])
                 self.assertEqual(self.writes, [("DELETE", endpoint, {})])
+
+    def test_route_states_cli_mcp(self):
+        self.data[V4] = {"active": False, "list": [FIRST, OTHER, {"id": 9}]}
+        code, cli = self.launch(["get", "staticroute_list", *ROUTER])
+        self.assertEqual(code, 0)
+        response, = self.launch(MCP, call("read_router_configuration", {"operation": "staticroute_list"}))
+        self.assertEqual(cli, json.loads(response["content"][0]["text"]))
+        self.assertFalse(cli["settings"]["active"])
+        self.assertEqual(cli["settings"]["rule_states"], [
+            dict(rule_id=7, active=True), dict(rule_id=3, active=False), dict(rule_id=9, active=None)])
+        self.assertNotIn("active_rule_count", cli["settings"])
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_or_fallback_rows_have_no_states(self):
+        for data in ([FIRST], {"rules": [FIRST]}, {"list": [FIRST, FIRST]}, {"list": [{"id": True}]}):
+            result = read_panel(Mock(return_value=data), "staticroute_list", firmware="2.1.5")
+            self.assertNotIn("rule_states", result["settings"])
+
+    def test_failed_or_invalid_sibling_blocks_read_and_delete(self):
+        mapped = {o["experimental_delete_kind"]: o["name"] for o in list_reads()["operations"]
+                  if "experimental_delete_kind" in o}
+        for kind, (path, _, family, key) in CASES.items():
+            for bad in (dict(success=False), dict(errors=["private-label"]), dict(error=True), dict(active=1)):
+                with self.subTest(kind=kind, bad=bad):
+                    data = table(family, key, FIRST, dict(OTHER, **bad))
+                    self.data[path] = data
+                    result = read_panel(Mock(return_value=data), mapped[kind], firmware="2.1.5")
+                    self.assertNotIn("rule_ids", result["settings"])
+                    self.assertTrue(self.run_delete(dict(DELETE, kind=kind))[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_catalog_links_reads_to_deletes(self):
         mapped = {o["experimental_delete_kind"]: o["name"] for o in list_reads()["operations"]

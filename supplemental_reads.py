@@ -107,6 +107,7 @@ def _table(operation, data):
 
 def _summary(operation, data, *, strict=False):
     # Only the frontend's native table shape can authorize deletion.
+    native_table = isinstance(data, dict)
     if not strict and isinstance(data, list) and operation in TABLES - FAMILIES.keys():
         data = {"rules": data}
     if operation == "gpon_gem_get" and isinstance(data, list):
@@ -122,8 +123,6 @@ def _summary(operation, data, *, strict=False):
     if operation == PARENTAL_RULES:
         if "list" in data or not isinstance(data.get("rules"), list):
             raise ValueError("保護者設定の共通ルール一覧が不明です。")
-        for row in data["rules"]:
-            _check(row)
     if "active" in data:
         if type(data["active"]) is not bool:
             raise ValueError("一覧の有効状態が不明です。")
@@ -132,18 +131,25 @@ def _summary(operation, data, *, strict=False):
     if operation in ROUTES and "rules" in data:
         if strict or "list" in data:
             raise ValueError("経路一覧の形式が不明です。")
+        native_table = False
         key = "rules"
     if operation in TABLES and (key in data or strict or operation in FAMILIES):
         rows = data.get(key)
-        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        if not isinstance(rows, list):
             raise ValueError("ルール一覧の形式が不明です。")
+        for row in rows:
+            _check(row)
+            if "active" in row and type(row["active"]) is not bool:
+                raise ValueError("ルールの有効状態が不明です。")
         result["rule_count"] = len(rows)
         ids = [row.get("id") for row in rows]
         if all(type(i) is int and i >= 0 for i in ids) and len(ids) == len(set(ids)):
             result["rule_ids"] = ids
+            if native_table:
+                result["rule_states"] = [{"rule_id": row["id"], "active": row.get("active")} for row in rows]
         elif strict:
             raise ValueError("ルール番号が不明または重複しています。")
-        if rows and all(type(row.get("active")) is bool for row in rows):
+        if rows and all("active" in row for row in rows):
             result["active_rule_count"] = sum(row["active"] for row in rows)
     if not result:
         raise ValueError("対応する設定がありません。")

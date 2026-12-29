@@ -35,6 +35,7 @@ import system_settings
 import firewall
 import ip_filter
 import port_trigger
+from parental import lookup as managed_lookup
 from parental import TABLES, mode_change_impact, summarize_table, trust_summary, target_summary as managed_target_summary
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe, target_summary as device_target_summary
 
@@ -437,6 +438,18 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         raise ValueError("読み取りに対応した画面を指定してください。")
     screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen in ("MANAGED_SITES", "MANAGED_SERVICES") and options and "lan_ipv4" not in options:
+        operation, = page["related_reads"]
+        panels, unavailable = {}, []
+        try:
+            if firmware != "2.1.5":
+                raise ValueError
+            table = request(CATALOG[operation]["path"], auth=True)
+            panels["rule_matches"] = managed_lookup(operation, table, options)
+        except (RuntimeError, ValueError):
+            unavailable.append("rule_matches")
+        return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
+                "changes_applied": False, "note": "無効な登録も含む照合結果です。通信可否は判定しません。"}
     if screen in audit.TARGET_SCREENS and "lan_ipv4" in options:
         panels, unavailable, values = {}, [], {}
         managed = screen in audit.MANAGED_TARGETS

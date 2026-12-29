@@ -319,6 +319,45 @@ def _target(change, kind):
     return dict(name=name, protocol=protocol.lower(), startPort=start, endPort=end)
 
 
+def validate_lookup(screen, options):
+    if screen == "MANAGED_SITES" and set(options) == {"site_type", "rule_name"}:
+        _target(options, "add_managed_site")
+        return
+    if screen == "MANAGED_SERVICES":
+        if set(options) == {"rule_name"} and isinstance(options["rule_name"], str) and re.fullmatch(
+                r"[A-Za-z0-9_-]{1,32}", options["rule_name"]):
+            return
+        if (set(options) == {"port", "protocol"} and type(options["port"]) is int
+                and 1 <= options["port"] <= 65535 and options["protocol"] in ("TCP", "UDP")):
+            return
+    raise ValueError("サイトの種別と名前、サービス名、またはポートと通信方式を指定してください。")
+
+
+def lookup(operation, data, options):
+    """Return only matching redacted rules, including disabled and overlapping entries."""
+    summary = summarize_table(operation, data)
+    if not response_ok(data) or not all(response_ok(row) for row in data["rules"]):
+        raise ValueError("制限一覧の応答が不明です。")
+    matches = []
+    for row, entry in zip(data["rules"], summary["entries"]):
+        if "rule_name" in options:
+            name = row.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("ルール名を照合できません。")
+            if entry.get("type") != options.get("site_type"):
+                continue
+            saved, query = name.casefold(), options["rule_name"].casefold()
+            if entry.get("type") == "site":
+                saved, query = saved.removesuffix("/"), query.removesuffix("/")
+            if saved != query:
+                continue
+        elif (options["protocol"] not in entry["protocol"].split("/")
+              or not entry["start_port"] <= options["port"] <= entry["end_port"]):
+            continue
+        matches.append(entry)
+    return {"feature_active": summary["active"], "matching_rows": len(matches), "entries": matches}
+
+
 def _conflicts(operation, row, body):
     if operation == "managed_devices_get":
         return not _mac(row.get("macAddress")) or _mac(row["macAddress"]) == _mac(body["macAddress"])

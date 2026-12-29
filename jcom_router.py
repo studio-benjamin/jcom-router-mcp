@@ -571,6 +571,9 @@ SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を�
           "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "無線詳細で共有測定結果を照会。メイン・ゲストではSSID番号と併用"},
           "ssid_index": {"type": "integer", "minimum": 0, "description": "メインは0、ゲストは一覧の正の番号"},
           "named_log": {"type": "boolean", "const": True, "description": "LOG_ANALYSISのみ。ローカル指定のログと通常の抽出条件を比較"},
+          "rule_name": {"type": "string", "description": "サイト・キーワードまたはサービスの登録名を手元で照合"},
+          "site_type": {"enum": ["site", "keyword"]},
+          "port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
           "remote_source": {"type": "string", "description": "REMOTE_ACCESSの許可元と照合する単一IPv4またはIPv6。外部接続なし"},
           "current_destination": {"type": "boolean", "const": True, "description": "DMZの現在の有効な転送先と接続端末・予約を照合"},
           "wps_readiness": {"type": "boolean", "const": True, "description": "PRIMARYWIRELESSでWPSボタン開始条件を帯域別に照合"},
@@ -586,7 +589,11 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"const": "GUESTWIRELESS"}, "interface_id": {"enum": [0, 1]},
                     "ssid_index": {"minimum": 1}}, "required": ["interface_id", "ssid_index"], "maxProperties": 3},
     {"properties": {"screen": {"const": "DIAGNOSTICS"}}, "required": ["route_checks"], "maxProperties": 2},
-    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["named_log"]}, {"required": ["current_destination"]}, {"required": ["remote_source"]}, {"required": ["ssid_index"]}]}},
+    {"properties": {"screen": {"const": "REPORTS"}},
+     "propertyNames": {"enum": ["screen", "report_type", "period"]}},
+    {"properties": {"screen": {"const": "MANAGED_SITES"}}, "required": ["site_type", "rule_name"], "maxProperties": 3},
+    {"properties": {"screen": {"const": "MANAGED_SERVICES"}}, "required": ["rule_name"], "maxProperties": 2},
+    {"properties": {"screen": {"const": "MANAGED_SERVICES"}}, "required": ["port", "protocol"], "maxProperties": 3},
     {"properties": {"screen": {"enum": list(TARGET_SCREENS)}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "REMOTE_ACCESS"}}, "required": ["remote_source"], "maxProperties": 2},
     {"properties": {"screen": {"const": "DMZ"}}, "required": ["current_destination"], "maxProperties": 2},
@@ -1077,6 +1084,10 @@ def main():
     screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細の測定結果またはSSID別照会の対象")
     screen.add_argument("--ssid-index", type=int, help="メインは0、ゲストは一覧の正の番号")
     screen.add_argument("--named-log", action="store_true", default=None, help="LOG_ANALYSISでローカル指定のログを比較")
+    screen.add_argument("--rule-name", help="サイト・キーワードまたはサービスの登録名を照合")
+    screen.add_argument("--site-type", choices=("site", "keyword"))
+    screen.add_argument("--port", type=int, help="サービス制限の照合対象ポート")
+    screen.add_argument("--protocol", choices=("TCP", "UDP"))
     screen.add_argument("--remote-source", help="REMOTE_ACCESSで許可一覧と照合する接続元の単一IPv4またはIPv6")
     screen.add_argument("--current-destination", action="store_true", default=None,
                         help="DMZの現在の有効な転送先と接続端末・予約を照合（--targetと併用不可）")
@@ -1287,7 +1298,7 @@ def main():
             validate_audit_options(**inventory_options)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination", "remote_source") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination", "remote_source", "rule_name", "site_type", "port", "protocol") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
             if screen_options.get("named_log"):
                 scoped_reads.path_for("log_get_type", https=not args.http)

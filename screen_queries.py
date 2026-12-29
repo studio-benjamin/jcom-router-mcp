@@ -1,4 +1,5 @@
 """Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
+import parental
 import remote_rules
 from audit import TARGET_SCREENS, ip_address
 from link_diagnostics import POLL_LIMIT
@@ -36,6 +37,10 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if (screen in ("MANAGED_SITES", "MANAGED_SERVICES") and isinstance(options, dict)
+            and options and "lan_ipv4" not in options):
+        parental.validate_lookup(screen, options)
+        return
     if screen == "REMOTE_ACCESS" and isinstance(options, dict) and set(options) == {"remote_source"}:
         remote_rules.source_address(options["remote_source"])
         return

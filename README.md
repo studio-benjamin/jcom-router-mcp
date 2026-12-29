@@ -1433,6 +1433,19 @@ CLIの `get managed_sites_get`・`get managed_services_get` またはMCPの `rea
 
 既存の除外を切り替えた後は、一覧の差分に加えて、指定IPに接続している端末のIDとMACを再照合します。照合できない場合は結果不明とし、再送しません。除外登録の新規追加・削除は未対応です。
 
+編集や削除の前に、登録名またはポートからルール番号を照合できます。CLIでは `python3 jcom_router.py screen 画面名 --router 192.168.1.1` に下表の引数を加えます。MCPでは `read_router_screen` に右列の例を渡します。
+
+| 画面名 | CLIの追加引数 | MCPの引数 |
+|---|---|---|
+| `MANAGED_SITES` | `--site-type site --rule-name https://example.invalid` | `{"screen":"MANAGED_SITES","site_type":"site","rule_name":"https://example.invalid"}` |
+| `MANAGED_SITES` | `--site-type keyword --rule-name example` | `{"screen":"MANAGED_SITES","site_type":"keyword","rule_name":"example"}` |
+| `MANAGED_SERVICES` | `--rule-name example` | `{"screen":"MANAGED_SERVICES","rule_name":"example"}` |
+| `MANAGED_SERVICES` | `--protocol TCP --port 443` | `{"screen":"MANAGED_SERVICES","protocol":"TCP","port":443}` |
+
+登録名は大文字・小文字を区別せず、サイトは末尾のスラッシュ1個を無視して全体を比較します。ポートは範囲の両端を含み、TCP/UDP共通ルールはどちらにも一致します。`panels.rule_matches.entries` には無効な登録も含めて一致した全件の番号・予定・有効状態を返します。複数一致した場合は対象を確認してから変更してください。`unavailable` に `rule_matches` があれば照合できていません。通信可否は判定しません。
+
+照合は取得した一覧を使い、指定サイトには接続しません。検索語はルーターへの要求や結果に含めませんが、CLIの履歴やMCPの入力に残る場合があります。端末指定とは併用できません。
+
 接続中の端末だけを調べるには、CLIで `python3 jcom_router.py screen MANAGED_DEVICES --router 192.168.1.1 --target 192.168.1.20`、MCPで `read_router_screen` に `{"screen":"MANAGED_DEVICES","lan_ipv4":"192.168.1.20"}` を指定します。IPは例です。通常の一覧の代わりに `panels.target_summary` を返します。端末名、IP、MAC、ほかの端末の設定は表示しません。実機照合は未検証です。
 
 - `MANAGED_DEVICES` は全体モード（`default_type`）と対象端末の例外（`exceptions`）を表示します。例外にはルール番号、許可・拒否、有効状態と予定が含まれます。

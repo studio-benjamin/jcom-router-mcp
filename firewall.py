@@ -1,6 +1,10 @@
 """HGJ310V4 family-specific firewall forms, one control per approval."""
 from copy import deepcopy
 
+from state_snapshot import snapshot
+
+DELETE = "delete_firewall_ipv4_rule"
+
 LEVELS = {"ipv4": ("high", "medium", "low", "advanced"), "ipv6": ("default", "advanced")}
 BLOCKS = ("HTTP", "ICMP", "P2P", "IDENT")
 READS = {"set_firewall_" + family: "firewall_" + family + "_get" for family in LEVELS}
@@ -27,8 +31,15 @@ def describe(data, family):
             groups = [rules]
         if any(not isinstance(group, list) or any(not isinstance(r, dict) for r in group) for group in groups):
             raise ValueError("ルール一覧を確認できません。")
-    return {"active": data["active"], "level": data["level"],
-            "blocks": {k: blocks[k] for k in BLOCKS if k in blocks}}
+    summary = {"active": data["active"], "level": data["level"],
+               "blocks": {k: blocks[k] for k in BLOCKS if k in blocks}}
+    if family == "ipv4" and "advanced" in data.get("rules", {}):
+        rows = data["rules"]["advanced"]
+        summary["advanced_rule_count"] = len(rows)
+        ids = [row.get("id") for group in data["rules"].values() for row in group]
+        if all(type(key) is int and key >= 0 for key in ids) and len(set(ids)) == len(ids):
+            summary["advanced_rule_ids"] = [row["id"] for row in rows]
+    return summary
 
 
 def preview(request, catalog, change, capture):
@@ -69,3 +80,45 @@ def preview(request, catalog, change, capture):
             "status": "already_configured" if before == after else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,
             "write_verified_on_device": False, "warnings": warnings}
+
+
+def preview_delete(request, path, change, capture):
+    key = change["rule_id"]
+    if type(key) is not int or key < 0:
+        raise ValueError("削除するIPv4ルールの番号を指定してください。")
+    data = request(path, auth=True)
+    before = describe(data, "ipv4")
+    if not before["active"] or before["level"] != "advanced" or key not in before.get("advanced_rule_ids", []):
+        raise ValueError("有効なIPv4詳細設定の一意なルール番号を確認できません。")
+    expected = deepcopy(data)
+    del expected["rules"]["advanced"][before["advanced_rule_ids"].index(key)]
+    if capture is not None:
+        capture.update(endpoint=f"{path}/rule/{key}", method="DELETE", read_path=path,
+                       original=snapshot(data), expected=snapshot(expected))
+    return dict(kind=DELETE, rule_id=key, status="preview_only", before=before,
+                after_proposed=describe(expected, "ipv4"), write_attempted=False, changes_applied=False,
+                can_apply=False, write_verified_on_device=False,
+                warnings=["管理画面で番号と対象を照合してください。削除で通信が遮断されたり、"
+                          "外部からの通信が許可されたりする可能性があります。"])
+
+
+def execute_delete(request, plan, result):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None)
+    accepted = False
+    try:
+        reply = request(plan.path, {}, auth=True, method="DELETE")
+        result["write_response_received"] = True
+        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+    except RuntimeError:
+        pass
+    try:
+        current = request(plan.read_path, auth=True)
+        result["settings_match"] = snapshot(current) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("削除結果は不明です。再送せず管理画面で他のルールも確認してください。")
+    return result

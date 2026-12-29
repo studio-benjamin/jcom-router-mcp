@@ -264,7 +264,7 @@ def coverage(section=None, screen=None):
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"
                 elif group == "security" and name in ("managed_sites_set", "managed_services_set", "managed_devices_set",
-                                                        "firewall_ipv4_update", "firewall_ipv6_update"):
+                                                        "firewall_ipv4_update", "firewall_ipv6_update", "firewall_ipv4_rule_delete"):
                     status = "experimental_change"
                 elif group == "security" and name in {
                         op[:-3] + action for op in TABLES for action in ("update", "delete")}:

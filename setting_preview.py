@@ -67,6 +67,7 @@ READS.update(dict.fromkeys(ipv6_settings.FIELDS, "lan_get"))
 READS.update(dict.fromkeys(dhcp.FIELDS, dhcp.READ))
 READS.update(system_settings.READS)
 READS.update(firewall.READS)
+READS[firewall.DELETE] = "firewall_ipv4_get"
 READS.update(dict.fromkeys(ip_filter.OPERATIONS, ip_filter.READ))
 READS.update(dict.fromkeys(port_trigger.OPERATIONS, port_trigger.READ))
 

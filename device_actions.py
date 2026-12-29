@@ -3,6 +3,7 @@ from state_snapshot import snapshot
 import wan_connection
 import wifi_defaults
 import guest_delete
+import firewall
 import usb_eject
 import dlna
 import operation_mode
@@ -11,7 +12,7 @@ REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
 NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS)
-ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND)
+ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
 def identity(about):
@@ -29,6 +30,8 @@ def preview(request, catalog, change, about, username, capture):
         fields = {"kind", "interface_id", "ssid_index"}
     if kind == usb_eject.KIND:
         fields = {"kind", "usb_id"}
+    if kind == firewall.DELETE:
+        fields = {"kind", "rule_id"}
     if set(change) != fields or not isinstance(username, str) or not username.strip():
         raise ValueError("管理者と操作に必要な引数を確認してください。")
     device = identity(about)
@@ -38,6 +41,8 @@ def preview(request, catalog, change, about, username, capture):
         return guest_delete.preview(request, catalog["interface_get"]["path"], change, capture)
     if kind == usb_eject.KIND:
         return usb_eject.preview(request, catalog[usb_eject.READ]["path"], change, capture)
+    if kind == firewall.DELETE:
+        return firewall.preview_delete(request, catalog["firewall_ipv4_get"]["path"], change, capture)
     if kind in dlna.ACTIONS:
         return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:
@@ -61,6 +66,8 @@ def preview(request, catalog, change, about, username, capture):
 def execute(request, catalog, plan, result, captured):
     if result["kind"] == usb_eject.KIND:
         return usb_eject.execute(request, plan, result, captured["usb_payload"])
+    if result["kind"] == firewall.DELETE:
+        return firewall.execute_delete(request, plan, result)
     if result["kind"] in dlna.ACTIONS:
         return dlna.execute(request, plan, result, captured["dlna_payload"])
     if result["kind"] == guest_delete.KIND:

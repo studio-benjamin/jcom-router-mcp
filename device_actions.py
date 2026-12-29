@@ -14,7 +14,7 @@ import operation_mode
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
+NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
 ACTIONS = (*NO_ARGUMENTS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -59,7 +59,7 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     if kind in operation_mode.TARGETS:
         return operation_mode.preview(request, catalog[operation_mode.READ]["path"], kind, capture)
     if kind in wifi_defaults.ACTIONS:
-        return wifi_defaults.preview(request, catalog, change, capture)
+        return wifi_defaults.preview(request, catalog, change, capture, device)
     if capture is not None:
         capture.update(endpoint=FIXED[kind], original=device)
     if kind in wan_connection.ACTIONS:
@@ -92,7 +92,7 @@ def execute(request, catalog, plan, result, captured, fetch=None):
     if result["kind"] in operation_mode.TARGETS:
         return operation_mode.execute(request, plan, result)
     if result["kind"] in wifi_defaults.ACTIONS:
-        return wifi_defaults.execute(request, catalog, plan, result)
+        return wifi_defaults.execute(request, catalog, plan, result, identity)
     if result["kind"] in wan_connection.ACTIONS:
         return wan_connection.execute(request, catalog, plan, result)
     result.update(status="device_action_uncertain", write_attempted=True, changes_applied=None,

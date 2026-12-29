@@ -3,15 +3,27 @@ from wifi_restart import radio_state
 
 ONE = "restore_radio_defaults"
 ALL = "reset_wifi_defaults"
-ACTIONS = (ONE, ALL)
+RESTORE = "request_wifi_restore"
+ACTIONS = (ONE, ALL, RESTORE)
 
 
-def preview(request, catalog, change, capture):
+def preview(request, catalog, change, capture, device):
     single = change["kind"] == ONE
     index = change.get("interface_id")
     if single and (type(index) is not int or index not in range(3)):
         raise ValueError("対象帯域の番号を指定してください。")
     overview, original = radio_state(request, catalog)
+    if change["kind"] == RESTORE:
+        if capture is not None:
+            capture.update(endpoint="/wifi/restore", original=original, expected=device,
+                           read_path=catalog["about"]["path"])
+        return dict(kind=RESTORE, status="preview_only", before={"interfaces": overview},
+                    after_proposed={"restore_requested": True, "source_known": False, "scope_known": False},
+                    write_attempted=False, changes_applied=False, can_apply=False,
+                    write_verified_on_device=False, action_verified=False,
+                    warnings=["共通コードのWi-Fi復元要求です。機種対応・復元元・対象範囲は未確認です。"
+                              "全帯域のSSIDやパスワードが変わり、再起動や通信断が起こる可能性があります。"
+                              "有線で現地復旧できる環境に限ります。"])
     if single and index >= len(overview):
         raise ValueError("指定された無線帯域がありません。")
     if capture is not None:
@@ -28,9 +40,8 @@ def preview(request, catalog, change, capture):
                 warnings=[warning + "無線接続が切れる可能性があります。有線で復旧できる環境に限ります。"])
 
 
-def execute(request, catalog, plan, result):
-    result.update(status="wifi_defaults_uncertain", write_attempted=True, changes_applied=None,
-                  write_response_received=False, other_settings_match=None, target_changed=None)
+def execute(request, catalog, plan, result, identity):
+    result.update(write_attempted=True, changes_applied=None, write_response_received=False)
     accepted = False
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
@@ -38,6 +49,21 @@ def execute(request, catalog, plan, result):
         accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
     except RuntimeError:
         pass
+    if result["kind"] == RESTORE:
+        result.update(status="wifi_restore_uncertain", same_device=None, observed_settings_changed=None)
+        try:
+            result["same_device"] = identity(request(plan.read_path, auth=True)) == plan.expected
+            if result["same_device"]:
+                _, current = radio_state(request, catalog)
+                if current["context"] == plan.original["context"]:
+                    result["observed_settings_changed"] = current["records"] != plan.original["records"]
+                    if accepted and result["observed_settings_changed"]:
+                        result["status"] = "wifi_restore_change_observed"
+        except (RuntimeError, ValueError, RecursionError):
+            pass
+        result["warnings"].append("無線設定とSSID一覧の比較だけでは復元・通信復旧を確認できません。再送や追加の初期化はしないでください。")
+        return result
+    result.update(status="wifi_defaults_uncertain", other_settings_match=None, target_changed=None)
     try:
         _, current = radio_state(request, catalog)
         original = plan.original

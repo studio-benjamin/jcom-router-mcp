@@ -247,7 +247,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"
-                elif group == "wifi" and name in ("scan", "wps_activate", "wps_cancel", "restart", "restartAll", "radio_restore_default", "reset_default"):
+                elif group == "wifi" and name in ("scan", "wps_activate", "wps_cancel", "restart", "restartAll", "radio_restore_default", "reset_default", "restore"):
                     status = "experimental_action"
                 elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result", "ssid_accesscontrol_get"):
                     status = "experimental_read"

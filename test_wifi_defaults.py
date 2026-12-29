@@ -4,7 +4,7 @@ from existing_change import ChangeSession
 from inventory import coverage
 from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
 from test_wifi_restart import BANDS, MODE, WPS, RADIO, SSIDS
-from wifi_defaults import ONE, ALL
+from wifi_defaults import ONE, ALL, RESTORE
 
 FLAG = "--enable-device-action"
 SINGLE = dict(kind=ONE, interface_id=1)
@@ -49,6 +49,49 @@ class Tests(MockRouterCase):
         self.assertTrue(result["target_changed"])
         self.assertFalse(result["write_verified_on_device"])
         self.assertEqual(self.writes, [("POST", "/wifi/resetDefault", {})])
+
+    def test_restore_request_only(self):
+        first, second, replay = self.perform(dict(kind=RESTORE))
+        preview = json.loads(first["content"][0]["text"])
+        self.assertFalse(preview["after_proposed"]["scope_known"])
+        self.assertFalse(preview["after_proposed"]["source_known"])
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        result = json.loads(second["content"][0]["text"])
+        self.assertEqual(result["status"], "wifi_restore_change_observed")
+        self.assertTrue(result["same_device"])
+        self.assertFalse(result["action_verified"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", "/wifi/restore", {})])
+
+    def test_restore_separate_permission(self):
+        args = ["apply-setting", RESTORE, *ROUTER]
+        for flags in ([], [ENABLE, FLAG, RESTORE], [FLAG, RESTORE, "--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        for flags in ([], [FLAG, ALL], [FLAG, ONE], [FLAG, "restore_router_backup"], [FLAG, RESTORE, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm"] + flags)[0], 0)
+        self.assertTrue(self.perform(dict(kind=RESTORE, interface_id=0))[0]["isError"])
+        self.assertFalse(self.writes)
+        code, _ = self.launch(args + [ENABLE, FLAG, RESTORE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.writes, [("POST", "/wifi/restore", {})])
+
+    def test_restore_uncertain(self):
+        for fail, overrides in ((True, {}), (False, {"/wifi/1/radio": RADIO}),
+                                (False, {"/wifi/1/ssid": None}), (False, {"/wifi": {"interfaces": ["2.4g"]}}),
+                                (False, {"/gateway/about": dict(self.data["/gateway/about"], serialNo="other")})):
+            self.writes.clear()
+            self.fail_write = fail
+            self.after = {"/wifi/1/radio": dict(RADIO, active=False), **overrides}
+            code, result = self.launch(["apply-setting", RESTORE, *ROUTER, ENABLE, FLAG, RESTORE, "--confirm"])
+            self.assertNotEqual(code, 0)
+            self.assertEqual(result["status"], "wifi_restore_uncertain")
+            self.assertEqual(self.writes, [("POST", "/wifi/restore", {})])
+
+    def test_restore_stale(self):
+        self.stale["/wifi/0/ssid"] = [dict(SSIDS[0], name="different")]
+        self.assertTrue(self.perform(dict(kind=RESTORE))[1]["isError"])
+        self.assertFalse(self.writes)
 
     def test_bad_target(self):
         for change in (dict(BOTH, interface_id=1), dict(kind=ONE), dict(SINGLE, interface_id=True),

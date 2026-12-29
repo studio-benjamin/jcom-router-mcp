@@ -129,7 +129,7 @@ class Tests(UploadCase):
         preview = session.evaluate(None, {"kind": KIND}, "2.1.5", about=self.data["/gateway/about"],
                                    username="private-label", selected_file=restore.select(self.source))
         self.assertNotIn("private-label", repr((session.pending, preview)))
-        for group, status in (("gateway", "experimental_action"), ("wifi", "unverified")):
+        for group, status in (("gateway", "experimental_action"), ("wifi", "experimental_action")):
             ops = {r["name"]: r["status"] for r in coverage(group)["operations"]}
             self.assertEqual(ops["restore"], status)
 

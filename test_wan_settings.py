@@ -80,6 +80,60 @@ class Tests(MockRouterCase):
         self.assertTrue(self.perform(STATIC)[0]["isError"])
         self.assertFalse(self.writes)
 
+    def test_partial_dns_cli(self):
+        self.data[WAN]["ipv4"] = dict(MANUAL, dnsServer2="")
+        args = ["apply-setting", "set_wan_dns", *ROUTER, "--primary-dns", "192.0.2.11"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[WAN] = dict(self.data[WAN], ipv4=dict(MANUAL, dnsServer1="192.0.2.11", dnsServer2=""))
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        expected = dict(self.after[WAN])
+        del expected["dynamicIp"]
+        self.assertEqual(self.writes, [("PUT", WAN, expected)])
+
+    def test_partial_static_mcp(self):
+        self.data[WAN].update(connectionType="static", ipv4=MANUAL)
+        self.after[WAN] = dict(self.data[WAN], ipv4=dict(MANUAL, gateway="198.51.100.3"))
+        first, last = self.perform(dict(kind="set_wan_static", wan_gateway="198.51.100.3"))
+        self.assertEqual(json.loads(first["content"][0]["text"])["changed_fields"], ["gateway"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.writes[0][2]["ipv4"], self.after[WAN]["ipv4"])
+
+    def test_no_partial_mode_switch(self):
+        for mode, auto, kind in (("dynamic", True, "set_wan_dns"), ("dynamic", False, "set_wan_static"),
+                                 ("static", True, "set_wan_static")):
+            self.data[WAN].update(connectionType=mode, ipv4=dict(MANUAL, dnsAuto=auto))
+            self.assertTrue(self.perform(dict(kind=kind, secondary_dns="192.0.2.11"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_validation(self):
+        self.data[WAN].update(connectionType="static", ipv4=MANUAL)
+        for change in (dict(kind="set_wan_dns"), dict(kind="set_wan_dns", wan_gateway="198.51.100.3"),
+                       dict(kind="set_wan_dns", secondary_dns=""),
+                       dict(kind="set_wan_dns", secondary_dns=DNS["primary_dns"]),
+                       dict(kind="set_wan_static", wan_subnet="255.255.255.255")):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertIn("already_configured", str(self.perform(dict(kind="set_wan_dns",
+                                                                  primary_dns=DNS["primary_dns"]))[0]))
+        self.data["/network/lan"] = deepcopy(self.data["/network/lan"])
+        self.data["/network/lan"]["ipv4"]["success"] = False
+        self.assertTrue(self.perform(dict(kind="set_wan_static", wan_gateway="198.51.100.3"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_preserved_dns_changed_before_approval(self):
+        self.data[WAN].update(ipv4=MANUAL)
+        self.stale[WAN] = dict(self.data[WAN], ipv4=dict(MANUAL, dnsServer1="192.0.2.12"))
+        self.assertTrue(self.perform(dict(kind="set_wan_dns", secondary_dns="192.0.2.11"))[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_preserved_dns_changed_after_write(self):
+        self.data[WAN].update(ipv4=MANUAL)
+        self.after[WAN] = dict(self.data[WAN], ipv4=dict(MANUAL, dnsServer1="192.0.2.12", dnsServer2="192.0.2.11"))
+        self.assertIn("write_outcome_uncertain", str(self.perform(dict(kind="set_wan_dns",
+                                                                     secondary_dns="192.0.2.11"))[1]))
+        self.assertEqual(len(self.writes), 1)
+
     def test_static(self):
         self.after[WAN] = dict(self.data[WAN], connectionType="static", ipv4=MANUAL)
         first, last = self.perform(STATIC)

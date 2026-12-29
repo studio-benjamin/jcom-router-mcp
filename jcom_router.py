@@ -508,7 +508,7 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     if _kind in (wifi_schedule.EDIT, "edit_managed_service", "edit_port_trigger", "edit_ip_filter"):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind", "rule_id"], minProperties=3, propertyNames={"enum": ["kind", *_fields]})
-    if _kind in ("set_log_filter", "set_dhcp_pool", ipv6_settings.EDIT_POOL):
+    if _kind in ("set_log_filter", "set_dhcp_pool", ipv6_settings.EDIT_POOL, *wan_settings.PARTIAL):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind"], minProperties=2, propertyNames={"enum": ["kind", *_fields]})
     if _kind == "set_log_filter":

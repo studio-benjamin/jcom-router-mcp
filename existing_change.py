@@ -257,9 +257,10 @@ class ChangeSession:
             raise ValueError("この操作には起動時の個別許可が必要です。")
         plan = (_setting_plan(change, captured) if snapshot is None
                 else _rule_plan(snapshot, change, captured))
-        # Rule plans contain private tables and device identifiers. Rebuild the
+        # Rule and WAN plans contain private tables or device identifiers. Rebuild the
         # payload on approval and compare the digest before using that fresh plan.
-        digest_only = snapshot is not None or change["kind"] in ip_filter.OPERATIONS
+        digest_only = (snapshot is not None or change["kind"] in ip_filter.OPERATIONS
+                       or change["kind"] in wan_settings.FIELDS)
         comparison = state_snapshot(vars(plan)) if digest_only else plan
         if approved is None:
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300

@@ -1042,9 +1042,9 @@ CLI の `screen INTERNET_SETTING` と MCP の `read_router_screen` では、ル�
 
 | `preview_router_setting` の kind | 引数と動作 |
 |---|---|
-| `set_wan_dns` | `primary_dns` と `secondary_dns` を指定。副DNSを使わない場合は `0.0.0.0` |
+| `set_wan_dns` | `primary_dns` と `secondary_dns` を指定。手動DNS設定済みなら片方だけ指定でき、省略側は維持。副DNSを使わない場合は `0.0.0.0` |
 | `use_automatic_dns` | 追加引数なし。動的IPでのみDNS自動取得に変更 |
-| `set_wan_static` | `wan_address`、`wan_subnet`（ドット区切りのマスク）、`wan_gateway` と手動DNSの2項目を指定。LANとの重複を拒否 |
+| `set_wan_static` | `wan_address`、`wan_subnet`（ドット区切りのマスク）、`wan_gateway` と手動DNSの2項目を指定。固定IPかつ手動DNS設定済みなら1項目以上を指定し、残りは維持。LANとの重複を拒否 |
 | `set_wan_dynamic` | 追加引数なし。既存のDNS方式を維持して動的IPに変更 |
 | `set_wan_mac_clone` | `lan_ipv4` で接続中のLAN端末を1台指定し、そのMACをWAN側で使用。任意のMACの直接指定は不可 |
 | `disable_wan_mac_clone` | 追加引数なし。登録済みのMACを残して無効化 |

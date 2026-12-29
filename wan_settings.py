@@ -14,6 +14,7 @@ PARAMS = ("wan_address", "wan_subnet", "wan_gateway", *DNS)
 FIELDS = {"set_wan_dns": DNS, "use_automatic_dns": (), "set_wan_static": PARAMS, "set_wan_dynamic": ()}
 CLONE_FIELDS = {"set_wan_mac_clone": ("lan_ipv4",), "disable_wan_mac_clone": ()}
 FIELDS.update(CLONE_FIELDS)
+PARTIAL = ("set_wan_dns", "set_wan_static")
 V4 = {"active", "address", "subnet", "gateway", "dnsAuto", "dnsServer1", "dnsServer2"}
 
 
@@ -136,7 +137,9 @@ def _clone_preview(request, catalog, change, capture, original, before):
 
 def preview(request, catalog, change, capture):
     kind = change["kind"]
-    if set(change) != {"kind", *FIELDS[kind]}:
+    supplied = set(change) - {"kind"}
+    fields = set(FIELDS[kind])
+    if supplied != fields and (kind not in PARTIAL or not supplied or not supplied <= fields):
         raise ValueError("WAN設定の引数を確認してください。")
     original = read(request, catalog)
     before = describe(original["wan"], original["clone"])
@@ -145,28 +148,39 @@ def preview(request, catalog, change, capture):
     expected = deepcopy(original)
     wan, clone = expected["wan"], expected["clone"]
     v4, v6 = wan["ipv4"], wan.get("ipv6", {})
+    if not _valid_response(original["lan"]) or not _valid_response(original["lan"].get("ipv4")):
+        raise ValueError("LAN側の設定を確認できません。")
     if (not v4["active"] or set(v4) != V4 or not isinstance(v6, dict) or set(v6) - WAN_FIELDS
             or set(wan) - {"id", "switchMode", "connectionType", "ipv4", "ipv6", "macAddress", "dynamicIp"}
             or any(not isinstance(v4[k], str) for k in V4 - {"active", "dnsAuto"})
             or any(type(v) not in (str, bool, int) for v in v6.values())
             or not isinstance(wan.get("macAddress", ""), str)):
         raise ValueError("IPv4が無効または未対応のWAN設定形式です。")
+    if supplied != fields and (v4["dnsAuto"] or (
+            kind == "set_wan_static" and wan["connectionType"] != "static")):
+        raise ValueError("手動DNSまたは固定IPへの切り替えには全項目を指定してください。")
     if kind == "set_wan_static":
         wan["connectionType"] = "static"
-        v4.update(address=change["wan_address"], subnet=change["wan_subnet"], gateway=change["wan_gateway"])
+        for key in ("address", "subnet", "gateway"):
+            if "wan_" + key in change:
+                v4[key] = change["wan_" + key]
     elif kind == "set_wan_dynamic":
         wan["connectionType"] = "dynamic"
     elif kind == "use_automatic_dns":
         if wan["connectionType"] != "dynamic":
             raise ValueError("固定IPではDNSの自動取得はできません。")
         v4["dnsAuto"] = True
-    if kind in ("set_wan_dns", "set_wan_static"):
-        v4.update(dnsAuto=False, dnsServer1=change["primary_dns"], dnsServer2=change["secondary_dns"])
+    if kind in PARTIAL:
+        v4["dnsAuto"] = False
+        for index, field in enumerate(DNS, 1):
+            if field in change:
+                v4[f"dnsServer{index}"] = change[field]
     if wan["connectionType"] == "static":
         _validate_static(v4, original["lan"])
     if not v4["dnsAuto"]:
         primary = _address(v4["dnsServer1"])
-        if v4["dnsServer2"] != "0.0.0.0" and primary == _address(v4["dnsServer2"]):
+        absent = v4["dnsServer2"] == "" and "secondary_dns" not in change
+        if not absent and v4["dnsServer2"] != "0.0.0.0" and primary == _address(v4["dnsServer2"]):
             raise ValueError("DNSサーバーが重複しています。")
     body = deepcopy(wan)
     body.pop("dynamicIp", None)

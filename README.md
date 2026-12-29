@@ -257,6 +257,20 @@ python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
 
+## アドレスを伏せた転送・予約一覧（実機表示未照合）
+
+CLI の `get` と MCP の `read_router_configuration` は `settings.entries`、対象IPを指定しない画面照会は `panels` 内の各一覧の `entries` に行を返します。
+
+| 画面 | 一覧 | 表示内容 |
+|---|---|---|
+| `PORT_FORWARDING` | `portforwarding_list` | 常設転送のプロトコル、外部・内部ポート範囲、個別と全体の有効状態 |
+| `RESERVED_IP` | `reservedip_list` | 予約ごとのIP重複（`duplicate_ip`）とMAC重複（`duplicate_mac`） |
+| `UPNP` | `upnp_portmapping_get` | UPnPのプロトコル、外部・内部ポート範囲、個別の有効状態 |
+
+- `destination_group` は同じ一覧内で同じLAN側IPv4に同じ番号を付けます。例えば `[1,2,1]` なら1行目と3行目の宛先が同じです。別の一覧や再取得後の番号と照合しないでください。設定変更の引数には使えません。
+- 常設転送とIP予約は全行のIDが一意な非負整数の場合だけ `rule_id` を表示します。`max_rules` は確認できた登録上限です。重複の有無を判定できない場合は `null` を返します。
+- 行の `active` は個別設定です。常設転送の `enabled` は全体が無効なら `false` です。UPnPのマッピング一覧だけでは機能全体の状態が分からないため、個別に有効でも `enabled` は `null` です。外部からの到達性は検査しません。
+
 ## IPを指定した転送・予約の照会（実機未検証）
 
 CLIでは `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"PORT_FORWARDING","lan_ipv4":"192.168.1.20"}` を渡します。アドレスは例です。対象を指定すると通常の一覧要約に代わり、`panels.target_summary` に指定IPの設定だけを返します。端末名、IP、MAC、ルール名は表示しません。

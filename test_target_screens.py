@@ -24,6 +24,57 @@ class Tests(MockRouterCase):
         self.assertNotIn("isError", reply)
         return json.loads(reply["content"][0]["text"])
 
+    def test_anonymous_tables(self):
+        self.data[F] = dict(active=False, maxRules=8, rules=[FORWARD, dict(FORWARD, id=5)])
+        for path, screen, operation in ((F, "PORT_FORWARDING", "portforwarding_list"),
+                                        (R, "RESERVED_IP", "reservedip_list"),
+                                        (MAP, "UPNP", "upnp_portmapping_get")):
+            code, cli = self.launch(["get", operation, *ROUTER])
+            reply, = self.launch(MCP, call("read_router_screen", {"screen": screen}))
+            self.assertEqual(code, 0)
+            settings = json.loads(reply["content"][0]["text"])["panels"][operation]
+            self.assertEqual(cli["settings"], settings)
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+            for secret in (IP, RESERVATION["macAddress"], "private-label", FORWARD["serviceType"]):
+                self.assertNotIn(secret, json.dumps(settings))
+            first = settings["entries"][0]
+            if path == F:
+                self.assertEqual(settings["max_rules"], 8)
+                self.assertEqual([r["rule_id"] for r in settings["entries"]], [4, 5])
+                self.assertEqual([r["destination_group"] for r in settings["entries"]], [1, 1])
+                self.assertTrue(first["active"])
+                self.assertFalse(first["enabled"])
+                self.assertEqual(first["internal_ports"], [50001, 50001])
+            elif path == MAP:
+                self.assertEqual(first["external_ports"], [12345, 12345])
+                self.assertIsNone(first["enabled"])
+                self.assertNotIn("rule_id", first)
+            else:
+                self.assertFalse(first["duplicate_mac"])
+                self.assertFalse(first["duplicate_ip"])
+        self.assertFalse(self.writes)
+
+    def test_duplicate_and_incomplete_reservations(self):
+        self.data[R]["rules"] = [RESERVATION, dict(RESERVATION, ipAddress=OTHER),
+                                 dict(RESERVATION, id=8, macAddress="private-label")]
+        _, cli = self.launch(["get", "reservedip_list", *ROUTER])
+        first, second, third = cli["settings"]["entries"]
+        self.assertTrue(first["duplicate_ip"])
+        self.assertTrue(second["duplicate_mac"])
+        self.assertIsNone(third["duplicate_mac"])
+        self.assertNotIn("rule_id", first)
+        self.assertEqual([first["destination_group"], second["destination_group"], third["destination_group"]],
+                         [1, 2, 1])
+        self.assertNotIn("private-label", str(cli))
+
+    def test_invalid_mapping_table_does_not_mean_empty(self):
+        for bad in ({"active": False}, [None], [dict(success=False)]):
+            self.data[MAP] = bad
+            _, report = self.launch(["screen", "UPNP", *ROUTER])
+            self.assertIn("upnp_portmapping_get", report["unavailable"])
+            self.assertEqual(report["panels"]["upnp_portmapping_get"], {"format_unavailable": True})
+        self.assertFalse(self.writes)
+
     def test_forward_cli(self):
         code, report = self.launch(["screen", "PORT_FORWARDING", *ROUTER, "--target", IP])
         self.assertEqual(code, 0)

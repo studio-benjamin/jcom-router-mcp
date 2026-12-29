@@ -89,6 +89,10 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in audit.RULE_TABLES:
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": audit.rule_table(operation, data), "changes_applied": False,
+                "note": "宛先番号は今回の一覧内だけで有効です。外部からの到達性は確認していません。"}
     if operation in docsis.PANELS:
         settings = docsis.PANELS[operation](data)
         if all(value is None for value in settings.values()):
@@ -478,7 +482,8 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = summarize_value(data)
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
-                check_format = operation in docsis.PANELS or operation in ("open_sync_get", "physical_interfaces_get")
+                check_format = operation in docsis.PANELS or operation in audit.RULE_TABLES or operation in (
+                    "open_sync_get", "physical_interfaces_get")
                 if check_format and panels[operation].get("format_unavailable"):
                     unavailable.append(operation)
         except RuntimeError:

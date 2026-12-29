@@ -1,4 +1,5 @@
 """Join read-only router tables without exposing MACs, WAN IPs or credentials."""
+from collections import Counter
 from ipaddress import IPv4Address, ip_network
 import re
 import unicodedata
@@ -57,13 +58,65 @@ def _target_rows(data, ip):
     return [row for row in data if ip_address(row) == ip]
 
 
-def _binding_key(row, id_field):
-    identifier, mac = row.get(id_field), row.get("macAddress")
-    if (type(identifier) is not int or identifier < 0 or not isinstance(mac, str)
-            or not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac)
+def _binding_mac(row):
+    mac = row.get("macAddress")
+    if (not isinstance(mac, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac)
             or mac == "00:00:00:00:00:00" or int(mac[:2], 16) & 1):
         return None
-    return identifier, mac.lower()
+    return mac.lower()
+
+
+def _binding_key(row, id_field):
+    identifier, mac = row.get(id_field), _binding_mac(row)
+    if type(identifier) is not int or identifier < 0 or not mac:
+        return None
+    return identifier, mac
+
+
+RULE_TABLES = ("portforwarding_list", "reservedip_list", "upnp_portmapping_get")
+
+
+def _duplicate(counts, key):
+    if key is None:
+        return None
+    if counts[key] > 1:
+        return True
+    return None if counts[None] else False
+
+
+def rule_table(operation, data):
+    """Number destinations within this response only. Never return raw identities."""
+    upnp = operation == "upnp_portmapping_get"
+    reservation = operation == "reservedip_list"
+    records = data if upnp else (data.get("rules") if _valid_object(data) else None)
+    if not isinstance(records, list) or not all(_valid_object(row) for row in records):
+        return {"format_unavailable": True}
+    entries = []
+    result = {"count": len(records), "entries": entries}
+    if not upnp:
+        result["active"] = truth(data.get("active"))
+        limit = data.get("maxRules")
+        result["max_rules"] = limit if type(limit) is int and limit >= len(records) else None
+        ids = [row.get("id") for row in records]
+        show_ids = all(type(i) is int and i >= 0 for i in ids) and len(set(ids)) == len(ids)
+    if reservation:
+        ips = Counter(ip_address(row) for row in records)
+        macs = Counter(_binding_mac(row) for row in records)
+    groups = {}
+    for row in records:
+        ip = ip_address(row)
+        entry = {"destination_group": groups.setdefault(ip, len(groups) + 1) if ip else None,
+                 "active": truth(row.get("active"))}
+        if not upnp and show_ids:
+            entry["rule_id"] = row["id"]
+        if reservation:
+            entry.update(duplicate_ip=_duplicate(ips, ip), duplicate_mac=_duplicate(macs, _binding_mac(row)))
+        else:
+            entry.update(_port_rule(row, "upnp" if upnp else "static", result.get("active")))
+            if result.get("active") is None and entry["enabled"] is True:
+                entry["enabled"] = None
+        entries.append(entry)
+    return result
 
 
 def _binding_location(source, id_field, devices, reservations):

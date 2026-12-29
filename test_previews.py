@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
             for call in request.call_args_list:
                 self.assertEqual(len(call.args), 1)
                 self.assertIn(call.args[0], paths)
-        request = Mock(side_effect=[RuntimeError("private"), {"active": False}])
+        request = Mock(side_effect=[RuntimeError("private"), []])
         result = read_screen(request, "UPNP")
         self.assertEqual(result["unavailable"], ["upnp_get"])
         self.assertNotIn("private", json.dumps(result))

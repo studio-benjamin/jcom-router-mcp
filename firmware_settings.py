@@ -29,6 +29,15 @@ def installed(data):
     if version is None:
         raise ValueError("現在のファームウェア版を確認できません。")
     result = {"version": version}
+    if version == "2.1.5":
+        # HOMEPAGE uses this cached flag to display the N badge, without checkNew.
+        badge = software.get("isUpgradable")
+        if type(badge) is bool:
+            result["update_badge"] = badge
+        hardware = data.get("hardware")
+        revision = hardware.get("version") if _valid(hardware) else None
+        if isinstance(revision, str) and re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,3}){1,2}", revision):
+            result["hardware_version"] = revision
     stamp = software.get("buildTime")
     if isinstance(stamp, str) and re.fullmatch(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}:[0-9]{2})?", stamp):

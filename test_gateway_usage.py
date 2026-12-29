@@ -62,6 +62,32 @@ class Tests(MockRouterCase):
                 self.assertEqual(cli["settings"]["usb_device_count"], 0)
         self.assertFalse(self.writes)
 
+    def test_home_update_badge_and_hardware_revision(self):
+        about = self.data["/gateway/about"]
+        about["hardware"] = dict(version="1.2", serial="private-label")
+        for badge in (True, False):
+            self.calls.clear()
+            about["software"]["isUpgradable"] = badge
+            _, home = self.launch(["screen", "HOMEPAGE", *ROUTER])
+            _, cli = self.launch(["get", "about", *ROUTER])
+            reply, = self.launch(MCP, call("read_router_configuration", {"operation": "about"}))
+            self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+            self.assertEqual(home["panels"]["about"], cli["settings"])
+            self.assertIs(cli["settings"]["update_badge"], badge)
+            self.assertEqual(cli["settings"]["hardware_version"], "1.2")
+            self.assertEqual(self.calls.count(("GET", "/gateway/about")), 3)
+            self.assertFalse(self.writes)
+
+    def test_unknown_badge_and_private_revision_are_omitted(self):
+        about = self.data["/gateway/about"]
+        for badge in ("false", 1, None):
+            about["software"]["isUpgradable"] = badge
+            about["hardware"] = dict(version="1.0-private-label")
+            _, cli = self.launch(["get", "about", *ROUTER])
+            self.assertNotIn("update_badge", cli["settings"])
+            self.assertNotIn("hardware_version", cli["settings"])
+        self.assertFalse(self.writes)
+
     def test_mcp(self):
         result, = self.launch(MCP, call("read_router_screen", {"screen": "HOMEPAGE"}))
         data = json.loads(result["content"][0]["text"])

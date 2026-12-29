@@ -104,7 +104,16 @@ def summarize_value(v,depth=0):
         return summary
     return {"type":"other"}
 
-def read_panel(request, operation, *, firmware=None, username=None, account_type=None, rule_id=None):
+def _about_summary(data):
+    summary = summarize_value(data) if isinstance(data, dict) else {"format_unavailable": True}
+    try:
+        summary.update(firmware_settings.installed(data))
+    except ValueError:
+        pass  # Keep the generic redacted summary for unknown firmware formats.
+    return summary
+
+
+def read_panel(request, operation, *, firmware=None, username=None, account_type=None, rule_id=None, cached_about=None):
     supplemental_reads.validate_lookup(operation, rule_id)
     supplemental_reads.validate_scope(operation, account_type)
     if operation in scoped_reads.READS:
@@ -117,6 +126,10 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
         return supplemental_reads.read(request, operation, firmware, rule_id=rule_id)
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
+    if operation == "about":
+        data = cached_about if cached_about is not None else request(CATALOG[operation]["path"], auth=True)
+        return {"operation": operation, "category": "system", "settings": _about_summary(data), "changes_applied": False,
+                "note": "更新通知はホームの表示情報です。更新サーバーへの照会や更新開始は行いません。"}
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
     if operation == "reboot_schedule_get":
         try:
@@ -569,7 +582,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                     unavailable.append(operation)
             elif screen == "HOMEPAGE" and operation == "about":
                 data = cached_about if cached_about is not None else request(CATALOG["about"]["path"], auth=True)
-                panels[operation] = summarize_value(data)
+                panels[operation] = _about_summary(data)
                 if firmware == "2.1.5":
                     seconds = gateway_usage.uptime_seconds(data)
                     if seconds is None:

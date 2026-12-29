@@ -56,6 +56,14 @@ class Tests(MockRouterCase):
         self.assertEqual(self.queries, [STATUS_PATH, STATUS_PATH])
         self.assertFalse(self.writes)
 
+    def test_cached_notification_does_not_query_update_server(self):
+        self.data["/gateway/about"]["software"]["isUpgradable"] = True
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="FIRMWARE_UPDATE")))
+        panel = json.loads(reply["content"][0]["text"])["panels"]["about"]
+        self.assertIs(panel["update_badge"], True)
+        self.assertEqual(self.queries, [STATUS_PATH])
+        self.assertFalse(self.writes)
+
     def test_bad_fields_are_isolated(self):
         self.data["/gateway/about"]["software"]["buildTime"] = "2025-02-29"
         self.data["/network/wan/0"]["id"] = False

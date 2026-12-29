@@ -403,6 +403,8 @@ python3 jcom_router.py preview-setting rename_connected_device --router 192.168.
 
 `read_router_screen` に `{"screen":"FIRMWARE_UPDATE"}` を指定すると、`panels.firmware_get.auto_update` に自動更新の有効状態を表示し、照会用POSTで更新状況を1回確認します。`panels.upgrade_status` は0〜100を進捗値、負数をエラー、100を超える値を範囲外と表示します。100だけで更新成功は判定できません。状態を取得できない場合は `unavailable` に表示します。
 
+ホームの更新通知だけを確認するには、CLIの `python3 jcom_router.py get about --router 192.168.1.1` またはMCPの `read_router_configuration` に `{"operation":"about"}` を指定します。2.1.5では `settings.update_badge` が `true` ならホームに「N」の表示あり、`false` なら表示なし、省略時は不明です。更新サーバーには問い合わせないため、表示なしでも最新版とは限りません。`hardware_version` は数字をドットで区切った2〜3要素のハードウェア版だけを表示します。両項目は `HOMEPAGE` と `FIRMWARE_UPDATE` の `panels.about` でも確認できます。
+
 `panels.about.version` は現在のファームウェア版です。ビルド日時が年・月・日の形式（例 `2024-02-29`）またはその後に時分秒を続けた形式なら、日付だけを `build_date` に表示します。`panels.wan_get_one.connectivity` はWAN 0の接続状態（connected、connecting、disconnected）です。接続中でも更新サーバーへの到達性は分かりません。通常の画面照会では新版の有無を問い合わせません。
 
 | `preview_router_setting` の kind | 承認後の処理 |

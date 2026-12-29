@@ -247,7 +247,7 @@ class Router:
                                                 diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file, selected_account=selected_account,
                                                 fetch=lambda kind, path: private_export.download(self, kind, path))
                     return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about, selected_file=self.selected_file, selected_account=selected_account)
-                return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type, rule_id=lookup_rule_id)
+                return read_panel(self._request, operation, firmware=version, username=username, account_type=account_type, rule_id=lookup_rule_id, cached_about=about)
             if rule_preview and isinstance(change, dict) and change.get("kind") in (*TOGGLES, ALIGN):
                 if not self.base.startswith("https://") or reply.get("readOnly", False) is not False:
                     raise ValueError("転送の切替と予約の現在IPへの変更にはHTTPSと書き込み可能な管理者が必要です。")

@@ -316,6 +316,7 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
                    {"category":{"enum":list(CATEGORIES)}})
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
+                 "changes": {"type": "boolean", "description": "実装済み操作と許可条件を表示。screenで絞り込み可。"},
                  "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・同じ端末の現在IPへの変更・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
@@ -596,6 +597,53 @@ def apply_existing(router, session, username, password, **approval):
     return router.diagnostics(username, password, changes=session, approved=(plan, deadline), **kwargs)
 
 
+def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False):
+    if type(changes) is not bool:
+        raise ValueError("changesには真偽値を指定してください。")
+    if not changes:
+        return coverage(section, screen, unverified_only=unverified_only)
+    if section is not None or unverified_only is not False:
+        raise ValueError("操作一覧はsectionやunverified_onlyと併用できません。")
+    pages = coverage(screen="all" if screen is None else screen)["screens"]
+    by_kind = {}
+    for page, details in pages.items():
+        for key in ("experimental_action", "experimental_change", "experimental_creation", "experimental_mcp"):
+            entries = details.get(key, [])
+            for kind in ([entries] if isinstance(entries, str) else entries):
+                by_kind.setdefault(kind, []).append(page)
+
+    groups = []
+    for kinds, cli_preview, cli_apply, mcp_preview, mcp_apply, flag in (
+        (READS, "preview-setting", "apply-setting", SETTING_PREVIEW["name"],
+         EXISTING_WRITE["name"], "--enable-experimental-changes"),
+        (METHODS, "preview-rule", "apply-rule", RULE_PREVIEW["name"],
+         EXISTING_WRITE["name"], "--enable-experimental-changes"),
+        (KINDS, "prepare", "apply", "prepare_router_change",
+         STATIC_WRITE["name"], "--enable-experimental-creation"),
+        ((WRITE["name"], REMOVE["name"]), None, None, None, None, "--enable-temporary-forwarding"),
+    ):
+        entries = []
+        for kind in sorted(kinds):
+            if screen not in (None, "all") and kind not in by_kind:
+                continue
+            entry = {"screens": by_kind.get(kind, [])}
+            if cli_apply is None:
+                entry["mcp_apply"] = kind
+            else:
+                entry["kind"] = kind
+                if kind in device_actions.ACTIONS:
+                    entry["device_action"] = kind
+            entries.append(entry)
+        if entries:
+            groups.append(dict(cli_preview=cli_preview, cli_apply=cli_apply, mcp_preview=mcp_preview,
+                               mcp_apply=mcp_apply, opt_in=flag, entries=entries))
+    rows = [entry for group in groups for entry in group["entries"]]
+    return {"groups": groups, "count": len(rows), "without_screen": sum(not row["screens"] for row in rows),
+            "changes_applied": False, "explicit_confirmation_required": True,
+            "note": "実装一覧です。実機対応は保証しません。screensが空の操作は画面未割当です。"
+                    "device_actionは追加の--enable-device-action指定値です。機能別の前提条件も確認してください。"}
+
+
 def mcp(live=None, writers=None):
     writers = writers or {}
     available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE,EXISTING_WRITE) if x["name"] in writers]
@@ -635,9 +683,9 @@ def mcp(live=None, writers=None):
                             raise ValueError("categoryのみ指定できます。")
                         value=list_reads(**args)
                     elif name == COVERAGE["name"]:
-                        if set(args) - {"section", "screen", "unverified_only"}:
-                            raise ValueError("section、screen、unverified_only以外は指定できません。")
-                        value = coverage(**args)
+                        if set(args) - {"section", "screen", "unverified_only", "changes"}:
+                            raise ValueError("section、screen、unverified_only、changes以外は指定できません。")
+                        value = router_coverage(**args)
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
@@ -779,6 +827,7 @@ def main():
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
+    cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項のみ表示（--sectionで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
     filters.add_argument("--section", choices=FRONTEND)
@@ -955,7 +1004,7 @@ def main():
             router = Router(args.router)
             value = IGD(router.gateway, router.opener).inspect_mapping(args.port, args.protocol)
         elif args.command == "coverage":
-            value = coverage(args.section, args.screen, unverified_only=args.unverified_only)
+            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:

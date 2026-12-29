@@ -218,6 +218,11 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
+実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
+
+- `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `mcp_apply` に専用ツール名を示します。
+- 画面を絞らない場合は、設定や本体操作179件、既存ルール13件、新規予約・常設転送2件、MCP専用のUPnP操作2件の計196件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
 未確認の各行の `frontend_arguments` は、保存済みの管理画面コードで内部処理からAPI関数へ渡す引数名を順に示します。通信オプションは除外しています。例えば `ssid_accesscontrol_active` では `interfaceId`、`ssid`、`activeData` を確認できますが、`activeData` の中身や機器が受理する値は未確認です。引数名をHTTP本文のキーとして使用しないでください。`null` はこの版のコードで直接の呼び出しを特定できなかったことを表します。

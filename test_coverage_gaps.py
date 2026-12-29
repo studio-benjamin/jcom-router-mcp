@@ -41,3 +41,50 @@ class Tests(MockRouterCase):
             self.assertTrue(reply["isError"])
         self.assertNotEqual(self.launch(["coverage", "--screen", "all", "--unverified-only"])[0], 0)
         self.assertFalse(self.calls or self.writes)
+
+    def test_change_directory_parity_and_completeness(self):
+        from jcom_router import READS, METHODS, KINDS, WRITE, REMOVE, SCREENS, device_actions
+        code, data = self.launch(["coverage", "--changes"])
+        reply, = self.launch(["mcp"], call("get_router_coverage", {"changes": True}))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), data)
+        rows = [r for group in data["groups"] for r in group["entries"]]
+        keys = [r.get("kind", r.get("mcp_apply")) for r in rows]
+        self.assertCountEqual(keys, [*READS, *METHODS, *KINDS, WRITE["name"], REMOVE["name"]])
+        self.assertEqual(data["count"], len(set(keys)))
+        self.assertEqual(data["without_screen"], sum(not r["screens"] for r in rows))
+        self.assertEqual({r["device_action"] for r in rows if "device_action" in r}, set(device_actions.ACTIONS))
+        for page, details in SCREENS.items():
+            expected = set()
+            for key, value in details.items():
+                if key.startswith("experimental_") and key != "experimental_reads":
+                    expected.update([value] if isinstance(value, str) else value)
+            self.assertEqual({k for k, r in zip(keys, rows) if page in r["screens"]}, expected)
+        self.assertFalse(self.calls or self.writes or data["changes_applied"])
+
+    def test_filtered_change_directory(self):
+        for screen in ("UPNP", "RESERVED_IP", "CABLEMODEM"):
+            code, data = self.launch(["coverage", "--changes", "--screen", screen])
+            reply, = self.launch(["mcp"], call("get_router_coverage", {"changes": True, "screen": screen}))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(reply["content"][0]["text"]), data)
+            self.assertEqual(data["without_screen"], 0)
+            if screen == "UPNP":
+                group = data["groups"][-1]
+                self.assertIsNone(group["cli_apply"])
+                self.assertEqual(group["opt_in"], "--enable-temporary-forwarding")
+                self.assertEqual({r["mcp_apply"] for r in group["entries"]},
+                                 {"apply_temporary_port_forward", "remove_own_port_forward"})
+            elif screen == "RESERVED_IP":
+                self.assertEqual({g["cli_preview"] for g in data["groups"]}, {"preview-rule", "prepare"})
+            else:
+                self.assertEqual(data["count"], 0)
+        self.assertFalse(self.calls or self.writes)
+
+    def test_change_directory_rejects_invalid_filters(self):
+        for args in ({"changes": 1}, {"changes": "true"}, {"changes": True, "screen": []},
+                     {"changes": True, "section": "wifi"}, {"changes": True, "unverified_only": True}):
+            reply, = self.launch(["mcp"], call("get_router_coverage", args))
+            self.assertTrue(reply["isError"])
+        self.assertEqual(self.launch(["coverage", "--changes", "--unverified-only"])[0], 1)
+        self.assertFalse(self.calls or self.writes)

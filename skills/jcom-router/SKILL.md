@@ -4,6 +4,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 ---
 
 - 未確認APIの `mapped_ui_call_sites` は同じJSモジュール内で割り当てた画面メソッドを直接呼ぶ箇所の数。0は割り当てのみ、nullは割り当て未特定。実機の対応や画面の表示可否、操作の許可を示す値として使わない。
+- 実装済みの変更・操作は接続不要の `get_router_coverage` に `{"changes":true}` を渡して探す。必要なら `screen` で絞る。見つからない場合は絞り込みを外し、画面未割当の操作も確認する。`opt_in` と各行の `device_action` は許可に必要な指定であり、実行許可を得たことを意味しない。
 - 未対応の確認には `get_router_coverage` の `unverified_only=true` を使う。必要に応じて `section` で絞り、`reason` にある未確認事項を説明する。`frontend_arguments` は内部呼び出しの引数名で、nullは呼び出し未特定。`frontend_bindings` はURLとHTTP関数の第3引数への割り当てを示す。送信本文や許容値を推定しない。API候補数を実機で動作する機能数として扱わない。
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。

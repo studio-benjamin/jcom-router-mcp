@@ -28,6 +28,14 @@ def parse(raw):
     except ET.ParseError:
         raise RuntimeError("UPnP応答を読み取れません。") from None
 
+def soap_payload(root, tag):
+    bodies = root.findall(f"{{{ENV}}}Body")
+    if (root.tag != f"{{{ENV}}}Envelope" or len(bodies) != 1
+            or len(bodies[0]) != 1 or bodies[0][0].tag != tag):
+        raise RuntimeError("UPnPの応答形式を確認できません。")
+    return bodies[0][0]
+
+
 class IGD:
     def __init__(self, gateway, opener):
         self.gateway, self.opener = gateway, opener
@@ -94,7 +102,13 @@ class IGD:
         except urllib.error.HTTPError as exc:
             raw=exc.read(131073)
             try:
-                code=int(node(parse(raw),"errorCode"))
+                fault = soap_payload(parse(raw), f"{{{ENV}}}Fault")
+                control = "{urn:schemas-upnp-org:control-1-0}"
+                codes = fault.findall(f"detail/{control}UPnPError/{control}errorCode")
+                if (exc.code != 500 or len(codes) != 1 or len(codes[0])
+                        or not re.fullmatch(r"[0-9]{3}", codes[0].text or "")):
+                    raise ValueError()
+                code = int(codes[0].text)
             except (ValueError,RuntimeError):
                 raise RuntimeError(f"UPnP HTTP {exc.code}。") from None
             raise Fault(code) from None
@@ -113,6 +127,38 @@ class IGD:
             if exc.upnp_code == 714:
                 return None
             raise
+
+    def inspect_mapping(self, port, protocol):
+        """Read one wildcard-remote mapping. Never expose its client or description."""
+        result = {"external_port": port, "protocol": protocol, "changes_applied": False,
+                  "external_reachability_tested": False}
+        entry = self.get(port, protocol)
+        if entry is None:
+            return dict(result, mapping_exists=False)
+        response = soap_payload(entry, f"{{{self.service}}}GetSpecificPortMappingEntryResponse")
+        invalid = "UPnP転送の応答形式を確認できません。"
+
+        def field(name):
+            fields = [x for x in response if x.tag.rsplit("}", 1)[-1] == name]
+            if len(fields) != 1 or len(fields[0]):
+                raise RuntimeError(invalid)
+            return (fields[0].text or "").strip()
+
+        client = field("NewInternalClient")
+        internal = field("NewInternalPort")
+        lease = field("NewLeaseDuration")
+        enabled = field("NewEnabled")
+        try:
+            ipaddress.IPv4Address(client)
+        except ValueError:
+            raise RuntimeError(invalid) from None
+        if (not re.fullmatch(r"[0-9]{1,5}", internal) or not 1 <= int(internal) <= 65535
+                or not re.fullmatch(r"[0-9]{1,10}", lease) or int(lease) > 4294967295
+                or enabled not in ("0", "1", "true", "false")):
+            raise RuntimeError(invalid)
+        return dict(result, mapping_exists=True, internal_port=int(internal),
+                    enabled=enabled in ("1", "true"), targets_this_host=client == self.local,
+                    reported_lease_seconds=int(lease), reports_permanent=int(lease) == 0)
 
     def add_mapping(self, port, protocol, internal_port, seconds):
         if type(seconds) is not int or not 60 <= seconds <= 3600:

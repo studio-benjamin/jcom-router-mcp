@@ -509,6 +509,8 @@ CONFIGURATION_READ["inputSchema"]["oneOf"] = [
 ]
 
 LIVE = (
+    tool("read_upnp_mapping", "UPnP転送を外部ポートとプロトコルで1件照会。期限と自端末宛かを表示。",
+         {"port": PORT, "protocol": {"enum": ["TCP", "UDP"]}}, ["port", "protocol"]),
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
     tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
     SCREEN_TOOL,
@@ -639,7 +641,12 @@ def mcp(live=None, writers=None):
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
-                        if name == "audit_router_inventory":
+                        if name == "read_upnp_mapping":
+                            if set(args) != {"port", "protocol"}:
+                                raise ValueError("portとprotocolだけを指定してください。")
+                            plan(**args)
+                            value = live(name, args)
+                        elif name == "audit_router_inventory":
                             if set(args)-{"include_local_details","max_devices"}:
                                 raise ValueError("対応するオプションのみ指定してください。")
                             value = live(name,args)
@@ -682,6 +689,10 @@ def main():
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--protocol", choices=("TCP","UDP"), required=True)
     p.add_argument("--internal-port", type=int)
+    mapping = sub.add_parser("upnp-mapping", allow_abbrev=False, help="指定したUPnP転送の期限を照会")
+    mapping.add_argument("--router", required=True)
+    mapping.add_argument("--port", type=int, required=True)
+    mapping.add_argument("--protocol", choices=("TCP", "UDP"), required=True)
     d = sub.add_parser("status", help="LAN内のルーターを診断する。設定変更なし")
     d.add_argument("--router", required=True)
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
@@ -870,6 +881,8 @@ def main():
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
             def live(name, audit=None):
+                if name == "read_upnp_mapping":
+                    return IGD(router.gateway, router.opener).inspect_mapping(**audit)
                 if name == "read_router_screen" and audit.get("named_log"):
                     scoped_reads.path_for("log_get_type", https=not args.http)
                 if name == "read_router_configuration" and audit["operation"] in scoped_reads.READS:
@@ -937,6 +950,10 @@ def main():
                           and args.enable_experimental_changes and args.confirm)
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
+        elif args.command == "upnp-mapping":
+            plan(args.port, args.protocol)
+            router = Router(args.router)
+            value = IGD(router.gateway, router.opener).inspect_mapping(args.port, args.protocol)
         elif args.command == "coverage":
             value = coverage(args.section, args.screen, unverified_only=args.unverified_only)
         elif args.command=="catalog":

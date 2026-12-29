@@ -18,6 +18,7 @@
 | `preview_router_change` | IP予約・常設転送の差分、既存ルールとの重複、対象端末を実機と照合（変更なし） |
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
+| `read_upnp_mapping` | 外部ポートとプロトコルでUPnP転送の有効状態・期限を照会 |
 | `audit_router_inventory` | 接続端末・IP予約・常設転送・UPnP転送を1件ずつ照合 |
 | `get_router_capabilities` | 接続機器・Wi-Fi・メッシュ・回線・セキュリティ等の設定状況を要約 |
 | `plan_port_forwarding` | 指定した外部・内部ポートとTCP/UDPで設定案を作成（接続不要） |
@@ -1277,6 +1278,14 @@ IP予約と常設転送の追加にはDHCPが有効であることが必要で�
 実機接続を設定したMCPで「IP予約された端末と、その端末へのポート転送を一覧にして」と依頼すると、`audit_router_inventory` が接続状況・IP予約・常設／UPnP転送を照合します。ルールは外部／内部ポート、プロトコル、有効状態を確認できます。**これはルーター設定の確認であり、インターネットからの到達性テストではありません。**
 
 既定は匿名の端末ラベルです。端末を識別したいときだけ `include_local_details: true` にするとLAN内IPv4と端末名を返します（接続中のMCPクライアントに共有されます）。MAC・全体の公開IP・認証情報は返しません。取得できない一覧があれば `unavailable_tables` に明示します。
+
+## UPnP転送の期限を照会する（実機未検証）
+
+CLIでは `python3 jcom_router.py upnp-mapping --router 192.168.1.1 --port 55000 --protocol TCP`、実機用MCPでは `read_upnp_mapping` に `{"port":55000,"protocol":"TCP"}` を渡します。外部ポートは1〜65535、プロトコルはTCPまたはUDPです。信頼できるLANで使用してください。SSDPで指定ルーターを探し、暗号化されないUPnP IGDのHTTPで送信元を限定しない転送を1件照会します。管理画面の認証情報や変更用オプションは使いません。
+
+- `reported_lease_seconds` は機器が返した秒数です。0なら `reports_permanent: true` です。正の値から正確な失効時刻は断定できません。
+- `enabled` は転送の有効状態、`internal_port` は転送先ポートです。`targets_this_host` は転送先IPがCLIまたはMCPサーバーの通信元IPと一致するかを示します。作成者は特定できません。IPと説明文は返しません。
+- UPnPエラー714のときだけ `mapping_exists: false` を返します。取得失敗や不明な形式はエラーです。送信元限定のルールや常設転送との競合、外部からの到達性は確認できません。
 
 ## 試験機能：この端末への期限付きポート転送
 

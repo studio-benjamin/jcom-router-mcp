@@ -1,7 +1,9 @@
+import io
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import Mock
 from xml.etree.ElementTree import fromstring
-from igd import IGD, parse
+from igd import ENV, SERVICES, IGD, parse
 from jcom_router import apply_temporary
 
 def mapping(lease, description="jcom-router-mcp-UDP-55000"):
@@ -15,6 +17,23 @@ def router(state):
     return x
 
 class Tests(unittest.TestCase):
+    def test_absence_requires_unambiguous_soap_fault(self):
+        x = IGD.__new__(IGD)
+        x.local, x.service, x.control = "192.168.1.2", SERVICES[0], "http://192.168.1.1/control"
+        x.opener = Mock()
+        raw = f"""<s:Envelope xmlns:s="{ENV}"><s:Body><s:Fault><detail>
+            <UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>714</errorCode></UPnPError>
+            </detail></s:Fault></s:Body></s:Envelope>"""
+        duplicate = raw.replace("</UPnPError>", "<errorCode>501</errorCode></UPnPError>")
+        for status, body in ((500, "<errorCode>714</errorCode>"), (500, duplicate), (404, raw)):
+            x.opener.open.side_effect = HTTPError(x.control, status, "", {}, io.BytesIO(body.encode()))
+            with self.assertRaises(RuntimeError):
+                x.add_mapping(55000, "UDP", 55000, 300)
+            x.opener.open.assert_called_once()
+            x.opener.open.reset_mock()
+        x.opener.open.side_effect = HTTPError(x.control, 500, "", {}, io.BytesIO(raw.encode()))
+        self.assertIsNone(x.get(55000, "UDP"))
+
     def test_verify_add(self):
         x=router([None,mapping(298)])
         self.assertEqual(x.add_mapping(55000,"UDP",55000,300)["remaining_seconds"],298)

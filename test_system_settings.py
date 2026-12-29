@@ -38,6 +38,65 @@ class Tests(MockRouterCase):
         self.assertEqual([row["zone_index"] for row in ZONES], list(range(162)))
         self.assertEqual(ZONES[122], dict(zone_index=122, example="(GMT+09:00) Tokyo", dst_supported=False))
 
+    def test_zone_selector_offline_cli_mcp(self):
+        tool = "list_router_time_zones"
+        for query, expected in (("  tokYO ", [122]), ("3", [3]), ("unlisted", [])):
+            code, cli = self.launch(["time-zones", "--query", query])
+            self.assertEqual(code, 0)
+            reply, = self.launch(["mcp"], call(tool, {"query": query}))
+            self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+            self.assertEqual([row["zone_index"] for row in cli["zones"]], expected)
+        listing, reply = self.launch(["mcp"], {"jsonrpc": "2.0", "method": "tools/list"}, call(tool, {}))
+        self.assertTrue(next(t for t in listing["tools"] if t["name"] == tool)["annotations"]["readOnlyHint"])
+        self.assertEqual(json.loads(reply["content"][0]["text"])["count"], 162)
+        for args in ({"query": True}, {"query": "x" * 81}, {"query": "bad\n"}, {"zone_index": 2}):
+            reply, = self.launch(["mcp"], call(tool, args))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
+    def test_zone_and_dst_cli(self):
+        self.data[TIME] = dict(DATA, timeZone=3, daylightSavingTime=dict(DATA["daylightSavingTime"], active=True))
+        args = ["apply-setting", "set_time_zone_and_dst", *ROUTER, "--zone-index", "122", "--active", "off"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            _, report = self.launch(args + flags)
+            self.assertEqual(report["status"], "preview_only")
+            self.assertTrue(report["before"]["daylight_saving"])
+            self.assertFalse(report["after_proposed"]["daylight_saving"])
+            self.assertNotIn(HOST, str(report))
+        self.assertFalse(self.writes)
+        self.after[TIME] = DATA
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TIME, DATA)])
+
+    def test_zone_and_dst_mcp(self):
+        expected = dict(DATA, timeZone=3, daylightSavingTime=dict(DATA["daylightSavingTime"], active=True))
+        self.after[TIME] = expected
+        change = dict(kind="set_time_zone_and_dst", zone_index=3, active=True)
+        first, last, replay = self.launch(MCP + [ENABLE], call("preview_router_setting", change),
+                                          approval(), approval())
+        self.assertNotIn(HOST, str((first, last, replay)))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", TIME, expected)])
+
+    def test_zone_and_dst_refuses_ambiguous_or_stale(self):
+        change = dict(kind="set_time_zone_and_dst", zone_index=3, active=True)
+        for bad in (dict(change, zone_index=122), dict(change, active=1), dict(change, zone_index=-1),
+                    dict(kind=change["kind"], zone_index=3), dict(change, ntp_host=HOST)):
+            self.assertTrue(self.perform(bad)[0]["isError"])
+        self.calls.clear()
+        self.stale[TIME] = dict(DATA, ntp=dict(active=True, server=["changed.test"]))
+        first, last = self.perform(change)
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_zone_and_dst_uncertain_readback(self):
+        self.after[TIME] = dict(DATA, timeZone=3)
+        _, reply = self.perform(dict(kind="set_time_zone_and_dst", zone_index=3, active=True))
+        self.assertIn("write_outcome_uncertain", str(reply))
+        self.assertEqual(len(self.writes), 1)
+
     def test_metadata(self):
         actions = {x["name"] for x in coverage()["operations"] if x["status"] == "experimental_change"}
         self.assertTrue({"datetime_update", "log_set_filter"} <= actions)

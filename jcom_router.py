@@ -327,6 +327,8 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
             {"port": PORT, "internal_port": PORT, "protocol": {"enum": ["TCP", "UDP"]}},
             ["port", "protocol"])
 CANDIDATE = tool("check_admin_password_candidate", "起動時にローカルで判定した管理パスワード候補の画面上の強度区分を返します。引数・ルーター通信なし。")
+TIME_ZONES = tool("list_router_time_zones", "HGJ310V4 2.1.5の地域番号・代表都市・夏時間対応をオフラインで検索。",
+                  {"query": {"type": "string", "maxLength": 80, "description": "都市名・GMT表記の一部または地域番号"}})
 CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
@@ -465,6 +467,9 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
+    if _kind == "set_time_zone_and_dst":
+        SETTING_PREVIEW["inputSchema"]["oneOf"][-1]["properties"]["active"] = {
+            "type": "boolean", "description": "変更先の地域で夏時間を使用するか。非対応地域はfalseのみ"}
     if _kind in (wifi_schedule.EDIT, "edit_managed_service"):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind", "rule_id"], minProperties=3, propertyNames={"enum": ["kind", *_fields]})
@@ -682,7 +687,7 @@ def candidate_report(candidate):
 
 def mcp(live=None, writers=None, candidate_summary=None):
     writers = writers or {}
-    available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE,EXISTING_WRITE) if x["name"] in writers]
+    available=[PLAN,CATALOG_TOOL,COVERAGE,TIME_ZONES]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE,EXISTING_WRITE) if x["name"] in writers]
     if candidate_summary is not None:
         available.append(CANDIDATE)
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -716,6 +721,10 @@ def mcp(live=None, writers=None, candidate_summary=None):
                         if set(args) - {"port", "protocol", "internal_port"} or not {"port", "protocol"} <= set(args):
                             raise ValueError("portとprotocolを指定してください。")
                         value = plan(**args)
+                    elif name == TIME_ZONES["name"]:
+                        if set(args) - {"query"}:
+                            raise ValueError("検索語 query のみ指定できます。")
+                        value = system_settings.list_time_zones(**args)
                     elif name == CATALOG_TOOL["name"]:
                         if set(args)-{"category"}:
                             raise ValueError("categoryのみ指定できます。")
@@ -954,6 +963,8 @@ def main():
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
     sub.add_parser("check-admin-candidate", help="管理パスワード候補の画面上の強度を非表示入力で確認（オフライン）")
+    zones = sub.add_parser("time-zones", help="地域番号と夏時間対応を検索（オフライン）", allow_abbrev=False)
+    zones.add_argument("--query", default="", help="都市名・GMT表記の一部または地域番号")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
@@ -1160,6 +1171,8 @@ def main():
             plan(args.port, args.protocol)
             router = Router(args.router)
             value = IGD(router.gateway, router.opener).inspect_mapping(args.port, args.protocol)
+        elif args.command == "time-zones":
+            value = system_settings.list_time_zones(args.query)
         elif args.command == "coverage":
             value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes)
         elif args.command=="catalog":

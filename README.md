@@ -11,6 +11,7 @@
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
 | `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定・設定バックアップ・ログ・保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fiの切替と削除・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェアの更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・保護者制限・端末名・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `list_router_time_zones` | 2.1.5のタイムゾーン番号・代表都市・夏時間対応を検索（ネット接続なし） |
 | `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会25件の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -226,7 +227,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。期限付きUPnPを除く各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作195件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計212件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作196件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計213件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -542,6 +543,7 @@ CLI の `get log_get` と MCP の `read_router_configuration`（`operation=log_g
 | `preview_router_setting` の kind | 引数と条件 |
 |---|---|
 | `set_time_zone` | `zone_index` は[2.1.5の地域番号と代表都市](time_zones.json)から選択。東京は122。夏時間が有効なまま非対応地域に移る操作は拒否 |
+| `set_time_zone_and_dst` | `zone_index` と夏時間の `active`（真偽値）を1回のPUTで変更。夏時間非対応の地域では `false` のみ |
 | `set_daylight_saving` | `active`（真偽値）。管理画面の夏時間対応地域のみ |
 | `add_ntp_server` | `ntp_host` は32文字以内のホスト名かIPv4。最大3件 |
 | `edit_ntp_server` | `server_number`（1始まり）と `ntp_host` |
@@ -552,6 +554,10 @@ CLI の `get log_get` と MCP の `read_router_configuration`（`operation=log_g
 python3 jcom_router.py preview-setting set_time_zone --router 192.168.1.1 --zone-index 122
 python3 jcom_router.py preview-setting set_log_filter --router 192.168.1.1 --facility event --period today
 ```
+
+地域番号は CLI の `python3 jcom_router.py time-zones --query Tokyo` または MCP の `list_router_time_zones` に `{"query":"Tokyo"}` を渡して検索できます。数字のみなら地域番号の完全一致、それ以外は代表都市・GMT表記の部分一致です。検索語を省くと全162件を返します。表示は機器の選択肢で、現在の時差や夏時間制度は確認していません。
+
+夏時間が有効な地域から東京へ移す場合は、CLI で `python3 jcom_router.py preview-setting set_time_zone_and_dst --router 192.168.1.1 --zone-index 122 --active off`、MCP で `preview_router_setting` に `{"kind":"set_time_zone_and_dst","zone_index":122,"active":false}` を指定して比較します。NTP設定は維持します。既定はdry-runで、明示承認後に再照合して1回だけ送信し、読み戻しが一致しなければ再送しません。
 
 NTPが有効なときだけ同期先を変更できます。管理画面で番号と同期先を照合してください。独自の夏時間開始・終了日があるときは日時設定を送信しません。時刻の進みとログ本文の増減は設定の照合から除外します。ログの消去は未対応です。
 

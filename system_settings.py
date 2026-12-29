@@ -9,6 +9,7 @@ from parental import DAYS
 
 FIELDS = {
     "set_time_zone": ("zone_index",),
+    "set_time_zone_and_dst": ("zone_index", "active"),
     "set_daylight_saving": ("active",),
     "add_ntp_server": ("ntp_host",),
     "edit_ntp_server": ("server_number", "ntp_host"),
@@ -22,6 +23,17 @@ PERIODS = {"today": 0, "yesterday": 1, "last_week": 2, "last_month": 3, "last_90
 ZONES = json.loads(Path(__file__).with_name("time_zones.json").read_text(encoding="utf-8"))
 ZONE_COUNT = len(ZONES)
 DST = {z["zone_index"] for z in ZONES if z["dst_supported"]}
+
+
+def list_time_zones(query=""):
+    """Use firmware labels and selector positions, never the host timezone database."""
+    if not isinstance(query, str) or len(query) > 80 or (query and not query.isprintable()):
+        raise ValueError("検索語は80文字以内の表示可能な文字列で指定してください。")
+    term = query.strip().casefold()
+    rows = [dict(zone) for zone in ZONES
+            if (term == str(zone["zone_index"]) if term.isdecimal() else term in zone["example"].casefold())]
+    return {"zones": rows, "count": len(rows), "changes_applied": False,
+            "note": "HGJ310V4 2.1.5の選択肢です。現在の地域の時差や夏時間制度は確認していません。"}
 
 
 # LogAnalysis displays severity verbatim. Do not infer a numeric encoding.
@@ -117,10 +129,14 @@ def preview(request, path, change, capture):
             raise ValueError("ログ種別と期間を確認してください。")
         expected.update(active=True, facility=[FACILITIES[facility]], period=PERIODS[period])
         warning = "ログの抽出を有効にして表示条件を変更します。保存や消去は行いません。"
-    elif kind == "set_time_zone":
+    elif kind in ("set_time_zone", "set_time_zone_and_dst"):
         zone = change["zone_index"]
         if type(zone) is not int or not 0 <= zone < ZONE_COUNT:
             raise ValueError("管理画面のタイムゾーン番号を指定してください。")
+        if kind == "set_time_zone_and_dst":
+            if type(change["active"]) is not bool:
+                raise ValueError("夏時間の有効状態を指定してください。")
+            expected["daylightSavingTime"]["active"] = change["active"]
         if expected["daylightSavingTime"]["active"] and zone not in DST:
             raise ValueError("夏時間が有効なため、非対応地域への変更を中止しました。")
         expected["timeZone"] = zone

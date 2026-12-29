@@ -39,6 +39,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - UPnPの期限は `read_upnp_mapping` に外部ポート `port` と `protocol`（TCPまたはUDP）を渡して照会する。`reported_lease_seconds` が0なら機器は無期限と報告している。`targets_this_host` は実行端末宛か、`matches_tool_label` は識別名が一致するかを示す。どちらも作成者の証明には使えない。変更応答が不明なら再送せず、無期限の転送が残っていないか管理画面で確認する。取得失敗を該当なしと扱わず、照会結果から追加や削除を行わない。
 - 端末ごとの保護者制限は `read_router_screen` に `lan_ipv4` を指定する。`MANAGED_DEVICES` は全体モードと例外・予定、`MANAGED_SITES` と `MANAGED_SERVICES` は除外登録の有無と有効状態を照合する。`feature_active` と個別設定を区別し、`unavailable` を登録なしと扱わない。通信可否は断定しない。
 - `PORT_FORWARDING`、`UPNP`、`RESERVED_IP` は `lan_ipv4` で対象を絞り、`panels.target_summary` を確認する。該当件数と有効状態を区別し、`unavailable` を0件と扱わない。転送設定から外部到達性を断定しない。
+- `PORT_FORWARDING` の対象指定時は `destination_binding` で接続端末とIP予約を照合する。`matched` は識別情報の一致のみを示す。照合失敗時も転送一覧が返るため、一覧だけで変更可能と判断しない。
 - `RESERVED_IP` では予約IPから現在のIPを照合する場合は `reserved_device_location`、現在のIPから予約先を照合する場合は `connected_device_reservation` を読む。`same_ip` は一致、`different_ip` は別IP、`null` は判定不能。指定IPの予約が0件でも別IPに予約があり得る。照合結果だけで予約の有効性を断定したり、変更を実行したりしない。
 - メッシュの接続先は `HOMEPAGE` の `mesh_devices_list.nodes` で確認する。番号0は親機、1以降は中継機。番号を別の照会で再利用しない。`selected_path` は親機から指定端末の接続先までの順。`null` は上流不明で、直結は `[0]`。`unresolved_agents` は親機までたどれない中継機数。`selected` がなければ指定端末の接続先を推測しない。端末の `wireless_mode` と無線の `security_type` は既知の値だけを表示し、`null` を認証なしと解釈しない。端末や中継機の `uplink_rate`・`dnlink_rate` の単位は未確認で、リンク速度から実効速度を断定しない。
 - `HOMEPAGE` の `devices_list.connected_by_network` は有線・メイン・ゲストの接続中の行数。重複を含み得る。`unknown_status` を切断済みに含めず、`devices_getOne.network` が不明なら接続先を推測しない。

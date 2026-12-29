@@ -452,6 +452,17 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                             table, values[table], values["devices_list"], options["lan_ipv4"])
                     else:
                         panels["target_summary"] = audit.target_summary(screen, values, options["lan_ipv4"])
+                        if screen == "PORT_FORWARDING":
+                            for operation in ("devices_list", "reservedip_list"):
+                                try:
+                                    values[operation] = request(CATALOG[operation]["path"], auth=True, allow_list=True)
+                                except RuntimeError:
+                                    unavailable.append(operation)
+                            binding = audit.forward_binding(values.get("devices_list"), values.get("reservedip_list"),
+                                                            options["lan_ipv4"])
+                            panels["target_summary"]["destination_binding"] = binding
+                            if binding == "unavailable" and not unavailable:
+                                unavailable.append("destination_binding")
                 except ValueError:
                     unavailable.append("target_summary")
         else:

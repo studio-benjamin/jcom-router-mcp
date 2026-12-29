@@ -141,6 +141,41 @@ def _binding_location(source, id_field, devices, reservations):
     return "same_ip" if addresses[0] == addresses[1] else "different_ip"
 
 
+def forward_binding(devices, table, ip):
+    """Check destination identity only, without disclosing client identifiers."""
+    def valid(row):
+        return _valid_object(row) and not {"errors", "errorCode", "failure"}.intersection(row)
+
+    if not valid(table) or type(table.get("active")) is not bool:
+        return "unavailable"
+    rules = table.get("rules")
+    if any(not isinstance(group, list) or not all(valid(row) for row in group)
+           for group in (devices, rules)):
+        return "unavailable"
+    if not table["active"]:
+        return "reservation_inactive"
+    clients = [row for row in devices if ip_address(row) == ip]
+    reserved = [row for row in rules if ip_address(row) == ip]
+    if not clients:
+        return "unavailable" if any(not ip_address(row) for row in devices) else "device_not_found"
+    if len(clients) != 1 or len(reserved) > 1:
+        return "ambiguous"
+    if clients[0].get("connected") is not True:
+        return "disconnected" if clients[0].get("connected") is False else "unavailable"
+    if not reserved:
+        return "unavailable" if any(not ip_address(row) for row in rules) else "no_reservation"
+    active = reserved[0].get("active", True)
+    if active is not True:
+        return "reservation_inactive" if active is False else "unavailable"
+    client = _binding_key(clients[0], "id")
+    reservation = _binding_key(reserved[0], "deviceId")
+    if not client or not reservation:
+        return "unavailable"
+    if client != reservation:
+        return "identity_mismatch"
+    return "matched" if _binding_location(clients, "id", devices, rules) == "same_ip" else "ambiguous"
+
+
 def target_summary(screen, values, ip):
     """Project only the selected IP. Missing or malformed tables are never empty matches."""
     operation = {"UPNP": "upnp_get", "PORT_FORWARDING": "portforwarding_list",

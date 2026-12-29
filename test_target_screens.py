@@ -84,8 +84,41 @@ class Tests(MockRouterCase):
         self.assertEqual(target["matching_rows"], 1)
         self.assertEqual(target["port_rules"], [dict(source="static", enabled=True, protocol="UDP",
                          external_ports=[50000, 50000], internal_ports=[50001, 50001])])
-        self.assertEqual(self.calls.count(("GET", F)), 1)
+        self.assertEqual(target["destination_binding"], "matched")
+        for path in (F, R, "/gateway/devices"):
+            self.assertEqual(self.calls.count(("GET", path)), 1)
         self.assertFalse(self.writes)
+
+    def test_forward_binding_mcp(self):
+        path = "/gateway/devices"
+        client = self.data[path][0]
+        for devices, rules, expected in (
+            ([], [RESERVATION], "device_not_found"),
+            ([dict(client, connected=False)], [RESERVATION], "disconnected"),
+            ([client], [], "no_reservation"),
+            ([client], [dict(RESERVATION, active=False)], "reservation_inactive"),
+            ([client], [dict(RESERVATION, deviceId=42)], "identity_mismatch"),
+            ([client, dict(client, ipAddress=OTHER)], [RESERVATION], "ambiguous"),
+            ([client], [RESERVATION, dict(RESERVATION, ipAddress=OTHER)], "ambiguous"),
+            ([client], [dict(RESERVATION, errorCode=1)], "unavailable"),
+            ([{}], [], "unavailable"),
+        ):
+            with self.subTest(expected=expected):
+                self.data[path] = devices
+                self.data[R] = dict(active=True, rules=rules)
+                report = self.target("PORT_FORWARDING")
+                self.assertNotIn(client["macAddress"], str(report))
+                self.assertEqual(report["panels"]["target_summary"]["destination_binding"], expected)
+                self.assertEqual(report["unavailable"], ["destination_binding"] if expected == "unavailable" else [])
+
+    def test_forward_partial_lookup_keeps_ports(self):
+        request = Mock(side_effect=[self.data[F], RuntimeError("private-label"), self.data[R]])
+        report = read_screen(request, "PORT_FORWARDING", firmware="2.1.5", lan_ipv4=IP)
+        self.assertEqual(report["unavailable"], ["devices_list"])
+        target = report["panels"]["target_summary"]
+        self.assertEqual(target["destination_binding"], "unavailable")
+        self.assertEqual(target["matching_rows"], 1)
+        self.assertNotIn("private-label", str(report))
 
     def test_upnp_disabled(self):
         self.data[U] = dict(active=False)

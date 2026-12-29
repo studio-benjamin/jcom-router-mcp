@@ -20,7 +20,7 @@ def read(request, catalog, change):
     else:
         selected = request(base + "/0", auth=True)
     if (not wireless.valid_record(selected) or type(selected.get("index")) is not int or selected["index"] != index
-            or (selected.get("type") == "guest") != bool(index)
+            or selected.get("type") != ("guest" if index else "primary")
             or type(selected.get("active")) is not bool
             or not isinstance(selected.get("name"), str) or not selected["name"]):
         raise ValueError("対象SSIDの種類と番号を確認できません。")
@@ -45,7 +45,7 @@ def preview(request, catalog, change, capture):
     before = wireless.access_summary(table)
     path = f"/wifi/{interface}/ssid/{index}/accessControl"
     if kind == CLEAR:
-        if table["active"] or not table["rules"] or len(table["rules"]) != change[field]:
+        if before["clear_count"] != change[field]:
             raise ValueError("全削除はアクセス制御が無効で、登録件数が指定した正の件数と一致する場合に限ります。")
         method, endpoint, rules = "POST", path + "/deletes", []
     else:
@@ -53,7 +53,7 @@ def preview(request, catalog, change, capture):
             raise ValueError("指定したルールがありません。")
         method, endpoint = "DELETE", f"{path}/{change[field]}"
         rules = [row for row in table["rules"] if row["id"] != change[field]]
-        if table["active"] and table["allow"] and not rules:
+        if before["last_allow_rule_protected"]:
             raise ValueError("有効な許可リストの最後のルールは削除できません。")
     expected = dict(table, rules=rules)
     if capture is not None:

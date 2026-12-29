@@ -13,7 +13,7 @@ SECURITY = (*PERSONAL, "NONE", "WPA2/WPA-PSK", "WPA2-ENTERPRISE", "WPA2/WPA-ENTE
 
 def interfaces(data):
     bands = data.get("interfaces") if isinstance(data, dict) else None
-    if (not isinstance(bands, list) or "error" in data or data.get("errors") or data.get("success", True) is not True
+    if (not isinstance(bands, list) or not valid_record(data)
             or not 1 <= len(bands) <= 3
             or any(b not in BANDS for b in bands) or len(set(bands)) != len(bands)):
         raise ValueError("無線インターフェース構成を確認できません。")
@@ -21,7 +21,7 @@ def interfaces(data):
 
 
 def valid_record(data):
-    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
+    return (isinstance(data, dict) and not {"error", "errors", "failure", "errorCode"}.intersection(data)
             and data.get("success", True) is True)
 
 
@@ -267,9 +267,12 @@ def access_summary(data):
         raise ValueError("SSIDのアクセス制御を確認できません。")
     result = {"active": data["active"], "allow": data["allow"],
               "rule_count": len(data["rules"]), "max_rules": data["maxRules"]}
+    result["remaining_rules"] = result["max_rules"] - result["rule_count"]
     ids = [row.get("id") for row in data["rules"]]
     if all(type(i) is int and i >= 0 for i in ids) and len(set(ids)) == len(ids):
         result["rule_ids"] = ids
+        result["last_allow_rule_protected"] = data["active"] and data["allow"] and len(ids) == 1
+        result["clear_count"] = len(ids) if ids and not data["active"] else None
     return result
 
 
@@ -291,10 +294,9 @@ def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
     if guest:
         try:
             detail = request(path, auth=True)
-            if (not isinstance(detail, dict) or detail.get("type") != "guest"
+            if (not valid_record(detail) or detail.get("type") != "guest"
                     or type(detail.get("index")) is not int or detail["index"] != ssid_index
-                    or detail.get("active") is not selected["active"] or detail.get("error")
-                    or detail.get("success", True) is not True):
+                    or detail.get("active") is not selected["active"]):
                 raise ValueError
             summary = _ssid_summary(detail)
             if selected["security"] is not None and summary["security"] != selected["security"]:
@@ -337,8 +339,7 @@ def _compare_steering(profile, detail, value):
 
 
 def primary_summary(detail):
-    if (not isinstance(detail, dict) or "error" in detail or detail.get("errors")
-            or detail.get("success", True) is not True or detail.get("type") == "guest"
+    if (not valid_record(detail) or detail.get("type") == "guest"
             or type(detail.get("index", 0)) is not int or detail.get("index", 0) != 0):
         raise ValueError("メインSSIDを確認できません。")
     return _ssid_summary(detail)

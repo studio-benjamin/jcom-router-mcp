@@ -613,7 +613,7 @@ python3 jcom_router.py preview-setting set_guest_wifi --router 192.168.1.1 --int
 
 MCPの `read_router_screen` では、例えば `{"screen":"GUESTWIRELESS","interface_id":0,"ssid_index":1}` で対象を指定します。メインは番号0、ゲストはそのインターフェースの一覧にある正の番号を使います。番号を両方省略するとアクセス制御は照会しません。
 
-`ssid_accesscontrol_get` は有効状態（`active`）、許可リスト方式かどうか（`allow`）、登録件数（`rule_count`）と上限（`max_rules`）を対象番号・帯域とともに返します。全ルールの番号が一意に確認できた場合は `rule_ids` も返します。端末名やMACアドレスは表示しません。ゲスト詳細では取得できた場合に限り `hiddenSSID`、`APIsolate`、`internetOnly` を返します。項目の欠落や `unavailable` は無効や0件を意味しません。アクセス制御の追加・編集・有効切替は未対応です。
+`ssid_accesscontrol_get` は有効状態（`active`）、許可リスト方式かどうか（`allow`）、登録件数（`rule_count`）と上限（`max_rules`）を対象番号・帯域とともに返します。残り登録枠は `remaining_rules` です。全ルールの番号が一意に確認できた場合は `rule_ids`、有効な許可リストの最後の1件を保護するかを示す `last_allow_rule_protected`、全削除の件数確認に使える `clear_count` を返します。リストが有効または空の場合、`clear_count` は `null` です。これらの表示は削除の承認を兼ねません。メインSSIDの削除対象ルールは種類が `primary`、番号が0と明示されたSSIDに限定します。端末名やMACアドレスは表示しません。ゲスト詳細では取得できた場合に限り `hiddenSSID`、`APIsolate`、`internetOnly` を返します。項目の欠落や `unavailable` は無効や0件を意味しません。アクセス制御の追加・編集・有効切替は未対応です。
 
 MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`、`ssid_index`、`active`（真偽値）を指定します。番号は例です。SSID名やパスワードは表示しません。管理画面で対象を照合し、有効化によるゲスト接続の許可や無効化による切断を確認してください。メインの番号0は指定できません。有効化は WPA2-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSK に限定します。承認後に有効状態だけを1回送信し、同じインターフェースの一覧全体を照合します。実機書き込みは未検証です。
 

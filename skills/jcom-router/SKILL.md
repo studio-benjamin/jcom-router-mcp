@@ -58,6 +58,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `set_guest_internet_only` は停止中・認証なし・アクセス制御とルールなしのゲストだけが対象。オンで端末間分離もオン、オフでも分離を維持する。解除後にゲストを有効にするとLANに接続できる可能性を説明する。両項目の差分を提示し、HTTPS・実験機能・操作名の個別許可と明示承認を求める。SSIDは有効化しない。実機未検証。
 - `set_guest_hidden`（SSID非表示）と `set_guest_isolation`（端末間分離）は実機書込未検証。無効で認証なし、アクセス制御とルールなしのゲストに限定。`interface_id` と `ssid_index` を照合し、`active` は選択機能だけに使う。SSID自体は有効化しない。HTTPS、通常の変更許可、起動時の `--enable-device-action 操作名`、プレビュー後の個別承認が必要。PUTは1回。読み戻し不一致や通信失敗時は再送しない。
 - ゲストSSID自体を削除する `delete_guest_wifi` は実機未検証。認証設定も失われるので、管理画面と `GUESTWIRELESS` で `interface_id` と `ssid_index` を照合する。既に無効でアクセス制御も無効、ルール0件の場合だけ対象。自動で無効化・ルール削除しない。HTTPSで通常の変更許可、起動時の `--enable-device-action delete_guest_wifi`、所有者の個別承認と30秒以内のプレビューIDが必要。結果不明時は再送しない。
+- SSID別の残り登録枠は `remaining_rules` で確認する。`last_allow_rule_protected` と `clear_count` が欠落している場合はルール番号を確定できない。件数表示だけで削除の承認を代替しない。
 - SSID別ルール削除は管理画面で対象を照合し、接続遮断や許可範囲拡大の影響を説明して個別承認を得る。単独削除は `delete_ssid_access_rule` に `rule_id`、全削除は `clear_ssid_access_rules` に `clear_rule_count` を指定し、どちらも `interface_id` と `ssid_index` が必要。有効な許可リストの最後の1件は削除不可。全削除はアクセス制御が既に無効で指定件数が一致する場合に限る。実機書込未検証。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - `PRIMARYWIRELESS` の `ssid_bandsteering_get` と帯域ごとの `steering_match` で共通設定とSSID名・認証方式の一致を確認する。未取得は不明とし、無効時の差異を異常と判断しない。暗号方式は `encryption`、共通設定との一致は `steering_match.encryption` を確認する。ゲストは番号を指定して照会する。項目の省略を暗号なしと解釈しない。実際の接続で使った暗号方式、パスワードの一致や接続可否は判定できない。

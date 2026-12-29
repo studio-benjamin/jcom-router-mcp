@@ -23,6 +23,40 @@ class Tests(MockRouterCase):
     def run_mcp(self, change=DELETE):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval(), approval())
 
+    def test_primary_identity_required_before_any_deletion(self):
+        for row in (dict(MAIN, type="unknown"), dict(MAIN, type=None),
+                    {k: v for k, v in MAIN.items() if k != "type"}, dict(MAIN, failure=True)):
+            self.data[PATH + "/0"] = row
+            for change in (CLEAR, dict(DELETE, ssid_index=0)):
+                plan, result, _ = self.run_mcp(change)
+                self.assertTrue(plan["isError"] and result["isError"])
+        self.assertNotIn(("GET", PRIMARY), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_cli_ambiguous_rule_cannot_authorize_clear(self):
+        for bad in (dict(FIRST, errorCode=0), dict(FIRST, failure=False), dict(FIRST, errors=[])):
+            self.data[PRIMARY] = dict(TABLE, active=False, rules=[bad, SECOND])
+            code, _ = self.launch(["apply-setting", CLEAR["kind"], *ROUTER, "--interface-id", "0",
+                                   "--ssid-index", "0", "--clear-rule-count", "2", ENABLE, "--confirm"])
+            self.assertNotEqual(code, 0)
+        self.assertFalse(self.writes)
+
+    def test_rule_capacity_and_delete_guards(self):
+        self.data["/wifi/1/ssid"] = []
+        self.data[PATH + "/1"] = dict(GUEST, security={"type": "WPA2-PSK"})
+        args = dict(screen="GUESTWIRELESS", interface_id=0, ssid_index=1)
+        for active, rules, count, protected in ((True, [FIRST], None, True),
+                                                (False, [FIRST, SECOND], 2, False),
+                                                (False, [FIRST, FIRST], None, None)):
+            self.data[ACL] = dict(TABLE, active=active, rules=rules, maxRules=2)
+            reply, = self.launch(MCP, call("read_router_screen", args))
+            panel = json.loads(reply["content"][0]["text"])["panels"]["ssid_accesscontrol_get"]
+            self.assertEqual(panel["remaining_rules"], 2 - len(rules))
+            self.assertIs(panel.get("last_allow_rule_protected"), protected)
+            self.assertEqual(panel.get("clear_count"), count)
+            self.assertNotIn("private-label", str(reply))
+        self.assertFalse(self.writes)
+
     def test_delete_single_guest(self):
         self.after[ACL] = dict(TABLE, rules=[SECOND])
         plan, result, replay = self.run_mcp()

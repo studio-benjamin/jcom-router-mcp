@@ -7,6 +7,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
 - `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
+- 共有用・VPN用利用者の削除は実機書込未検証。所有者が起動時にローカルで `delete_mediashare_user` には `JCOM_DELETE_MEDIASHARE_USER`、`delete_vpn_user` には `JCOM_DELETE_VPN_USER` を指定する。チャットで対象名や認証情報を求めない。対象と利用終了を管理画面で確認し、切断・復元不能の危険を説明する。HTTPS、通常の変更許可、該当操作の `--enable-device-action`、30秒以内のプレビューと個別承認が必要。再送禁止。
 - 共有用・VPN用の利用者件数はHTTPSで `read_router_configuration` に `operation=user_list` と `account_type=mediashare` または `account_type=vpn` を指定する。実機応答は未確認。件数だけを扱い、管理者の一覧や接続中の人数と混同しない。
 - `read_router_configuration` の追加照会は個別指定時に限る。`wan_connection_type_detect` は回線側の通信が発生し得る。`xpon_get`、`gpon_get`、`gpon_gem_get` は光回線向け共通処理で実機対応は未確認。`privacy_policy_get` の `active` から同意の有無は判断しない。取得不能を無効・0件と扱わない。
 - 設定復元 `restore_router_backup` は実機書込未検証。設定・認証情報の上書き、再起動や通信断の危険を説明し、同一機器の信頼できるバックアップと現地復旧手段を確認する。ファイルは所有者が起動時の `--restore-file` で選ぶ。パスや内容をチャットで求めない。HTTPSで通常の変更許可、`--enable-device-action restore_router_backup`、30秒以内のプレビューと個別承認が必要。応答があっても復元成功と断定せず、再送・追加再起動はしない。

@@ -9,6 +9,7 @@ import firewall
 import usb_eject
 import private_export
 import device_upload
+import service_account
 import dlna
 import anonymous_sharing
 import operation_mode
@@ -16,7 +17,7 @@ import operation_mode
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
+NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
 ACTIONS = (*NO_ARGUMENTS, *wifi_schedule.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -28,7 +29,7 @@ def identity(about):
     return snapshot(serial)
 
 
-def preview(request, catalog, change, about, username, capture, selected_file=None):
+def preview(request, catalog, change, about, username, capture, selected_file=None, selected_account=None):
     kind = change["kind"]
     fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
     if kind in wifi_schedule.FIELDS:
@@ -54,6 +55,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
         return usb_eject.preview(request, catalog[usb_eject.READ]["path"], change, capture)
     if kind == firewall.DELETE:
         return firewall.preview_delete(request, catalog["firewall_ipv4_get"]["path"], change, capture)
+    if kind in service_account.ACTIONS:
+        return service_account.preview(request, kind, selected_account, username, device, capture)
     if kind in device_upload.PATHS:
         return device_upload.preview(kind, selected_file, device, capture)
     if kind in private_export.PATHS:
@@ -83,6 +86,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 def execute(request, catalog, plan, result, captured, fetch=None):
     if result["kind"] in wifi_schedule.FIELDS:
         return wifi_schedule.execute(request, plan, result, captured["schedule_table"])
+    if result["kind"] in service_account.ACTIONS:
+        return service_account.execute(request, plan, result, captured)
     if result["kind"] in device_upload.PATHS:
         return device_upload.execute(request, plan, result, captured["device_upload_data"], identity)
     if result["kind"] in private_export.PATHS:

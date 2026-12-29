@@ -236,7 +236,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "gateway" and name in ("check_new_update", "reboot", "factory_reset"):
                     status = "experimental_action"
-                elif group == "gateway" and name in ("firmware_update", "devices_update", "login_captcha_update", "language_change"):
+                elif group == "gateway" and name in ("user_delete", "firmware_update", "devices_update", "login_captcha_update", "language_change"):
                     status = "experimental_change"
                 elif group == "gateway" and name in ("devices_getOne", "upgrade_status", supplemental_reads.USER_LIST, *network_options.ACCOUNT_READS, *gateway_usage.PATHS):
                     status = "experimental_read"

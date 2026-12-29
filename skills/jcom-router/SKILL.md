@@ -3,6 +3,7 @@ name: jcom-router
 description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送の設定状況を読み取り、TCP/UDPポート転送の設定案を作る。検証環境では明示承認されたIP予約・常設転送の新規追加にも対応。
 ---
 
+- 設定概要は `settings` / `get_router_settings`、機能別の応答は `capabilities` / `get_router_capabilities`、端末別の予約・転送は `audit` / `audit_router_inventory` を使う。端末名とLAN内IPv4は明示依頼時のみ表示する。`unavailable_tables` と `upnp_enabled` を確認し、件数のnullを0件と解釈しない。
 - API対応表の `mapped_ui_call_sites` は同じJSモジュール内で割り当てた画面メソッドを直接呼ぶ箇所の数。0は割り当てのみ、nullは割り当て未特定。同名の操作は `section` と `name` の組で区別する。実機の対応や画面の表示可否、操作の許可を示す値として使わない。
 - 実装済みの変更・操作は接続不要の `get_router_coverage` に `{"changes":true}` を渡して探す。必要なら `screen` で絞る。見つからない場合は絞り込みを外し、画面未割当の操作も確認する。`opt_in` と各行の `device_action` は許可に必要な指定であり、実行許可を得たことを意味しない。
 - 比較前に `get_router_coverage` の `changes=true` と `kind`（UPnPは行の `mcp_apply` 名）で検索し、`preview_input_schema` の共通条件と `oneOf` の1組を満たす引数を `mcp_preview` に使う。検索だけでは実機の状態や適用可否は分からない。

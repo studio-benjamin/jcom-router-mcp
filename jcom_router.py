@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 import warnings
 from igd import IGD
-from audit import TARGET_SCREENS, combine
+from audit import TARGET_SCREENS, combine, validate_options as validate_audit_options
 from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import ALIGN, FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RESERVATION_EDITS, RULE_FIELDS, TOGGLES, preview_rule
@@ -257,7 +257,7 @@ class Router:
                 for name,path in (("devices","/gateway/devices"),("upnp","/service/upnp/portmapping")):
                     try:
                         raw=self._request(path,auth=True,allow_list=True)
-                        if not isinstance(raw,list):
+                        if not isinstance(raw,list) or not all(isinstance(row, dict) for row in raw):
                             raise RuntimeError("Unexpected list format")
                         datasets[name]=raw
                     except RuntimeError:
@@ -287,7 +287,20 @@ class Router:
                             return apply_creation(snapshot,change,firmware,self._request,confirm=confirm,rule_label=rule_label)
                         return prepare(snapshot,change,firmware)
                     return preview(snapshot,change)
-                result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],**audit)
+                try:
+                    config = self._request(CATALOG["upnp_get"]["path"], auth=True)
+                    if (not isinstance(config, dict) or type(config.get("active")) is not bool
+                            or config.get("success", True) is not True or config.get("errors")
+                            or "error" in config or "errorCode" in config):
+                        raise RuntimeError("UPnPの有効状態が不明です。")
+                    upnp_active = config["active"]
+                except RuntimeError:
+                    upnp_active = None
+                    unavailable.append("upnp_get")
+                result=combine(datasets["devices"],res["reservation"],res["port_forward"],datasets["upnp"],
+                               upnp_active=upnp_active, **audit)
+                if "upnp" in unavailable or upnp_active is None:
+                    result["totals"]["enabled_upnp_rules"] = None
                 result["unavailable_tables"]=unavailable
                 return result
             value = summarize(res, include_settings=include_settings)
@@ -298,9 +311,14 @@ class Router:
                         if isinstance(v,list):
                             value[name]={"available":True,"items":len(v)}
                             continue
+                        if ("error" in v or "errorCode" in v or v.get("errors")
+                                or v.get("success", True) is not True):
+                            raise RuntimeError("機能の応答が不明です。")
                         value[name] = {"available":True,
                                        "active":v.get("active") if type(v.get("active")) is bool else None,
-                                       "list_counts":{k:len(e) for k,e in v.items() if isinstance(e,list)}}
+                                       "list_counts":{k:len(v[k]) for k in ("rules", "interfaces", "devices",
+                                                           "channels", "radios", "ssids", "day")
+                                                      if isinstance(v.get(k),list)}}
                     except RuntimeError:
                         value[name] = {"available":False}
             return value
@@ -829,6 +847,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
                         elif name == "audit_router_inventory":
                             if set(args)-{"include_local_details","max_devices"}:
                                 raise ValueError("対応するオプションのみ指定してください。")
+                            validate_audit_options(**args)
                             value = live(name,args)
                         elif name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"],SETTING_PREVIEW["name"]):
                             value=live(name,args)
@@ -962,11 +981,17 @@ def main():
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
     l=sub.add_parser("catalog",help="対応する操作の一覧。接続しない")
     l.add_argument("--category",choices=CATEGORIES)
-    for command, hint in (("docsis", "DOCSISの信号レベル・接続手順を確認"),
+    for command, hint in (("settings", "IP予約と常設転送の設定概要を確認"),
+                          ("capabilities", "各機能の応答と有効状態を確認"),
+                          ("audit", "接続端末・IP予約・常設転送・UPnP転送を照合"),
+                          ("docsis", "DOCSISの信号レベル・接続手順を確認"),
                           ("mta", "電話回線の受話器状態・起動手順を確認")):
-        ds = sub.add_parser(command, help=hint)
+        ds = sub.add_parser(command, help=hint, allow_abbrev=False)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
+        if command == "audit":
+            ds.add_argument("--include-local-details", action="store_true", help="LAN内IPv4と端末名を表示")
+            ds.add_argument("--max-devices", type=int, default=40, help="表示端末数の上限（1〜100、既定40）")
     sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・IPv6有効切替・LAN側IPv6・DHCP・LANサブネット縮小と拡大・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・認証なしのメインSSID編集・ゲストWi-Fi切替・名前変更・非表示・端末間分離・インターネット専用設定・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
@@ -1243,6 +1268,10 @@ def main():
                                           **approval)
                 writers[EXISTING_WRITE["name"]] = update
             return mcp(live,writers)
+        inventory_options = None
+        if args.command == "audit":
+            inventory_options = dict(include_local_details=args.include_local_details, max_devices=args.max_devices)
+            validate_audit_options(**inventory_options)
         screen_options = {}
         if args.command == "screen":
             screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log", "current_destination") if getattr(args, k) is not None}
@@ -1317,6 +1346,8 @@ def main():
                         change["external_port_end"] = args.external_port_end
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if update_enabled else None
             value = router.diagnostics(username, password, changes=changes,
+                                       audit=inventory_options, include_settings=args.command == "settings",
+                                       extras=args.command == "capabilities",
                                        line_report=args.command if args.command in ("docsis", "mta") else None,
                                        operation=getattr(args,"operation",None),change=change,
                                        account_type=getattr(args,"account_type",None),

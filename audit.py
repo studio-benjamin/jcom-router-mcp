@@ -221,9 +221,12 @@ def target_summary(screen, values, ip):
     return result
 
 
-def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devices=40):
+def validate_options(include_local_details=False, max_devices=40):
     if type(include_local_details) is not bool or type(max_devices) is not int or not 1<=max_devices<=100:
         raise ValueError("include_local_detailsは真偽値、max_devicesは1〜100です。")
+
+def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devices=40,*,upnp_active=None):
+    validate_options(include_local_details, max_devices)
     result={}
     omitted={"devices_without_lan_ipv4":0,"reservations_without_lan_ipv4":0,
              "forwarding_without_lan_ipv4":0,"upnp_without_lan_ipv4":0}
@@ -254,8 +257,12 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
         for rule in rows(data):
             ip,d=slot(rule,"forwarding" if source=="static" else "upnp")
             if d is None:continue
-            active = forwarded.get("active") if source == "static" and isinstance(forwarded, dict) else None
-            d["port_rules"].append(_port_rule(rule, source, active))
+            config = forwarded if source == "static" else {"active": upnp_active}
+            active = truth(config.get("active")) if _valid_object(config) else None
+            entry = _port_rule(rule, source, active)
+            if active is None and entry["enabled"] is True:
+                entry["enabled"] = None
+            d["port_rules"].append(entry)
     sorted_items=sorted(result.items(),key=lambda x:(not bool(x[1]["port_rules"]),
                        not x[1]["ip_reserved"],x[1]["connected"] is not True,int(IPv4Address(x[0]))))
     out=[]
@@ -268,7 +275,8 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
             d.update({"lan_ipv4":ip,"label":label})
         out.append(d)
     return {"scope":"router_configuration_only","external_reachability_tested":False,
-            "static_forwarding_enabled":truth(forwarded.get("active")) if isinstance(forwarded,dict) else None,
+            "upnp_enabled":truth(upnp_active),
+            "static_forwarding_enabled":truth(forwarded.get("active")) if _valid_object(forwarded) else None,
             "ip_reservation_enabled":truth(reserved.get("active")) if isinstance(reserved,dict) else None,
             "totals":{"lan_devices":len(result),"connected":sum(x["connected"] is True for x in result.values()),
                       "ip_reservations":sum(x["ip_reserved"] for x in result.values()),

@@ -1637,6 +1637,18 @@ IP予約と常設転送の追加にはDHCPが有効であることが必要で�
 
 ## 接続端末とポートをまとめて確認
 
+CLIでも次の読み取り専用コマンドを使えます。ルーターのアドレスは例です。
+
+| CLI | MCP | 確認内容 |
+|---|---|---|
+| `python3 jcom_router.py settings --router 192.168.1.1` | `get_router_settings` | IP予約と常設転送の有効状態・件数・上限 |
+| `python3 jcom_router.py capabilities --router 192.168.1.1` | `get_router_capabilities` | 各機能の応答有無・有効状態・既知の一覧の件数 |
+| `python3 jcom_router.py audit --router 192.168.1.1` | `audit_router_inventory` | 端末ごとの予約と転送の照合 |
+
+`audit` の表示上限は `--max-devices`（MCPは `max_devices`）で1〜100台、既定は40台です。集計には表示上限を超えた端末も含みます。CLIでLAN内IPv4と端末名を表示する場合だけ `--include-local-details` を付けてください。
+
+UPnP全体の `upnp_enabled` が無効なら、個別の転送が有効と記録されていても有効件数に含めません。全体の状態または転送一覧を取得できない場合は `totals.enabled_upnp_rules` が `null` になり、`unavailable_tables` にそれぞれ `upnp_get` または `upnp` が入ります。
+
 実機接続を設定したMCPで「IP予約された端末と、その端末へのポート転送を一覧にして」と依頼すると、`audit_router_inventory` が接続状況・IP予約・常設／UPnP転送を照合します。ルールは外部／内部ポート、プロトコル、有効状態を確認できます。**これはルーター設定の確認であり、インターネットからの到達性テストではありません。**
 
 既定は匿名の端末ラベルです。端末を識別したいときだけ `include_local_details: true` にするとLAN内IPv4と端末名を返します（接続中のMCPクライアントに共有されます）。MAC・全体の公開IP・認証情報は返しません。取得できない一覧があれば `unavailable_tables` に明示します。

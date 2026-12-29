@@ -134,7 +134,8 @@ class Router:
                 if screen is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
-                    return read_screen(self._request, screen, firmware=version, username=username, **(screen_options or {}))
+                    return read_screen(self._request, screen, firmware=version, username=username,
+                                       cached_about=about, **(screen_options or {}))
                 if setting is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
@@ -339,7 +340,7 @@ for _kind, _fields in ADD_FIELDS.items():
         "required": [*_fields, "days", "start_time", "end_time"], "maxProperties": len(_fields) + 4,
     })
 
-SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
+SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。HOMEPAGEはCPU・メモリ使用率と稼働時間を含みます。DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
           "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
           "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])

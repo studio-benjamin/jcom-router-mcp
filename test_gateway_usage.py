@@ -1,0 +1,69 @@
+import json
+from unittest.mock import Mock
+
+from gateway_usage import PATHS, populate, uptime_seconds
+from inventory import coverage
+from test_existing_change import MockRouterCase, MCP, ROUTER, call
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["operationTime"] = "2 days 01:02:03"
+        self.data.update({"/gateway/connectivity": {}, "/gateway/meshDevices": [],
+                          "/gateway/statuses/cpuUsage": [{"percentage": 25.125, "name": "private-label"},
+                                                         {"percentage": 75}],
+                          "/gateway/statuses/memoryUsage": {"free": 1, "total": 3, "extra": "private-label"}})
+
+    def test_mcp(self):
+        result, = self.launch(MCP, call("read_router_screen", {"screen": "HOMEPAGE"}))
+        data = json.loads(result["content"][0]["text"])
+        self.assertEqual(data["panels"]["uptime_seconds"], 176523)
+        self.assertEqual(data["panels"]["cpu_usage"], {"used_percent": 25.12})
+        self.assertEqual(data["panels"]["memory_usage"], {"used_percent": 66.67})
+        self.assertFalse(data["unavailable"])
+        self.assertFalse(self.writes)
+        for path in ("/gateway/about", *PATHS.values()):
+            self.assertEqual(self.calls.count(("GET", path)), 1)
+
+    def test_cli_partial(self):
+        self.data["/gateway/about"]["operationTime"] = "1234999"
+        self.data[PATHS["cpu_usage"]] = []
+        code, data = self.launch(["screen", "HOMEPAGE", *ROUTER])
+        self.assertEqual(code, 0)
+        self.assertEqual(data["panels"]["uptime_seconds"], 1234)
+        self.assertEqual(data["unavailable"], ["cpu_usage"])
+        self.assertIn("memory_usage", data["panels"])
+        self.assertFalse(self.writes)
+
+    def test_wrong_version(self):
+        self.data["/gateway/about"]["software"]["version"] = "other"
+        _, data = self.launch(["screen", "HOMEPAGE", *ROUTER])
+        self.assertEqual(set(data["unavailable"]), set(PATHS))
+        self.assertNotIn("uptime_seconds", data["panels"])
+        for path in PATHS.values():
+            self.assertNotIn(("GET", path), self.calls)
+
+    def test_unavailable(self):
+        for value in (None, True, -1, 101, float("nan"), "private-label", float("inf")):
+            panels, failed = {}, []
+            populate(Mock(side_effect=[[{"percentage": value}], {"free": value, "total": 100}]),
+                     "2.1.5", panels, failed)
+            self.assertEqual(failed, list(PATHS))
+            self.assertFalse(panels)
+        for total in (0, True, float("inf"), -1, "private-label"):
+            failed = []
+            populate(Mock(side_effect=[RuntimeError(), {"total": total, "free": 0}]), "2.1.5", {}, failed)
+            self.assertEqual(failed, list(PATHS))
+
+    def test_uptime(self):
+        for value in (False, -1, "1 days 24:00:00", "1 days 00:60:09", "private-label", None):
+            self.assertIsNone(uptime_seconds({"operationTime": value}))
+        self.assertEqual(uptime_seconds({"operationTime": 0}), 0)
+        self.assertEqual(uptime_seconds({"operationTime": "1 days, 0:00:01"}), 86401)
+
+    def test_inventory(self):
+        ops = {row["name"]: row["status"] for row in coverage("gateway")["operations"]}
+        self.assertEqual(set(coverage(screen="HOMEPAGE")["screens"]["HOMEPAGE"]["experimental_reads"]), set(PATHS))
+        for name in PATHS:
+            self.assertEqual(ops[name], "experimental_read")

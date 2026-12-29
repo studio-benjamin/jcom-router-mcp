@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import gateway_usage
 import wireless
 import alg
 import screen_queries
@@ -158,7 +159,7 @@ def coverage(section=None, screen=None):
                     status = "read"
                 elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha")):
                     status = "experimental_read"
-                elif group == "gateway" and name in network_options.ACCOUNT_READS:
+                elif group == "gateway" and name in (*network_options.ACCOUNT_READS, *gateway_usage.PATHS):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
@@ -202,7 +203,7 @@ def coverage(section=None, screen=None):
 READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"] or page.get("experimental_reads"))
 
 
-def read_screen(request, screen, *, firmware=None, username=None, **options):
+def read_screen(request, screen, *, firmware=None, username=None, cached_about=None, **options):
     """Read allowlisted panels, including the UI status queries that use POST."""
     if screen not in READABLE_SCREENS:
         raise ValueError("読み取りに対応した画面を指定してください。")
@@ -223,7 +224,16 @@ def read_screen(request, screen, *, firmware=None, username=None, **options):
     ipv6_data = {}
     for operation in page["related_reads"]:
         try:
-            if screen == "IPV6":
+            if screen == "HOMEPAGE" and operation == "about":
+                data = cached_about if cached_about is not None else request(CATALOG["about"]["path"], auth=True)
+                panels[operation] = summarize_value(data)
+                if firmware == "2.1.5":
+                    seconds = gateway_usage.uptime_seconds(data)
+                    if seconds is None:
+                        unavailable.append("uptime_seconds")
+                    else:
+                        panels["uptime_seconds"] = seconds
+            elif screen == "IPV6":
                 data = request(CATALOG[operation]["path"], auth=True)
                 ipv6_data[operation.split("_")[0]] = data
                 panels[operation] = summarize_value(data)
@@ -231,6 +241,8 @@ def read_screen(request, screen, *, firmware=None, username=None, **options):
                 panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
             unavailable.append(operation)
+    if screen == "HOMEPAGE":
+        gateway_usage.populate(request, firmware, panels, unavailable)
     if screen == "INTERNET_SETTING":
         try:
             if firmware != "2.1.5":

@@ -146,6 +146,26 @@ class Tests(MockRouterCase):
                     self.data[path] = old
         self.assertFalse(self.writes)
 
+    def test_dependency_errors_block_both_clients_before_post(self):
+        other = "192.168.1.80"
+        args = ["apply", "reserve_ip", *ROUTER, "--target", IP, "--reserved-ipv4", NEW, OPT, "--confirm"]
+        for marker in (dict(failure=True), dict(errorCode=1), dict(errors=[]), dict(success=False)):
+            for path, data in ((DMZ, dict(active=False, **marker)),
+                               (F, dict(self.data[F], rules=[dict(FORWARD, ipAddress=other, **marker)])),
+                               (UPNP, [dict(ipAddress=other, **marker)])):
+                with self.subTest(path=path, marker=marker):
+                    old, self.data[path] = self.data[path], data
+                    try:
+                        _, cli = self.launch(args)
+                        mcp = json.loads(self.submit()["content"][0]["text"])
+                        for result in (cli, mcp):
+                            self.assertEqual(result["status"], "review")
+                            self.assertFalse(result["write_attempted"])
+                            self.assertIsNone(result["request_body_preview"])
+                    finally:
+                        self.data[path] = old
+        self.assertFalse(self.writes)
+
     def test_reject_unverified_target(self):
         for target in ("192.168.1.1", "192.168.1.255", "192.168.2.20"):
             self.assertIn("review", str(self.submit(reserved_ipv4=target)))

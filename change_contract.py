@@ -7,7 +7,7 @@ accepted by the router. Submission is opt-in, experimental, and not validated on
 import ipaddress
 import re
 
-from audit import _binding_key, _binding_mac, forward_binding, ip_address, ports
+from audit import _binding_key, _binding_mac, forward_binding, ip_address, ports, response_ok
 from change_plan import active_dhcp, preview
 import forward_presets
 
@@ -26,11 +26,6 @@ CONTRACTS = {
     },
 }
 MAC = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")
-
-
-def response_ok(reply):
-    return (isinstance(reply, dict) and not {"error", "errors", "errorCode", "failure"}.intersection(reply)
-            and reply.get("success", True) is True)
 
 
 def _valid_rule_ids(rows):

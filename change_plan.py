@@ -1,7 +1,7 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
 from ipaddress import IPv4Address, IPv4Network
 
-from audit import _binding_key, forward_binding, _binding_mac, ip_address, rows, ports
+from audit import _binding_key, forward_binding, _binding_mac, ip_address, rows, ports, response_ok
 import port_trigger
 import forward_presets
 
@@ -10,8 +10,7 @@ KINDS=("reserve_ip","add_static_forward")
 
 def active_dhcp(data):
     for key in ("ipv4", "dhcp", None):
-        if (not isinstance(data, dict) or {"error", "errors", "errorCode", "failure"}.intersection(data)
-                or data.get("success", True) is not True):
+        if not response_ok(data):
             return False
         if key:
             data = data.get(key)
@@ -46,7 +45,7 @@ def _reservation_target(res, current, target, devices):
         return "現在の端末の識別情報が不明です。"
     device_id, mac = key
     for row in rows(res["devices"]) + rows(res["reservation"]):
-        if row.get("success", True) is not True or {"error", "errors", "errorCode", "failure"}.intersection(row):
+        if not response_ok(row):
             return "端末または予約の取得結果にエラーがあります。"
     if current == target:
         # A reservation at the existing address does not move any traffic.
@@ -63,11 +62,10 @@ def _reservation_target(res, current, target, devices):
                     return "現在の端末と既存予約の識別情報が一致しません。"
         return None
     for table in (res.get("reservation"), res.get("forwarded"), res.get("dmz")):
-        if (not isinstance(table, dict) or "error" in table or table.get("errors")
-                or table.get("success", True) is not True or type(table.get("active")) is not bool):
+        if not response_ok(table) or type(table.get("active")) is not bool:
             return "予約・転送・DMZの設定を確認できません。"
     for entries in (res["reservation"].get("rules"), res["forwarded"].get("rules"), res["devices"], res["upnp"]):
-        if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        if not isinstance(entries, list) or not all(response_ok(entry) for entry in entries):
             return "既存予約・転送・端末の一覧を確認できません。"
     dmz = res["dmz"]
     if dmz["active"] and (not ip_address({"ipAddress": dmz.get("destination")})
@@ -159,10 +157,17 @@ def preview(res, change):
         notes.append("転送先のIP・端末ID・MACアドレスを接続端末と有効な予約で一意に照合できません。")
     if res["forwarded"].get("active") is False:
         notes.append("常設ポート転送全体が無効です。")
+    if (not response_ok(res["forwarded"]) or not isinstance(res["forwarded"].get("rules"), list)
+            or not isinstance(res["upnp"], list)
+            or not all(response_ok(row) and ports(row.get("externalPort")) is not None
+                       for row in res["forwarded"]["rules"] + res["upnp"])):
+        notes.append("常設転送・UPnPの一覧を確認できないため、ポートの競合を除外できません。")
     conflicts=[]
     exact_count=0
     for origin,table in (("static",res["forwarded"]),("upnp",res["upnp"])):
         for rule in rows(table):
+            if not response_ok(rule):
+                continue
             ext=ports(rule.get("externalPort"))
             if ext is None or ext[1] < a or end < ext[0]:
                 continue

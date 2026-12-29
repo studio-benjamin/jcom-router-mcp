@@ -24,10 +24,15 @@ def ip_address(item):
 def truth(value):
     return value if type(value) is bool else None
 
+def response_ok(reply):
+    return (isinstance(reply, dict) and not {"error", "errors", "errorCode", "failure"}.intersection(reply)
+            and reply.get("success", True) is True)
+
+
 def ports(value):
     if type(value) is int:
         value={"start":value,"end":value}
-    if not isinstance(value,dict):return None
+    if not response_ok(value):return None
     a,b=value.get("start"),value.get("end")
     return [a,b] if type(a) is int and type(b) is int and 1<=a<=b<=65535 else None
 
@@ -150,13 +155,10 @@ def _binding_location(source, id_field, devices, reservations):
 
 def forward_binding(devices, table, ip):
     """Check destination identity only, without disclosing client identifiers."""
-    def valid(row):
-        return _valid_object(row) and not {"errors", "errorCode", "failure"}.intersection(row)
-
-    if not valid(table) or type(table.get("active")) is not bool:
+    if not response_ok(table) or type(table.get("active")) is not bool:
         return "unavailable"
     rules = table.get("rules")
-    if any(not isinstance(group, list) or not all(valid(row) for row in group)
+    if any(not isinstance(group, list) or not all(response_ok(row) for row in group)
            for group in (devices, rules)):
         return "unavailable"
     if not table["active"]:

@@ -34,6 +34,17 @@ class Tests(unittest.TestCase):
         self.assertFalse(result["changes_applied"])
         self.assertFalse(result["write_verified_on_device"])
 
+    def test_error_in_unrelated_mapping_blocks_forward_before_post(self):
+        for row in (dict(externalPort=52000, failure=True), dict(externalPort=52000, errorCode=1),
+                    dict(externalPort=dict(start=52000, end=52000, errorCode=1))):
+            request = Mock()
+            result = apply_creation(dict(DATA, upnp=[row]), FORWARD, "2.1.5", request,
+                                    confirm=True, rule_label="example")
+            self.assertEqual(result["status"], "review")
+            self.assertFalse(result["write_attempted"])
+            self.assertIsNone(result["request_body_preview"])
+            request.assert_not_called()
+
     def test_reserve_contract_and_privacy(self):
         data = deepcopy(DATA)
         data["reservation"]["rules"] = []

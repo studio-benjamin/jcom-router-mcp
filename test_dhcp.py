@@ -522,6 +522,65 @@ class ExpansionTests(MockRouterCase):
         self.assertEqual(self.launch(args + flags + [dhcp.MIGRATE])[0], 0)
         self.assertEqual(len(self.writes), 1)
 
+    def assert_blocked(self, first, last):
+        result = json.loads(first["content"][0]["text"])
+        self.assertEqual(result["status"], "review")
+        self.assertFalse(result["can_apply"] or result["write_attempted"])
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+        return result["impact"]
+
+    def dynamic_wan(self):
+        self.data["/network/wan"]["interfaces"][0]["connectionType"] = "dynamic"
+        self.data[self.wan].update(connectionType="dynamic",
+                                   ipv4=dict(active=True, dnsAuto=True, address="private-label"))
+
+    def test_dynamic_expansion_review(self):
+        self.dynamic_wan()
+        for extra in ({}, dict(kind=dhcp.EXPAND_POOL, pool_start="10.2.3.10", pool_end="10.2.4.200")):
+            impact = self.assert_blocked(*self.perform(**extra))
+            self.assertEqual(impact["blocked_by"], ["dynamic_wan_lease_unverified"])
+        self.data[self.wan]["ipv4"]["error"] = "private-label"
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_migration_aggregates_blockers(self):
+        self.prepare_migration()
+        self.dynamic_wan()
+        row = dict(ipAddress="10.2.3.240", name="private-label")
+        self.data[DEVICES].append(row)
+        self.data.update({R: {"rules": [row]}, F: {"rules": [row, row]}, UPNP: [row]})
+        impact = self.assert_blocked(*self.migrate())
+        self.assertEqual(impact["row_counts"], dict(devices_list=2, outside_current_pool=1,
+                         reservedip_list=1, portforwarding_list=2, upnp_portmapping_get=1))
+        self.assertCountEqual(impact["blocked_by"], ["dynamic_wan_lease_unverified", "reservedip_list",
+                              "devices_outside_current_pool", "portforwarding_list", "upnp_portmapping_get"])
+        self.data[UPNP] = [{"error": "private-label"}]
+        self.assertTrue(self.migrate()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_migration_cli_review(self):
+        self.prepare_migration()
+        self.data[F] = {"rules": [dict(ipAddress="10.2.3.20")]}
+        args = ["apply-setting", dhcp.MIGRATE, *ROUTER, "--router-ipv4", "172.20.3.1",
+                "--lan-prefix", "16", "--pool-start", "172.20.3.10", "--pool-end", "172.20.3.110"]
+        for flags, expected in (([], 0), ([ENABLE, "--confirm", "--enable-device-action", dhcp.MIGRATE], 1)):
+            code, plan = self.launch(args + flags)
+            self.assertEqual(code, expected)
+            self.assertEqual(plan["impact"]["blocked_by"], ["portforwarding_list"])
+            self.assertNotIn("172.20.", str(plan))
+            self.assertNotIn("10.2.", str(plan))
+        self.assertFalse(self.writes)
+
+    def test_new_blocker_invalidates_migration_approval(self):
+        self.prepare_migration()
+        self.stale[R] = {"rules": [dict(ipAddress="10.2.3.20")]}
+        first, last = self.migrate()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_migration_rejects_conflicts(self):
         self.prepare_migration()
         for extra in (dict(lan_prefix=8), dict(lan_prefix=True), dict(pool_end="172.20.3.32"),
@@ -534,7 +593,11 @@ class ExpansionTests(MockRouterCase):
                             (self.wan, dict(self.data[self.wan], connectionType="dynamic"))):
             previous = self.data[path]
             self.data[path] = value
-            self.assertTrue(self.migrate()[0]["isError"])
+            first, last = self.migrate()
+            if path == self.wan:
+                self.assertTrue(first["isError"])
+            else:
+                self.assert_blocked(first, last)
             self.data[path] = previous
         self.data[self.wan]["ipv4"]["dnsServer1"] = "172.20.1.2"
         self.assertTrue(self.migrate()[0]["isError"])

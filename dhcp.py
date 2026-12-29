@@ -97,28 +97,36 @@ def _valid_response(data):
     return _valid_object(data) and not {"errors", "errorCode", "failure"}.intersection(data)
 
 
-def _expansion_routes(request, catalog, expected, network):
+def _expansion_routes(request, catalog, expected, network, impact):
     overview = request(catalog["wan_get"]["path"], auth=True)
     status, config = wan_connection.state(overview)
     row = overview["interfaces"][0]
     wan = request(wan_settings.WAN, auth=True)
     v4 = wan.get("ipv4") if isinstance(wan, dict) else None
-    if (status["ipv4"] != "connected" or not isinstance(v4, dict)
+    # Dynamic WAN may retain stale static fields. Never treat them as lease data.
+    if (impact is not None and _valid_response(wan) and wan.get("connectionType") == "dynamic"
+            and row.get("connectionType") == "dynamic" and status["ipv4"] == "connected"
+            and _valid_response(overview) and _valid_response(row)
+            and wan_settings.ipv4_summary(wan)["ipv4_active"]
+            and ("ipv4" not in row or snapshot(row["ipv4"]) == snapshot(v4))):
+        impact["blocked_by"].append("dynamic_wan_lease_unverified")
+    elif (status["ipv4"] != "connected" or not isinstance(v4, dict)
             or type(wan.get("id")) is not int or wan["id"] != 0 or wan.get("switchMode") != "router"
             or wan.get("connectionType") != "static" or v4.get("active") is not True
             or not all(_valid_response(item) for item in (overview, row, wan, v4))
             or not {"address", "subnet", "gateway", "dnsServer1", "dnsServer2"} <= v4.keys()
             or v4.get("dnsAuto") is not False):
         raise ValueError("接続中の単一WANと固定IPv4・DNS設定を確認できません。")
-    if (row.get("connectionType", "static") != "static"
+    elif (row.get("connectionType", "static") != "static"
             or ("ipv4" in row and snapshot(row["ipv4"]) != snapshot(v4))):
         raise ValueError("WANの一覧と個別設定が一致しません。")
-    wan_settings._validate_static(v4, expected)
-    for key in ("dnsServer1", "dnsServer2"):
-        if key == "dnsServer2" and v4[key] in ("", "0.0.0.0"):
-            continue
-        if wan_settings._address(v4[key]) in network:
-            raise ValueError("拡大後のLANにWAN側のDNSサーバーが含まれます。")
+    else:
+        wan_settings._validate_static(v4, expected)
+        for key in ("dnsServer1", "dnsServer2"):
+            if key == "dnsServer2" and v4[key] in ("", "0.0.0.0"):
+                continue
+            if wan_settings._address(v4[key]) in network:
+                raise ValueError("拡大後のLANにWAN側のDNSサーバーが含まれます。")
     operation = "staticroute_list"
     routes = request(supplemental_reads.READS[operation][1], auth=True)
     if (not _valid_response(routes)
@@ -127,7 +135,14 @@ def _expansion_routes(request, catalog, expected, network):
     return snapshot([status, config, wan, routes])
 
 
-def subnet_bindings(request, catalog, expected, kind, original):
+def _review(kind, before, after, impact, warnings):
+    return dict(kind=kind, status="review", before=before, after_proposed=after, impact=impact,
+                changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
+                warnings=warnings + ["比較のみです。WANとの重複や関連設定の移行を確認できないため送信しません。"
+                                     "予約・転送の変更や削除も行いません。"])
+
+
+def subnet_bindings(request, catalog, expected, kind, original, *, impact=None):
     network, start, end = _pool(expected)
     router = _ip(expected["ipv4"]["ipAddress"])
     if start.packed[-1] < router.packed[-1] < end.packed[-1]:
@@ -142,7 +157,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
         if not start <= old_start <= old_end <= end or (start, end) == (old_start, old_end):
             raise ValueError("現在の配布範囲をすべて含む、より広い範囲を指定してください。")
     if kind in (EXPAND, EXPAND_POOL, MIGRATE):
-        records["routing"] = _expansion_routes(request, catalog, expected, network)
+        records["routing"] = _expansion_routes(request, catalog, expected, network, impact)
         # A stale host outside the current subnet must not become local by accident.
         network, old_start, old_end = _pool(original)
     for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
@@ -160,11 +175,22 @@ def subnet_bindings(request, catalog, expected, kind, original):
             data = data.get("rules") if _valid_object(data) else None
         if not isinstance(data, list) or not all(_valid_response(row) for row in data):
             raise ValueError("LANの関連一覧が不明です。")
+        if kind == MIGRATE and impact is not None:
+            counts = impact.setdefault("row_counts", {})
+            counts[op] = len(data)
+            if op == "devices_list":
+                counts["outside_current_pool"] = sum(
+                    not old_start <= _ip(row.get("ipAddress")) <= old_end for row in data)
+                if counts["outside_current_pool"]:
+                    impact["blocked_by"].append("devices_outside_current_pool")
+            elif data:
+                impact["blocked_by"].append(op)
+                continue
         if kind == MIGRATE and op != "devices_list" and data:
             raise ValueError("予約・常設転送・UPnP転送が残っているため移行できません。")
         for row in data:
             ip = _ip(row.get("ipAddress") if isinstance(row, dict) else None)
-            if kind == MIGRATE and not old_start <= ip <= old_end:
+            if kind == MIGRATE and impact is None and not old_start <= ip <= old_end:
                 raise ValueError("現在の配布範囲外の端末があるため移行できません。")
             if kind == EXPAND_POOL and start <= ip <= end and not old_start <= ip <= old_end:
                 raise ValueError("新たに配布する範囲に端末・予約・転送先が含まれています。")
@@ -219,8 +245,9 @@ def preview_address(request, catalog, change, capture):
         _validate_pool_range(new_start, new_end)
     elif target == old or target not in network or start <= target <= end:
         raise ValueError("同一LAN内で配布範囲外の別の端末用アドレスを指定してください。")
-    bindings = subnet_bindings(request, catalog, expected, kind, original)
-    if capture is not None:
+    impact = {"blocked_by": []}
+    bindings = subnet_bindings(request, catalog, expected, kind, original, impact=impact)
+    if capture is not None and not impact["blocked_by"]:
         capture.update(endpoint=path, method="PUT", lan_original=original, original=snapshot([original, bindings]),
                        expected=snapshot([expected, bindings]), lan_payload={"ipv4": expected["ipv4"], "ipv6": None})
     before["router_offset"] = int(old) - int(network.network_address)
@@ -230,6 +257,8 @@ def preview_address(request, catalog, change, capture):
     if kind == MIGRATE:
         after["subnet_changed"] = True
         warnings.append("LANと配布範囲が変わり、端末の再接続や固定IPの再設定が必要です。VPNや上流網との重複を確認してください。")
+    if impact["blocked_by"]:
+        return _review(kind, before, after, impact, warnings)
     return dict(kind=kind, status="preview_only", before=before, after_proposed=after,
                 write_attempted=False, changes_applied=False, can_apply=False, write_verified_on_device=False,
                 warnings=warnings + ["管理接続が切れる可能性があります。一覧外の固定IPとの重複と現地での復旧手段を確認してください。",
@@ -316,7 +345,10 @@ def preview(request, catalog, change, capture):
         _, start, end = _pool(expected)
         _validate_pool_range(start, end)
         if kind in PREFIXES:
-            identity = subnet_bindings(request, catalog, expected, kind, original)
+            impact = {"blocked_by": []}
+            identity = subnet_bindings(request, catalog, expected, kind, original, impact=impact)
+            if impact["blocked_by"]:
+                return _review(kind, before, after, impact, warnings)
         else:
             identity = pool_bindings(request, catalog, original, expected)
             warnings.append("一覧にない固定IP端末との競合は判定できません。")

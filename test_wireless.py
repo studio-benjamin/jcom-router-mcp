@@ -72,6 +72,22 @@ class Tests(MockRouterCase):
             self.data[PATH + "/1"] = dict(GUEST, security=security)
             self.assertEqual(self.selected_guest()["panels"]["ssid_get"]["encryption"], cipher)
 
+    def test_guest_radius_checks_only_enterprise(self):
+        self.data[PATH + "/1/accessControl"] = dict(active=False, allow=False, maxRules=10, rules=[])
+        for mode in ("WPA2/WPA-Enterprise", "WPA2-PSK", "NONE"):
+            self.data[PATH][1] = dict(GUEST, securityType=mode)
+            radius = dict(server="192.0.2.25", port="1812", key="secret-value")
+            security = dict(type=mode, enterprise=dict(radius=radius))
+            self.data[PATH + "/1"] = dict(GUEST, security=security)
+            result = self.selected_guest()["panels"]["ssid_get"]
+            if mode.endswith("Enterprise"):
+                self.assertEqual(result["radius"], dict(server_format_ok=True, port_format_ok=True,
+                                                        uses_default_port=True))
+            else:
+                self.assertNotIn("radius", result)
+            for sensitive in ("192.0.2.25", "1812", "secret-value"):
+                self.assertNotIn(sensitive, str(result))
+
     def test_failed_guest_detail_stops_access_lookup(self):
         self.data[PATH + "/1"] = dict(GUEST, errors=["private-label"], security=dict(type="WPA2-PSK"))
         result = self.selected_guest()
@@ -216,6 +232,39 @@ class SteeringTests(MockRouterCase):
         self.data["/wifi/0/ssid/0"] = dict(MAIN, security=dict(type="wpa2-psk"))
         self.data["/wifi/1/ssid/0"] = dict(MAIN, name="PRIVATE-LABEL", security=dict(type="WPA3-SAE"))
         self.data["/wifi/2/ssid/0"] = dict(MAIN, name="", security=dict(type="unknown"))
+
+    def test_radius_cli_and_mcp_redacted_comparison(self):
+        def enterprise(server, port):
+            return dict(type="WPA2-Enterprise", enterprise=dict(
+                encryption="AES", radius=dict(server=server, port=port, key="secret-value")))
+
+        self.data["/wifi/bandsteering"]["security"] = enterprise("192.0.2.10", 1812)
+        self.data["/wifi/0/ssid/0"]["security"] = enterprise("192.0.2.10", "19123")
+        self.data["/wifi/1/ssid/0"]["security"] = enterprise("192.0.2.11", "1812")
+        self.data["/wifi/2/ssid/0"]["security"] = enterprise("bad-host", True)
+        code, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        rows = report["panels"]["ssid_get"]
+        self.assertEqual([row["radius"]["uses_default_port"] for row in rows], [False, True, None])
+        self.assertEqual([row["steering_match"]["radius_server"] for row in rows], [True, False, None])
+        self.assertEqual([row["steering_match"]["radius_port"] for row in rows], [False, True, None])
+        for sensitive in ("192.0.2.", "bad-host", "secret-value", "19123", "1812"):
+            self.assertNotIn(sensitive, str(report))
+        self.assertFalse(self.writes)
+
+    def test_radius_invalid_and_missing(self):
+        for server, port in (("192.0.2.0", 0), ("192.0.2.255", 65536), ("::1", "１２３"), (True, False)):
+            radius = dict(server=server, port=port)
+            profile = dict(active=True, security=dict(type="WPA2-Enterprise", enterprise=dict(radius=radius)))
+            result = read_panel(Mock(return_value=profile), "ssid_bandsteering_get")["settings"]
+            self.assertEqual(result["radius"], dict(server_format_ok=False, port_format_ok=False,
+                                                    uses_default_port=None))
+        for invalid in (None, [], {"error": "private-label"}, {"success": False}):
+            profile["security"]["enterprise"]["radius"] = invalid
+            result = read_panel(Mock(return_value=profile), "ssid_bandsteering_get")["settings"]
+            self.assertNotIn("radius", result)
 
     def test_cli_comparison(self):
         code, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER])

@@ -1,5 +1,6 @@
 """Fixed Wi-Fi routes used by the HGJ310V4 2.1.5 administration screens."""
 from copy import deepcopy
+from ipaddress import IPv4Address
 
 from state_snapshot import snapshot
 
@@ -70,6 +71,29 @@ def profile_switch(row, key, value):
     return edits, warning
 
 
+def _radius_endpoint(data):
+    """Keep the endpoint local. Ignore inactive branches and never inspect the shared key."""
+    security = data.get("security")
+    if not valid_record(security) or not (_security(security.get("type")) or "").endswith("-ENTERPRISE"):
+        return None
+    enterprise = security.get("enterprise")
+    radius = enterprise.get("radius") if valid_record(enterprise) else None
+    if not valid_record(radius):
+        return None
+    server, port = radius.get("server"), radius.get("port")
+    try:
+        address = IPv4Address(server) if isinstance(server, str) else None
+    except ValueError:
+        address = None
+    if address is not None and not 1 <= address.packed[-1] <= 254:
+        address = None
+    if isinstance(port, str) and 1 <= len(port) <= 5 and port.isascii() and port.isdecimal():
+        port = int(port)
+    if type(port) is not int or not 1 <= port <= 65535:
+        port = None
+    return address, port
+
+
 def _ssid_summary(data):
     state = _state(data)
     security = data.get("security")
@@ -81,6 +105,11 @@ def _ssid_summary(data):
         cipher = branch.get("encryption") if valid_record(branch) else None
         if cipher in ("AES", "AES/TKIP", "TKIP"):
             state["encryption"] = cipher
+    endpoint = _radius_endpoint(data)
+    if endpoint is not None:
+        address, port = endpoint
+        state["radius"] = {"server_format_ok": address is not None, "port_format_ok": port is not None,
+                           "uses_default_port": port == 1812 if port is not None else None}
     for key in ("hiddenSSID", "APIsolate", "internetOnly"):
         if type(data.get(key)) is bool:
             state[key] = data[key]
@@ -300,6 +329,10 @@ def _compare_steering(profile, detail, value):
     value["steering_match"] = {"ssid_name": same_name, "security_type": same_security}
     if "encryption" in shared and "encryption" in value:
         value["steering_match"]["encryption"] = shared["encryption"] == value["encryption"]
+    if "radius" in shared and "radius" in value:
+        common, band = _radius_endpoint(profile), _radius_endpoint(detail)
+        for key, left, right in zip(("radius_server", "radius_port"), common, band):
+            value["steering_match"][key] = left == right if left is not None and right is not None else None
 
 
 def primary_summary(detail):

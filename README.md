@@ -565,7 +565,13 @@ CLIの `screen` とMCPの `read_router_screen` で確認できます。下記の
 | GUESTWIRELESS | ssid_list_all、ssid_get、ssid_accesscontrol_get | 先頭2インターフェースのゲスト番号、有効状態、認証方式。指定時のみ非公開・端末分離・インターネット限定設定とアクセス制御 |
 | ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・候補一覧・帯域幅・出力・無線規格・拡張方向・802.11n保護、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
 
-メインは各帯域、ゲストは番号を指定したSSIDの `ssid_get` で、認証方式（`security`）と暗号方式（`encryption`）を確認できます。個人用は `personal`、企業用は `enterprise` の設定から、画面定義にある `AES`、`AES/TKIP`、`TKIP` だけを返します。共通設定と帯域の両方で判別できた場合は `steering_match.encryption` に一致・不一致を表示します。項目の省略から暗号なしとは判断できません。端末が実際に使った暗号方式は分かりません。パスワードやRADIUSサーバー情報は表示しません。
+メインは各帯域、ゲストは番号を指定したSSIDの `ssid_get` で、認証方式（`security`）と暗号方式（`encryption`）を確認できます。個人用は `personal`、企業用は `enterprise` の設定から、画面定義にある `AES`、`AES/TKIP`、`TKIP` だけを返します。共通設定と帯域の両方で判別できた場合は `steering_match.encryption` に一致・不一致を表示します。項目の省略から暗号なしとは判断できません。端末が実際に使った暗号方式は分かりません。パスワード、RADIUSの共有鍵、サーバーの実アドレスと設定ポート番号は表示しません。
+
+企業向け認証で `security.enterprise.radius` を取得できた場合、メイン・共通設定と番号指定したゲストの `radius` に次の照合結果を表示します。追加通信は行いません。実機照合は未検証です。
+
+- `server_format_ok` はIPv4表記で末尾が1〜254、`port_format_ok` はポート番号が1〜65535の整数または1〜5桁の半角数字なら true です。欄が欠けている場合も false になります。
+- `uses_default_port` は画面の既定値1812と一致するかを示します。ポートを判定できなければ null です。
+- メインの共通設定と帯域の両方で取得できた場合、`steering_match.radius_server` と `steering_match.radius_port` にそれぞれの一致を表示します。形式を確認できない項目は null です。共有鍵の一致、サーバーへの到達性、認証の成否は判定しません。
 
 ```sh
 python3 jcom_router.py screen GUESTWIRELESS --router 192.168.1.1

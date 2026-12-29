@@ -1,4 +1,5 @@
 """HGJ310V4 SSID access rules. Approval retains only digests of private state."""
+from guest_delete import guest_detail
 from state_snapshot import snapshot
 import wireless
 
@@ -22,14 +23,15 @@ def read(request, catalog, change):
     if (not wireless.valid_record(selected) or type(selected.get("index")) is not int or selected["index"] != index
             or selected.get("type") != ("guest" if index else "primary")
             or type(selected.get("active")) is not bool
-            or not isinstance(selected.get("name"), str) or not selected["name"]):
+            or not isinstance(selected.get("name"), str) or not selected["name"].strip()):
         raise ValueError("対象SSIDの種類と番号を確認できません。")
+    detail = guest_detail(request, f"{base}/{index}", selected) if index else selected
     path = f"{base}/{index}/accessControl"
     table = request(path, auth=True)
     summary = wireless.access_summary(table)
     if "rule_ids" not in summary:
         raise ValueError("アクセス制御のルール番号が一意ではありません。")
-    return {"bands": bands, "ssid": selected, "table": table}
+    return {"bands": bands, "ssid": selected, "detail": snapshot(detail), "table": table}
 
 
 def preview(request, catalog, change, capture):
@@ -59,7 +61,8 @@ def preview(request, catalog, change, capture):
     if capture is not None:
         capture.update(endpoint=endpoint, method=method, read_path=path,
                        original=snapshot(state), expected=snapshot(dict(state, table=expected)))
-    return {**change, "band": state["bands"][interface], "before": before,
+    return {**change, "band": state["bands"][interface], "ssid_active": state["ssid"]["active"],
+            "before": before,
             "after_proposed": wireless.access_summary(expected), "status": "preview_only",
             "changes_applied": False, "can_apply": False, "write_attempted": False,
             "write_verified_on_device": False,

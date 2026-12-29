@@ -6,6 +6,7 @@ from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, 
 from test_wireless import BANDS, MAIN, GUEST, PATH
 
 ACL = PATH + "/1/accessControl"
+DETAIL = dict(GUEST, security={"type": "WPA2-PSK"}, hiddenSSID=False)
 PRIMARY = PATH + "/0/accessControl"
 FIRST = {"id": 4, "name": "private-label"}
 SECOND = {"id": 5, "name": "second"}
@@ -18,7 +19,7 @@ class Tests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data.update({"/wifi": BANDS, PATH: [MAIN, GUEST], PATH + "/0": MAIN,
-                          ACL: TABLE, PRIMARY: dict(TABLE, active=False)})
+                          PATH + "/1": DETAIL, ACL: TABLE, PRIMARY: dict(TABLE, active=False)})
 
     def run_mcp(self, change=DELETE):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval(), approval())
@@ -57,6 +58,37 @@ class Tests(MockRouterCase):
             self.assertEqual(panel.get("clear_count"), count)
             self.assertNotIn("private-label", str(reply))
         self.assertFalse(self.writes)
+
+    def test_guest_mismatch_blocks_delete_before_acl_lookup(self):
+        for bad in ({k: v for k, v in GUEST.items() if k != "securityType"},
+                    dict(DETAIL, name="other"), dict(DETAIL, active=True), dict(DETAIL, index=True),
+                    dict(DETAIL, type="primary"), dict(DETAIL, security={"type": "NONE"}),
+                    dict(DETAIL, security={"type": "WPA2-PSK", "errorCode": 1}), dict(DETAIL, failure=True)):
+            self.data[PATH + "/1"] = bad
+            first, last, _ = self.run_mcp()
+            self.assertTrue(first["isError"] and last["isError"])
+            self.assertNotIn("private-label", str(first))
+        self.assertNotIn(("GET", ACL), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_guest_detail_drift_blocks_cli_clear(self):
+        self.data[ACL] = dict(TABLE, active=False)
+        self.stale[PATH + "/1"] = dict(DETAIL, hiddenSSID=True)
+        code, _ = self.launch(["apply-setting", CLEAR["kind"], *ROUTER, "--interface-id", "0",
+                               "--ssid-index", "1", "--clear-rule-count", "2", ENABLE, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.calls.count(("GET", PATH + "/1")), 2)
+        self.assertFalse(self.writes)
+
+    def test_guest_detail_drift_after_delete_is_uncertain(self):
+        self.after[ACL] = dict(TABLE, rules=[SECOND])
+        self.after[PATH + "/1"] = dict(DETAIL, hiddenSSID=True)
+        first, last, replay = self.run_mcp()
+        self.assertIs(json.loads(first["content"][0]["text"])["ssid_active"], False)
+        self.assertEqual(json.loads(last["content"][0]["text"])["status"], "write_outcome_uncertain")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.calls.count(("GET", PATH + "/1")), 3)
+        self.assertEqual(self.writes, [("DELETE", ACL + "/4", {})])
 
     def test_delete_single_guest(self):
         self.after[ACL] = dict(TABLE, rules=[SECOND])
@@ -119,7 +151,7 @@ class Tests(MockRouterCase):
 
     def test_no_raw_names_in_approval(self):
         session = ChangeSession()
-        result = session.evaluate(Mock(side_effect=[BANDS, [MAIN, GUEST], TABLE]), DELETE, "2.1.5")
+        result = session.evaluate(Mock(side_effect=[BANDS, [MAIN, GUEST], DETAIL, TABLE]), DELETE, "2.1.5")
         self.assertNotIn("private-label", repr((result, vars(session.pending[3]))))
 
     def test_failed_records_cannot_authorize_deletion(self):

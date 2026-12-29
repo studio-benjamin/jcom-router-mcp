@@ -26,6 +26,25 @@ def _lists(request, path, *, all_bands=False):
     return bands, lists
 
 
+def guest_detail(request, endpoint, selected):
+    index, expected_active = selected["index"], selected["active"]
+    detail = request(endpoint, auth=True)
+    _check(detail)
+    if (detail.get("type") != "guest" or type(detail.get("index")) is not int or detail["index"] != index
+            or detail.get("active") is not expected_active or detail.get("name") != selected["name"]):
+        raise ValueError("ゲストSSIDの一覧と詳細が一致しません。")
+    security = detail.get("security")
+    if "security" in detail and not valid_record(security):
+        raise ValueError("ゲストSSIDの認証情報を確認できません。")
+    modes = [row["securityType"] for row in (selected, detail) if "securityType" in row]
+    if "security" in detail:
+        modes.append(security.get("type"))
+    if (("securityType" in selected and len(modes) < 2)
+            or any(not isinstance(mode, str) or not mode.strip() or mode != modes[0] for mode in modes)):
+        raise ValueError("ゲストSSIDの認証方式が一致しません。")
+    return detail
+
+
 def checked_guest(request, path, change, *, expected_active, all_bands=False):
     interface, index = change["interface_id"], change["ssid_index"]
     if type(interface) is not int or interface not in (0, 1) or type(index) is not int or index <= 0:
@@ -39,17 +58,7 @@ def checked_guest(request, path, change, *, expected_active, all_bands=False):
             or not isinstance(selected.get("name"), str) or not selected["name"].strip()):
         raise ValueError("ゲストSSIDの種類・名前・対象の有効状態を確認できません。")
     endpoint = f"/wifi/{interface}/ssid/{index}"
-    detail = request(endpoint, auth=True)
-    _check(detail)
-    if (detail.get("type") != "guest" or type(detail.get("index")) is not int or detail["index"] != index
-            or detail.get("active") is not expected_active or detail.get("name") != selected["name"]):
-        raise ValueError("ゲストSSIDの一覧と詳細が一致しません。")
-    security = detail.get("security")
-    if ("securityType" in selected and
-            (("securityType" in detail and detail["securityType"] != selected["securityType"])
-             or ("security" in detail and (not isinstance(security, dict)
-                                           or security.get("type") != selected["securityType"])))):
-        raise ValueError("ゲストSSIDの認証方式が一致しません。")
+    detail = guest_detail(request, endpoint, selected)
     acl = request(endpoint + "/accessControl", auth=True)
     _check(acl)
     access = access_summary(acl)

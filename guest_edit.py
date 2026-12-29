@@ -1,4 +1,6 @@
 """Guest dialog PUT, limited to inactive profiles with no credentials."""
+import os
+import re
 from copy import deepcopy
 
 from guest_delete import _check, _lists, inactive_guest
@@ -6,19 +8,38 @@ from state_snapshot import snapshot
 
 FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate"}
 FIELDS = dict.fromkeys(FLAGS, ("interface_id", "ssid_index", "active"))
+RENAME = "rename_guest_wifi"
+FIELDS[RENAME] = ("interface_id", "ssid_index")
 REQUIRED = {"type", "index", "active", "name", "security", "internetOnly", *FLAGS.values()}
 OPTIONAL = {"macAddress", "webUIAccess", "accessControl", "enterprise", "web"}
 
 
+def _matches(summary, detail):
+    # FETCH_SSID populates the editor separately from the guest table.
+    # Summary-only fields must never enter the PUT.
+    if summary.get("securityType", "NONE") != "NONE" or summary.get("password") not in (None, ""):
+        return False
+    common = {k: v for k, v in summary.items() if k not in ("securityType", "password")}
+    return common.keys() <= detail.keys() and snapshot(common) == snapshot({k: detail[k] for k in common})
+
+
+def _new_name(lists):
+    name = os.environ.get("JCOM_GUEST_SSID", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
+        raise ValueError("ローカル環境の JCOM_GUEST_SSID に英数字・ハイフン・下線で1〜32文字を指定してください。")
+    for rows in lists:
+        for entry in rows:
+            current = entry.get("name")
+            if not isinstance(current, str) or not current.strip() or current.strip().casefold() == name.casefold():
+                raise ValueError("ゲスト画面の既存SSIDと重複するか、名前を照合できません。")
+    return name
+
+
 def preview(request, path, change, capture):
-    kind, value = change["kind"], change["active"]
-    key = FLAGS[kind]
-    if type(value) is not bool:
-        raise ValueError("変更するスイッチの真偽値を指定してください。")
-    bands, lists, row, endpoint, detail, acl, access = inactive_guest(request, path, change)
+    kind = change["kind"]
+    bands, lists, summary, endpoint, row, acl, access = inactive_guest(request, path, change)
     interface, index = change["interface_id"], change["ssid_index"]
-    # The dialog copies the list row. Require the independent detail view to agree.
-    if (snapshot(row) != snapshot(detail) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
+    if (not _matches(summary, row) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
             or row["security"] != {"type": "NONE", "personal": None, "enterprise": None}
             or any(type(row[k]) is not bool for k in (*FLAGS.values(), "internetOnly"))
             or any(row.get(k) is not None for k in ("web", "enterprise"))
@@ -26,21 +47,31 @@ def preview(request, path, change, capture):
             or ("macAddress" in row and not isinstance(row["macAddress"], str))
             or row.get("accessControl") or access["active"] or access["rule_count"]):
         raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
-    if row[key] is value or (key == "APIsolate" and row["internetOnly"] and not value):
-        raise ValueError("変更がないか、インターネット専用設定と競合します。")
+    before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=False)
+    after = {"active": False}
+    if kind == RENAME:
+        key, value = "name", _new_name(lists)
+        after["name_changed"] = True
+        warning = "ゲストは無効のままです。新しい名前は送信前にローカル環境で確認してください。"
+    else:
+        key, value = FLAGS[kind], change["active"]
+        if type(value) is not bool:
+            raise ValueError("変更するスイッチの真偽値を指定してください。")
+        if row[key] is value or (key == "APIsolate" and row["internetOnly"] and not value):
+            raise ValueError("変更がないか、インターネット専用設定と競合します。")
+        before[key], after[key] = row[key], value
+        warning = "ゲストは無効のままです。SSID非表示は認証の代わりにはなりません。"
     if capture is not None:
         expected = deepcopy(lists)
         body = dict(row, **{key: value})
-        expected[interface][lists[interface].index(row)] = body
+        if key in summary:
+            expected[interface][lists[interface].index(summary)][key] = value
         capture.update(endpoint=endpoint, method="PUT", read_path=path, guest_payload=body,
-                       original=snapshot([bands, lists, detail, acl]),
+                       original=snapshot([bands, lists, row, acl]),
                        expected=snapshot([bands, expected, body, acl]))
     return dict(kind=kind, status="preview_only", can_apply=False, write_attempted=False,
                 write_verified_on_device=False, changes_applied=False,
-                before=dict(interface_id=interface, band=bands[interface], ssid_index=index,
-                            active=False, **{key: row[key]}),
-                after_proposed={"active": False, key: value},
-                warnings=["ゲストは無効のままです。SSID非表示は認証の代わりにはなりません。"])
+                before=before, after_proposed=after, warnings=[warning])
 
 
 def execute(request, plan, result, body):

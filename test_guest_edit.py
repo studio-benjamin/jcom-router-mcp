@@ -1,4 +1,6 @@
 import json
+import os
+from unittest.mock import patch
 
 from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
 from test_guest_delete import FLAG, TARGET, OTHER, ACL, EMPTY
@@ -7,6 +9,10 @@ from test_wireless import BANDS, MAIN, PATH
 ROW = dict(type="guest", index=1, active=False, name="private-label", hiddenSSID=False,
            APIsolate=False, internetOnly=False, security=dict(type="NONE", personal=None, enterprise=None))
 CHANGE = dict(kind="set_guest_hidden", interface_id=0, ssid_index=1, active=True)
+
+
+RENAME = dict(kind="rename_guest_wifi", interface_id=0, ssid_index=1)
+SUMMARY = dict(type="guest", index=1, active=False, name="private-label", securityType="NONE", password="")
 
 
 class Tests(MockRouterCase):
@@ -67,3 +73,48 @@ class Tests(MockRouterCase):
         self.after[OTHER] = [dict(MAIN, active=False)]
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
+
+    @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
+    def test_rename_summary_and_detail(self):
+        self.data[PATH] = [MAIN, SUMMARY]
+        body = dict(ROW, name="local-only")
+        self.after.update({PATH: [MAIN, dict(SUMMARY, name="local-only")], TARGET: body})
+        replies = self.perform(RENAME)
+        self.assertNotIn("local-only", str(replies))
+        self.assertEqual(json.loads(replies[0]["content"][0]["text"])["after_proposed"],
+                         dict(active=False, name_changed=True))
+        self.assertIn("applied_readback_verified", str(replies[1]))
+        self.assertEqual(self.writes, [("PUT", TARGET, body)])
+
+    @patch.dict(os.environ, JCOM_GUEST_SSID="local-only")
+    def test_rename_cli_preview(self):
+        args = ["apply-setting", RENAME["kind"], *ROUTER, "--interface-id", "0", "--ssid-index", "1"]
+        code, result = self.launch(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "preview_only")
+        self.assertNotIn("local-only", str(result))
+        self.assertFalse(self.writes)
+
+    def test_reject_invalid_or_duplicate_name(self):
+        self.data[OTHER] = [dict(MAIN, name="other")]
+        for name in ("", "x"*33, "x\n", "OTHER", "private-label", "a b"):
+            with patch.dict(os.environ, JCOM_GUEST_SSID=name):
+                self.assertTrue(self.perform(RENAME)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_name_bound_to_approval(self):
+        with patch("guest_edit._new_name", side_effect=["one", "two"]):
+            self.assertTrue(self.perform(RENAME)[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_summary_does_not_need_flag(self):
+        self.data[PATH] = self.after[PATH] = [MAIN, SUMMARY]
+        self.assertIn("applied_readback_verified", str(self.perform()[1]))
+        self.assertEqual(self.writes, [("PUT", TARGET, self.expected)])
+
+    def test_reject_summary_mismatch(self):
+        for override in (dict(password="private-label"), dict(hiddenSSID=0), dict(securityType="WPA2-PSK"),
+                         dict(hiddenSSID=True), dict(unknown=True)):
+            self.data[PATH] = [MAIN, dict(SUMMARY, **override)]
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)

@@ -167,7 +167,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_action"
                 elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
                     status = "experimental_read"
-                elif group == "wifi" and name == "ssid_active":
+                elif group == "wifi" and name in ("ssid_active", "radio_active", "radio_change"):
                     status = "experimental_change"
                 elif group == "gateway" and name in ("get_auth", "login", "logout"):
                     status = "session"

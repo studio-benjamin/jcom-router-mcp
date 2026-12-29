@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り12、認証処理3、実験的な新規追加10、実験的な既存設定変更38、実験的な操作3（端末起動要求・Ping・経路診断）、未確認152です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り12、認証処理3、実験的な新規追加10、実験的な既存設定変更40、実験的な操作3（端末起動要求・Ping・経路診断）、未確認150です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -154,7 +154,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限18操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限18操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、無線詳細6操作、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -208,7 +208,7 @@ CLIの `screen` とMCPの `read_router_screen` で確認できます。下記の
 |---|---|---|
 | PRIMARYWIRELESS | ssid_get | メインの有効状態、認証方式、非公開・端末分離設定 |
 | GUESTWIRELESS | ssid_list_all | 先頭2インターフェースのゲスト番号、有効状態、認証方式 |
-| ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・帯域幅、ビームフォーミング、MU-MIMO |
+| ADVANCED_SETTING | radio_get | 無線の有効状態、設定チャネル・帯域幅、ビームフォーミング、MU-MIMO、WMM、ビーコン・DTIM間隔 |
 
 ```sh
 python3 jcom_router.py screen GUESTWIRELESS --router 192.168.1.1
@@ -216,6 +216,28 @@ python3 jcom_router.py preview-setting set_guest_wifi --router 192.168.1.1 --int
 ```
 
 MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`、`ssid_index`、`active`（真偽値）を指定します。番号は例です。SSID名やパスワードは表示しません。管理画面で対象を照合し、有効化によるゲスト接続の許可や無効化による切断を確認してください。メインの番号0は指定できません。有効化は WPA2-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSK に限定します。承認後に有効状態だけを1回送信し、同じインターフェースの一覧全体を照合します。実機書き込みは未検証です。
+
+### 無線詳細の変更（実験機能・実機書き込み未検証）
+
+`ADVANCED_SETTING` の `panels.radio_get` で帯域を確認し、`preview_router_setting` に `interface_id` と次の引数を指定します。ルーターモード限定で、対象帯域の全SSIDに影響します。
+
+| kind | 指定内容 |
+|---|---|
+| `set_radio_active` | `active` で無線の有効切替。有効化時はメインと有効な各SSIDのWPA2/WPA3個人認証を確認 |
+| `set_radio_wmm` | `active` でWMMの有効切替 |
+| `set_radio_beamforming` | `active` でビームフォーミングの有効切替。無効化にはMU-MIMOがオフであることが必要 |
+| `set_radio_mumimo` | `active` でMU-MIMOの有効切替。ビームフォーミングがオンのときだけ変更可能 |
+| `set_radio_beacon` | `beacon_ms` は40〜1000ミリ秒 |
+| `set_radio_dtim` | `dtim_interval` は1〜15 |
+
+ビームフォーミングとMU-MIMOは番号0と2.4GHzを除きます。以下は比較だけを行います。
+
+```sh
+python3 jcom_router.py screen ADVANCED_SETTING --router 192.168.1.1
+python3 jcom_router.py preview-setting set_radio_dtim --router 192.168.1.1 --interface-id 1 --dtim-interval 3
+```
+
+**無線接続が切れる可能性があります。** 承認後、無線の有効切替では有効状態だけをPOST、それ以外は選択帯域の無線設定をPUTします。送信は1回で、読み戻しでは帯域構成・動作モード・無線設定・SSID一覧を照合します。管理画面が続けて行うWi-Fi再起動は要求しません。読み戻しが一致しても実際の電波への反映は未確認です（`radio_effect_verified: false`）。
 
 ### ファイアウォール
 
@@ -550,7 +572,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | CPU・メモリ使用率と稼働時間の照会、再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | WAN側IPv4接続方式・DNS・MACクローン、LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替を実験対応。LANアドレス・サブネット・WAN側IPv6・端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
-| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
+| wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会、ゲストと無線の有効切替、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |

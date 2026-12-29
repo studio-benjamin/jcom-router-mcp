@@ -22,6 +22,7 @@ import screen_queries
 import network_options
 import ipv6_settings
 import wan_settings
+import wireless
 import dhcp
 import link_diagnostics
 import system_settings
@@ -258,7 +259,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -277,7 +278,9 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "zone_index": {"type": "integer", "minimum": 0, "maximum": system_settings.ZONE_COUNT - 1},
                         "ntp_host": {"type": "string", "minLength": 1, "maxLength": 32},
                         "server_number": {"type": "integer", "minimum": 1, "maximum": 3},
-                        "interface_id": {"type": "integer", "enum": [0, 1]},
+                        "interface_id": {"type": "integer", "enum": [0, 1, 2]},
+                        **{k: {"type": "integer", "minimum": lo, "maximum": hi}
+                           for k, (_, lo, hi) in wireless.INTERVALS.items()},
                         "ssid_index": {"type": "integer", "minimum": 1},
                         "service": {"enum": list(alg.SERVICES)},
                         "site_type": {"enum": ["site", "keyword"]},
@@ -300,7 +303,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "always"], "maxProperties": 3},
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(link_diagnostics.ACTIONS)}}, "maxProperties": 1},
-    {"properties": {"kind": {"const": "set_guest_wifi"}},
+    {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
     {"properties": {"kind": {"const": "set_vpn_passthrough"}}, "required": ["vpn", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
@@ -325,7 +328,7 @@ for _field in ip_filter.FIELDS:
         {"type": "string", "format": "ipv4"} if _field.endswith("_ipv4") else
         {"type": "integer", "minimum": 0, "maximum": 65535})
 for _kind, _fields in {**port_trigger.OPERATIONS, **ip_filter.OPERATIONS, **system_settings.FIELDS, **dhcp.FIELDS,
-                       **ipv6_settings.FIELDS, **wan_settings.FIELDS, **TABLE_FIELDS, **EDIT_FIELDS}.items():
+                       **ipv6_settings.FIELDS, **wan_settings.FIELDS, **TABLE_FIELDS, **EDIT_FIELDS, **wireless.RADIO_FIELDS}.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
@@ -529,7 +532,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・無線詳細・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -549,7 +552,9 @@ def main():
     sp.add_argument("--zone-index", type=int)
     sp.add_argument("--ntp-host")
     sp.add_argument("--server-number", type=int)
-    sp.add_argument("--interface-id", type=int, choices=(0, 1))
+    sp.add_argument("--interface-id", type=int, choices=(0, 1, 2))
+    sp.add_argument("--beacon-ms", type=int)
+    sp.add_argument("--dtim-interval", type=int)
     sp.add_argument("--ssid-index", type=int)
     sp.add_argument("--level", choices=FIREWALL_LEVELS)
     sp.add_argument("--block", choices=firewall.BLOCKS)
@@ -742,7 +747,7 @@ def main():
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
                             "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",
-                            "interface_id", "ssid_index", *port_trigger.FIELDS, *ip_filter.FIELDS):
+                            "interface_id", "ssid_index", *wireless.INTERVALS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

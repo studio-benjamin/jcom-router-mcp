@@ -9,6 +9,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
+- 無線詳細は `ADVANCED_SETTING` で帯域と番号を照合する。`set_radio_active`、`set_radio_wmm`、`set_radio_beamforming`、`set_radio_mumimo` は有効切替、`set_radio_beacon` と `set_radio_dtim` は間隔変更。帯域内の全SSIDへの影響と切断リスクを伝える。実機書き込みは未検証。再起動要求は送らず、設定の読み戻しだけで電波への反映を断定しない。
 - ファイアウォールは `FIREWALL` で対象を確認し、`set_firewall_ipv4` または `set_firewall_ipv6` で有効状態、保護レベル、個別遮断のうち1項目だけを比較する。通信断や外部公開の影響を説明する。個別遮断のために自動でカスタム設定に切り替えない。
 - IP・ポートフィルターは `port_ipfiltering_list` のモードとIDを管理画面で照合する。名前とIPは非表示。メニュー表示は未確認。対象が分かる場合だけ `preview_router_setting` の `add_ip_filter`、`edit_ip_filter`、`set_ip_filter`、`delete_ip_filter` で通信制限への影響を確認する。
 - `DIAGNOSTICS` の共有結果を特定の宛先への到達成功と扱わない。疎通診断は所有者が起動時の `--diagnostic-target` に指定した単一IPだけに限定する。外部への通信を説明し、`preview_router_setting` の `diagnostics_ping` または `diagnostics_traceroute` を明示承認後に1回だけ実行する。既存診断の停止や再送をしない。

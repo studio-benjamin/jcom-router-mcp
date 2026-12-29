@@ -260,7 +260,7 @@ class ChangeSession:
         # Rule and WAN plans contain private tables or device identifiers. Rebuild the
         # payload on approval and compare the digest before using that fresh plan.
         digest_only = (snapshot is not None or change["kind"] in ip_filter.OPERATIONS
-                       or change["kind"] in wan_settings.FIELDS)
+                       or change["kind"] in wan_settings.FIELDS or change["kind"] in link_diagnostics.ACTIONS)
         comparison = state_snapshot(vars(plan)) if digest_only else plan
         if approved is None:
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300

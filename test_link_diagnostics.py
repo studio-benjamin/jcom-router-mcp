@@ -103,6 +103,64 @@ class Tests(MockRouterCase):
                           size=64, interval=1000, ipv6SrcAddress="global"))])
         self.assertEqual(self.calls.count(("GET", WAN)), 2)
 
+    def test_lan_source_only_once(self):
+        self.data["/network/lan"] = {"ipv6": {"linkLocalAddress": "fe80::a"}}
+        args = MCP + [ENABLE, "--diagnostic-target", "fe80::b", "--ping-ipv6-source", "linklocal"]
+        first, second, replay = self.launch(args, call("preview_router_setting", PING), approval(), approval())
+        self.assertNotIn("fe80:", str([first, second, replay]))
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"]["ipv6SrcAddress"], "linklocal")
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.probes, [(ACTIONS[PING["kind"]], dict(target="fe80::b", ipVersion="ipv6",
+                          count=4, size=64, interval=1000, ipv6SrcAddress="linklocal"))])
+        self.assertEqual(self.calls.count(("GET", "/network/lan")), 2)
+
+    def test_commufa_cli(self):
+        self.data[WAN] = dict(STATE, ipv6=dict(active=True, address="fe80::a"))
+        args = ["apply-setting", PING["kind"], *ROUTER, "--diagnostic-target", "fe80::b",
+                "--ping-ipv6-source", "commufa"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertFalse(self.probes)
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("fe80:", str(result))
+        self.assertEqual(len(self.probes), 1)
+        self.assertEqual(self.probes[0][1]["ipv6SrcAddress"], "commufa")
+        self.assertNotIn(("GET", "/network/lan"), self.calls)
+
+    def test_link_source_drift(self):
+        self.data[WAN] = dict(STATE, ipv6=dict(active=True, address="fe80::a"))
+        self.stale[WAN] = dict(STATE, ipv6=dict(active=True, address="fe80::c"))
+        args = MCP + [ENABLE, "--diagnostic-target", "fe80::b", "--ping-ipv6-source", "commufa"]
+        first, last = self.launch(args, call("preview_router_setting", PING), approval())
+        self.assertNotIn("isError", first)
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.probes)
+
+    def test_link_source_requires_valid_distinct_address(self):
+        args = MCP + [ENABLE, "--diagnostic-target", "fe80::b", "--ping-ipv6-source", "linklocal"]
+        for config in ({}, {"linkLocalAddress": IP6}, {"linkLocalAddress": "fe80::0b"},
+                       {"linkLocalAddress": "fe80::a", "error": True}):
+            self.data["/network/lan"] = {"ipv6": config}
+            first, = self.launch(args, call("preview_router_setting", PING))
+            self.assertTrue(first["isError"])
+        self.assertFalse(self.probes)
+
+    def test_link_target_restrictions(self):
+        for ip in ("fe80::", "fe80::1%en0", "fe80::1/64", "fe80:1::1", "ff02::1", IP, IP6):
+            self.assertNotEqual(self.launch(MCP + ["--diagnostic-target", ip,
+                                                   "--ping-ipv6-source", "linklocal"])[0], 0)
+        self.assertNotEqual(self.launch(MCP + ["--diagnostic-target", "fe80::b"])[0], 0)
+        args = ["--diagnostic-target", "fe80::b", "--ping-ipv6-source", "linklocal"]
+        self.assertNotEqual(self.launch(["preview-setting", TRACE["kind"], *ROUTER, *args])[0], 0)
+        self.assertNotEqual(self.launch(MCP + args + ["--max-ttl", "8"])[0], 0)
+        self.assertFalse(self.calls or self.probes)
+        self.data["/network/lan"] = {"ipv6": {"linkLocalAddress": "fe80::a"}}
+        for fields in (TRACE, dict(PING, ping_ipv6_source="commufa"), dict(PING, ipv6SrcAddress="global")):
+            first, = self.launch(MCP + args, call("preview_router_setting", fields))
+            self.assertTrue(first["isError"])
+        self.assertFalse(self.probes)
+
     def test_cli_trace(self):
         args = ["apply-setting", TRACE["kind"], *ROUTER, "--diagnostic-target", IP6]
         for flags in ([], [ENABLE], ["--confirm"]):

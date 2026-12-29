@@ -98,7 +98,7 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     if kind == admin_language.CHANGE:
         return admin_language.preview(request, change, username, capture)
     if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:
-        return link_diagnostics.preview(request, change, diagnostic_target, capture)
+        return link_diagnostics.preview(request, change, diagnostic_target, capture, CATALOG["lan_get"]["path"])
     if isinstance(kind, str) and kind in wan_settings.FIELDS:
         return wan_settings.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in ipv6_settings.FIELDS:

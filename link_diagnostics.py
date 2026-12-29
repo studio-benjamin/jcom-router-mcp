@@ -4,6 +4,7 @@ import ipaddress
 import time
 
 from ipv6_settings import address_state
+from state_snapshot import snapshot
 
 WAN = "/network/wan/0"
 HOPS = "/service/diagnostics/routehops"
@@ -12,6 +13,21 @@ POLL_LIMIT = 5
 ACTIONS = {STOP: "/service/diagnostics/ping/stop",
            "diagnostics_ping": "/service/diagnostics/ping",
            "diagnostics_traceroute": "/service/diagnostics/traceroute"}
+
+
+SOURCES = ("global", "linklocal", "commufa")
+LINK_PREFIX = ipaddress.IPv6Network("fe80::/64")
+
+
+def _link_address(value):
+    try:
+        if isinstance(value, str) and "%" not in value:
+            ip = ipaddress.IPv6Address(value)
+            if ip in LINK_PREFIX and ip != LINK_PREFIX.network_address:
+                return str(ip)
+    except ValueError:
+        pass
+    raise ValueError("リンクローカルPingにはゾーン指定なしの単一のfe80::/64内の端末アドレスが必要です。")
 
 
 def target(value):
@@ -43,9 +59,15 @@ class DiagnosticTarget:
     ping_size: int
     ping_interval_ms: int
     max_ttl: int
+    ping_ipv6_source: str = "global"
 
     def __post_init__(self):
-        target(self.address)
+        if self.ping_ipv6_source not in SOURCES:
+            raise ValueError("IPv6送信元の指定が不正です。")
+        if self.ping_ipv6_source == "global":
+            target(self.address)
+        else:
+            _link_address(self.address)
         for name, (low, high, _, label) in LIMITS.items():
             value = getattr(self, name)
             if type(value) is not int or not low <= value <= high:
@@ -55,6 +77,11 @@ class DiagnosticTarget:
 def configured_target(address, kind=None, **overrides):
     if address is None and not overrides:
         return None
+    source = overrides.pop("ping_ipv6_source", None)
+    if source is not None and (source not in SOURCES or kind not in (None, "diagnostics_ping")
+                               or not isinstance(address, str) or ":" not in address
+                               or (source != "global" and "max_ttl" in overrides)):
+        raise ValueError("送信元はIPv6 Ping専用です。リンクローカルでは経路診断を指定できません。")
     if kind is not None:
         allowed = {"diagnostics_ping": {"ping_count", "ping_size", "ping_interval_ms"},
                    "diagnostics_traceroute": {"max_ttl"}}
@@ -63,7 +90,8 @@ def configured_target(address, kind=None, **overrides):
     if not overrides.keys() <= LIMITS.keys():
         raise ValueError("不明な診断オプションです。")
     values = {key: overrides.get(key, spec[2]) for key, spec in LIMITS.items()}
-    return DiagnosticTarget(target(address), **values)
+    normalized = target(address) if source in (None, "global") else _link_address(address)
+    return DiagnosticTarget(normalized, **values, ping_ipv6_source=source or "global")
 
 
 def _valid(data):
@@ -85,7 +113,7 @@ def _source(config, key):
     return address_state(config[key]) if isinstance(config, dict) and key in config else None
 
 
-def _wan(request, *, display=False):
+def _wan(request, *, display=False, source_context=None):
     data = request(WAN, auth=True)
     if not _valid(data) or type(data.get("id")) is not int or data["id"] != 0:
         raise ValueError("WANインターフェースを確認できません。")
@@ -95,6 +123,10 @@ def _wan(request, *, display=False):
         if not isinstance(config, dict) or type(config.get("active")) is not bool:
             raise ValueError("WANのIP設定が不明です。")
         result[key] = config["active"]
+    if source_context is not None:
+        if not _valid(data["ipv6"]):
+            raise ValueError("WANのIPv6設定を確認できません。")
+        source_context.update(data["ipv6"])
     mode = data["ipv6"].get("mode")
     result["ipv6_passthrough"] = mode == "pass-through" if isinstance(mode, str) else None
     if display:
@@ -150,7 +182,7 @@ def screen(request, title, firmware, lan_path, route_checks=1):
             "note": "経路結果はルーターで共有され、宛先との対応は未確認です。新規の診断や停止は行いません。"}
 
 
-def preview(request, change, address, capture):
+def preview(request, change, address, capture, lan_path):
     if set(change) != {"kind"}:
         raise ValueError("診断先は起動時のみ設定できます。")
     if change["kind"] == STOP:
@@ -167,14 +199,30 @@ def preview(request, change, address, capture):
         raise ValueError("所有者が許可した診断先を --diagnostic-target で指定してください。")
     address = config.address
     family = "ipv6" if ":" in address else "ipv4"
-    state = _wan(request)
+    local = config.ping_ipv6_source != "global"
+    if local and change["kind"] != "diagnostics_ping":
+        raise ValueError("リンクローカル宛ての経路診断はできません。")
+    context = {} if local else None
+    state = _wan(request, source_context=context)
     if not state[family] and not (family == "ipv6" and state["ipv6_passthrough"]):
         raise ValueError("診断先に対応するWANのIP設定が無効です。")
     kind = change["kind"]
+    original = state
+    if local:
+        if config.ping_ipv6_source == "linklocal":
+            lan = request(lan_path, auth=True)
+            if not _valid(lan) or not _valid(lan.get("ipv6")):
+                raise ValueError("LANのIPv6設定を確認できません。")
+            source_ip = _link_address(lan["ipv6"].get("linkLocalAddress"))
+        else:
+            source_ip = _link_address(context.get("address"))
+        if source_ip == _link_address(address):
+            raise ValueError("送信元と同じ診断先は指定できません。")
+        original = dict(state, source=snapshot([source_ip, context.get("mode")]))
     options = ({"count": config.ping_count, "size": config.ping_size, "interval": config.ping_interval_ms,
-                "ipv6SrcAddress": "global"} if kind == "diagnostics_ping" else {"maxTTL": config.max_ttl})
+                "ipv6SrcAddress": config.ping_ipv6_source} if kind == "diagnostics_ping" else {"maxTTL": config.max_ttl})
     if capture is not None:
-        capture.update(endpoint=ACTIONS[kind], original=state, body=dict(options, target=address, ipVersion=family))
+        capture.update(endpoint=ACTIONS[kind], original=original, body=dict(options, target=address, ipVersion=family))
     return {"kind": kind, "status": "preview_only", "before": state,
             "after_proposed": dict(options, ipVersion=family, target="configured_target"),
             "changes_applied": False, "write_attempted": False, "can_apply": False,

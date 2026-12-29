@@ -8,6 +8,7 @@ from typing import Union
 from change_contract import _mac, _same
 from inventory import CATALOG
 import wireless
+import system_settings
 import firewall
 import ip_filter
 import port_trigger
@@ -70,7 +71,7 @@ def _setting_plan(change, data):
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
-    if kind == "set_alg":
+    if kind == "set_alg" or kind in system_settings.READS:
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if (kind in DEVICE_READS or kind in port_trigger.OPERATIONS
             or kind in ip_filter.OPERATIONS or kind in firewall.READS):
@@ -173,7 +174,9 @@ class ChangeSession:
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
             actual = request(plan.read_path, auth=True, allow_list=True) if list_response else request(plan.read_path, auth=True)
-            if change["kind"] == "set_guest_wifi":
+            if change["kind"] in system_settings.READS:
+                verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
+            elif change["kind"] == "set_guest_wifi":
                 verified = _same(plan.expected, wireless.snapshot(actual))
             elif list_response or change["kind"] in firewall.READS:
                 verified = _same(plan.expected, actual)
@@ -184,7 +187,7 @@ class ChangeSession:
                 verified = verify_add(plan.original, actual, key, plan.body)
             else:
                 verified = _verify(plan.expected, actual)
-        except (RuntimeError, RecursionError):
+        except (RuntimeError, RecursionError, ValueError):
             verified = False
         if verified:
             result.update(status="applied_readback_verified", changes_applied=True)

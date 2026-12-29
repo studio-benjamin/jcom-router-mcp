@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | 日時・ログ抽出・ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り3、認証処理3、実験的な新規追加10、実験的な既存設定変更28、実験的な端末起動要求1、未確認173です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り3、認証処理3、実験的な新規追加10、実験的な既存設定変更30、実験的な端末起動要求1、未確認171です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -102,7 +102,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の8操作と下記の保護者制限11操作、端末関連9操作、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の8操作と下記の保護者制限11操作、端末関連9操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -126,6 +126,26 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 `preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。単一ポートの転送のみ対象です。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
 
 初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。
+
+### 日時とログの抽出
+
+`read_router_screen` の `DATE_TIME` と `LOG_ANALYSIS` で現在の設定を確認できます。時刻同期先の名前やアドレス、ログ本文は表示しません。時刻設定の変更はログや時間帯制限、再起動予定に影響する可能性があります。実機書き込みは未検証です。
+
+| `preview_router_setting` の kind | 引数と条件 |
+|---|---|
+| `set_time_zone` | `zone_index` は[2.1.5の地域番号と代表都市](time_zones.json)から選択。東京は122。夏時間が有効なまま非対応地域に移る操作は拒否 |
+| `set_daylight_saving` | `active`（真偽値）。管理画面の夏時間対応地域のみ |
+| `add_ntp_server` | `ntp_host` は32文字以内のホスト名かIPv4。最大3件 |
+| `edit_ntp_server` | `server_number`（1始まり）と `ntp_host` |
+| `delete_ntp_server` | `server_number`。最後の1件は削除不可 |
+| `set_log_filter` | `facility` は system、event、firewall、cable_modem。 `period` は today、yesterday、last_week、last_month、last_90_days。抽出を有効化し、種類と期間を変更 |
+
+```sh
+python3 jcom_router.py preview-setting set_time_zone --router 192.168.1.1 --zone-index 122
+python3 jcom_router.py preview-setting set_log_filter --router 192.168.1.1 --facility event --period today
+```
+
+NTPが有効なときだけ同期先を変更できます。管理画面で番号と同期先を照合してください。独自の夏時間開始・終了日があるときは日時設定を送信しません。時刻の進みとログ本文の増減は設定の照合から除外します。ログの保存・消去には未対応です。
 
 ### Wi-Fiの状態とゲスト接続
 
@@ -365,7 +385,7 @@ python3 jcom_router.py status --router 192.168.1.1
 
 | カテゴリ | 実装済みの読み取り・要約 | 変更操作の対応状況 |
 |---|---|---|
-| system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動予定変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
+| system（7） | 機器情報、接続、再起動予定、日時、ファームウェア、LED、ログ | 再起動予定、タイムゾーン、夏時間、NTP同期先、ログの抽出条件の変更は実験対応。即時再起動、更新、初期化、管理アカウント変更など未実装 |
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |

@@ -5,6 +5,7 @@ from change_contract import FIRMWARE
 from inventory import CATALOG
 import wireless
 import alg
+import system_settings
 import firewall
 import ip_filter
 import port_trigger
@@ -15,6 +16,7 @@ from parental import ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, previ
 READS = {"set_guest_wifi": "interface_get", "set_alg": "alg_get", **DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
+READS.update(system_settings.READS)
 READS.update(firewall.READS)
 READS.update(dict.fromkeys(ip_filter.OPERATIONS, ip_filter.READ))
 READS.update(dict.fromkeys(port_trigger.OPERATIONS, port_trigger.READ))
@@ -32,6 +34,8 @@ def preview_setting(request, change, firmware, *, capture=None):
         return ip_filter.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in firewall.READS:
         return firewall.preview(request, CATALOG, change, capture)
+    if isinstance(kind, str) and kind in system_settings.READS:
+        return system_settings.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "set_alg":

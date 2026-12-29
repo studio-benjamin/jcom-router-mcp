@@ -26,12 +26,12 @@
   "IPV6": {"title": "IPv6", "menus": ["A", "B"], "related_reads": ["lan_get", "wan_get"], "remaining": "IPv6設定変更"},
   "INITIAL_SCAN": {"title": "初期スキャン", "menus": ["A"], "related_reads": ["frequency_get"], "experimental_change": ["initial_frequency"], "remaining": "初期周波数の実機書込検証"},
   "DIAGNOSTICS": {"title": "診断", "menus": ["A", "B"], "related_reads": [], "remaining": "診断実行"},
-  "LOG_ANALYSIS": {"title": "ログ", "menus": ["A", "B"], "related_reads": ["log_get"], "remaining": "ログの保存・消去"},
+  "LOG_ANALYSIS": {"title": "ログ", "menus": ["A", "B"], "related_reads": ["log_get"], "experimental_change": ["set_log_filter"], "remaining": "ログの保存・消去・実機書込検証"},
   "FACTORY_RESET": {"title": "再起動・初期化", "menus": ["A", "B"], "related_reads": ["reboot_schedule_get"], "remaining": "即時再起動・初期化、実機書込検証", "experimental_change": ["reboot_schedule"]},
   "CAPTCHA": {"title": "画像認証", "menus": ["B"], "related_reads": [], "remaining": "画像認証設定"},
   "CHANGE_PASSWORD": {"title": "管理パスワード", "menus": ["A", "B"], "related_reads": [], "remaining": "管理パスワード変更"},
   "FIRMWARE_UPDATE": {"title": "ファームウェア", "menus": ["A"], "related_reads": ["firmware_get"], "remaining": "更新"},
   "REMOTE_ACCESS": {"title": "リモート管理", "menus": ["A"], "related_reads": ["remote_access_allow_list_get"], "remaining": "許可設定の変更"},
-  "DATE_TIME": {"title": "日時", "menus": ["A", "B"], "related_reads": ["datetime_get"], "remaining": "日時設定変更"},
+  "DATE_TIME": {"title": "日時", "menus": ["A", "B"], "related_reads": ["datetime_get"], "experimental_change": ["set_time_zone", "set_daylight_saving", "add_ntp_server", "edit_ntp_server", "delete_ntp_server"], "remaining": "実機書込検証"},
   "OPERATION_MODE": {"title": "動作モード", "menus": ["A"], "related_reads": ["qmode_get"], "remaining": "モード変更"}
 }

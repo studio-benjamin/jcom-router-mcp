@@ -6,6 +6,7 @@ from pathlib import Path
 
 import wireless
 import alg
+import system_settings
 import firewall
 import ip_filter
 import port_trigger
@@ -41,6 +42,15 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in system_settings.READS.values():
+        try:
+            settings = system_settings.summary(system_settings.settings(operation, data))
+        except ValueError:
+            settings = {"format_unavailable": True}
+        if operation == "log_get" and isinstance(data, dict) and isinstance(data.get("log"), list):
+            settings["entry_count"] = len(data["log"])
+        return {"operation": operation, "category": "system", "settings": settings,
+                "changes_applied": False, "note": "ログ本文、現在時刻と同期先は非表示です。"}
     if operation == "interface_get":
         try:
             settings = {"bands": wireless.interfaces(data)}
@@ -139,7 +149,8 @@ def coverage(section=None, screen=None):
                     status = DEVICE_STATUS[name]
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
                     status = "experimental_create"
-                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
+                elif (group, name) in (("gateway", "datetime_update"), ("service", "log_set_filter"),
+                                       ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):

@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from guest_delete import _check, _lists, checked_guest
 from state_snapshot import snapshot
-from wireless import profile_switch
+from wireless import personal_review, profile_switch, review_only
 
 INTERNET_ONLY = "set_guest_internet_only"
 FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", INTERNET_ONLY: "internetOnly"}
@@ -50,14 +50,16 @@ def preview(request, path, change, capture):
     bands, lists, summary, endpoint, row, acl, access = checked_guest(
         request, path, change, expected_active=live, all_bands=kind in ALL_BANDS)
     interface, index = change["interface_id"], change["ssid_index"]
-    if (not _matches(summary, row) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
-            or row["security"] != {"type": "NONE", "personal": None, "enterprise": None}
+    protected = personal_review(summary, row)
+    if (not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
+            or not (protected or (_matches(summary, row)
+                    and row["security"] == {"type": "NONE", "personal": None, "enterprise": None}))
             or any(type(row[k]) is not bool for k in FLAGS.values())
             or any(row.get(k) is not None for k in ("web", "enterprise"))
             or any(k in row and type(row[k]) is not bool for k in ("webUIAccess", "accessControl"))
             or ("macAddress" in row and not isinstance(row["macAddress"], str))
             or row.get("accessControl") or access["active"] or access["rule_count"]):
-        raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
+        raise ValueError("ゲストの認証方式またはアクセス制御の状態を照合できません。")
     before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=live)
     after = {"active": live}
     if kind in (RENAME, LIVE_RENAME):
@@ -81,12 +83,16 @@ def preview(request, path, change, capture):
                        "端末間分離を解除します。認証なしのゲストに接続した第三者が他の端末と通信できる可能性があります。")
         elif kind == LIVE_HIDDEN:
             edits, warning = profile_switch(row, "hiddenSSID", change["active"])
-            if not change["active"]:
+            if not change["active"] and not protected:
                 warning += "認証なしのゲスト名が周囲の端末に表示されます。"
         else:
             edits, warning = profile_switch(row, FLAGS[kind], change["active"])
         before.update({field: row[field] for field in edits})
         after.update(edits)
+    if protected:
+        if kind in RELEASE:
+            warning = "ゲスト端末からLAN内の機器や他の端末への通信範囲が広がる可能性があります。"
+        return review_only(kind, before, after, row["security"]["type"], warning)
     if live:
         warning += "接続中の端末や管理画面との通信が途切れる可能性があります。別の管理経路を確保してください。認証なしの状態は変わりません。"
     else:

@@ -51,6 +51,48 @@ def guests(rows):
     return result
 
 
+def personal_profile(detail):
+    security = detail.get("security")
+    if not isinstance(security, dict) or security.get("type") not in PERSONAL:
+        return False
+    personal = security.get("personal")
+    if (not isinstance(personal, dict) or personal.get("encryption") not in ("AES", "AES/TKIP", "TKIP")
+            or security.get("enterprise") is not None or set(security) - {"type", "personal", "enterprise"}
+            or set(personal) - {"encryption", "password"}):
+        return False
+    return security["type"], personal["encryption"]
+
+
+def personal_review(summary, detail):
+    """Compare public fields only. Session-bound keys must never enter a PUT."""
+    profile = personal_profile(detail)
+    if not profile:
+        return False
+    mode, encryption = profile
+    if summary.get("securityType", mode) != mode:
+        return False
+    if "security" in summary:
+        listed = summary["security"]
+        if not isinstance(listed, dict) or listed.get("type") != mode:
+            return False
+        if "personal" in listed:
+            branch = listed["personal"]
+            if not isinstance(branch, dict) or branch.get("encryption") != encryption:
+                return False
+    elif "securityType" not in summary:
+        return False
+    common = {k: v for k, v in summary.items() if k not in ("security", "securityType", "password")}
+    return common.keys() <= detail.keys() and snapshot(common) == snapshot({k: detail[k] for k in common})
+
+
+def review_only(kind, before, after, mode, warning):
+    return dict(kind=kind, status="review", before=dict(before, security=mode),
+                after_proposed=dict(after, security=mode), changes_applied=False,
+                write_attempted=False, can_apply=False, write_verified_on_device=False,
+                blocked_by="wifi_credential_preservation_unverified",
+                warnings=[warning, "認証付きSSIDは比較専用です。パスワードの維持を確認できないため送信しません。"])
+
+
 def profile_switch(row, key, value):
     """Return the coupled Wi-Fi fields shown by the editor, never the SSID active flag."""
     if key not in ("hiddenSSID", "APIsolate", "internetOnly") or type(value) is not bool:

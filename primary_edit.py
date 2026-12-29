@@ -7,7 +7,8 @@ from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
 import operation_mode
 from state_snapshot import snapshot
-from wireless import PERSONAL, access_summary, guests, interfaces, profile_switch
+from wireless import (PERSONAL, access_summary, guests, interfaces, personal_profile, personal_review,
+                      profile_switch, review_only)
 import wps
 import wifi_restart
 
@@ -57,11 +58,12 @@ def _shared_state(request, catalog, kind, *, readback=False):
     required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
     enabling = kind == ENABLE_STEERING
     expected_active = not enabling or readback
-    if (set(profile) != required or profile["active"] is not expected_active or not _open_profile(profile)
+    protected = not readback and not enabling and personal_profile(profile)
+    if (set(profile) != required or profile["active"] is not expected_active or not (protected or _open_profile(profile))
             or not isinstance(profile["name"], str) or not profile["name"].strip()
             or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
             or (profile["internetOnly"] and not profile["APIsolate"])):
-        raise ValueError("共通設定の有効状態または認証なしの形式を確認できません。認証を解除しないでください。")
+        raise ValueError("共通設定の有効状態または認証方式を確認できません。認証を解除しないでください。")
     lists = []
     radios, state = wifi_restart.radio_state(request, catalog, ssid_lists=lists)
     if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
@@ -74,10 +76,17 @@ def _shared_state(request, catalog, kind, *, readback=False):
         detail = request(f'/wifi/{radio["interface_id"]}/ssid/0', auth=True)
         _check(detail)
         if (detail.get("type") != "primary" or type(detail.get("index")) is not int or detail["index"] != 0
-                or not _matches(summary, detail) or not _open_profile(detail) or detail.get("active") is not True
-                or detail.get("securityType", "NONE") != "NONE" or detail.get("password") not in (None, "")
+                or detail.get("active") is not True
                 or detail.get("name") != profile["name"]):
             raise ValueError("共通設定と各帯域の有効なメインSSIDを照合できません。")
+        if protected:
+            if (personal_profile(detail) != protected or not personal_review(summary, detail)
+                    or detail.get("securityType", protected[0]) != protected[0]
+                    or any(detail.get(k) is not profile[k] for k in ("hiddenSSID", "APIsolate", "internetOnly"))):
+                raise ValueError("共通設定と両帯域の認証方式・暗号化・公開設定が一致しません。")
+        elif (not _matches(summary, detail) or not _open_profile(detail)
+              or detail.get("securityType", "NONE") != "NONE" or detail.get("password") not in (None, "")):
+            raise ValueError("認証なしのメインSSIDを照合できません。")
         if enabling:
             allowed = required | {"index", "type", "webUIAccess", "accessControl", "securityType", "password"}
             if (set(detail) - allowed or any(detail.get(k) is not profile[k]
@@ -140,6 +149,10 @@ def preview_shared(request, catalog, kind, capture):
         elif key == "hiddenSSID":
             warning = ("非表示にしても認証の代わりにはなりません。端末の再設定が必要になる場合があります。"
                        if value else "認証なしのSSID名が周囲の端末に表示され、第三者が接続する可能性があります。")
+    if profile["security"]["type"] in PERSONAL:
+        if kind == "show_shared_wifi":
+            warning = "両帯域のSSID名が周囲の端末に表示されます。"
+        return review_only(kind, before, after, profile["security"]["type"], warning)
     if capture is not None:
         capture.update(endpoint=catalog[SHARED_READ]["path"], method="PUT",
                        primary_payload=_payload(expected["profile"]),
@@ -149,33 +162,6 @@ def preview_shared(request, catalog, kind, capture):
                 write_verified_on_device=False, warnings=[warning,
                 "両帯域の共通設定です。管理画面への接続が切れる可能性があります。有線接続で確認してください。",
                 "認証なしの状態は変わりません。再起動は要求せず、実際の通信制限は確認しません。"])
-
-
-def _personal_review(summary, detail):
-    """Compare public fields only. Session-bound keys must never enter a PUT."""
-    security = detail.get("security")
-    if not isinstance(security, dict) or security.get("type") not in PERSONAL:
-        return False
-    personal = security.get("personal")
-    if (not isinstance(personal, dict) or personal.get("encryption") not in ("AES", "AES/TKIP", "TKIP")
-            or security.get("enterprise") is not None or set(security) - {"type", "personal", "enterprise"}
-            or set(personal) - {"encryption", "password"}):
-        return False
-    mode = security["type"]
-    if summary.get("securityType", mode) != mode:
-        return False
-    if "security" in summary:
-        listed = summary["security"]
-        if not isinstance(listed, dict) or listed.get("type") != mode:
-            return False
-        if "personal" in listed:
-            branch = listed["personal"]
-            if not isinstance(branch, dict) or branch.get("encryption") != personal["encryption"]:
-                return False
-    elif "securityType" not in summary:
-        return False
-    common = {k: v for k, v in summary.items() if k not in ("security", "securityType", "password")}
-    return common.keys() <= detail.keys() and snapshot(common) == snapshot({k: detail[k] for k in common})
 
 
 def _read(request, catalog, index, *, live, allow_review=False):
@@ -207,13 +193,13 @@ def _read(request, catalog, index, *, live, allow_review=False):
     acl = get(path + "/accessControl")
     access = access_summary(acl)
     summary = next(row for row in lists[index] if row["index"] == 0)
-    personal_review = allow_review and _personal_review(summary, detail)
+    protected = allow_review and personal_review(summary, detail)
     if (not REQUIRED <= detail.keys() <= REQUIRED | OPTIONAL or detail["type"] != "primary"
             or type(detail["index"]) is not int or detail["index"] != 0
             or summary.get("active") is not live or detail["active"] is not live
             or not isinstance(detail["name"], str) or not detail["name"].strip()
             or summary.get("name") != detail["name"]
-            or not (personal_review or (_matches(summary, detail)
+            or not (protected or (_matches(summary, detail)
                     and detail["security"] == {"type": "NONE", "personal": None, "enterprise": None}))
             or any(type(detail[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
             or any(detail.get(k) is not None for k in ("enterprise", "web"))
@@ -263,12 +249,7 @@ def preview(request, catalog, change, capture):
     if mode in PERSONAL:
         if kind in RELEASE:
             warning = "接続端末からLAN内の機器や他の端末への通信範囲が広がる可能性があります。"
-        before.update(security=mode)
-        after.update(security=mode)
-        return dict(kind=kind, status="review", before=before, after_proposed=after,
-                    changes_applied=False, write_attempted=False, can_apply=False,
-                    write_verified_on_device=False, blocked_by="wifi_credential_preservation_unverified",
-                    warnings=[warning, "認証付きメインSSIDは比較専用です。パスワードの維持を確認できないため送信しません。"])
+        return review_only(kind, before, after, mode, warning)
     impact = ("認証なしのメインSSIDは有効なままです。通信断や再接続に備えて、有線の管理経路を確保してください。"
               if live else "メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。")
     if capture is not None:

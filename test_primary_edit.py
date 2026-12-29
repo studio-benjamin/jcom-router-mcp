@@ -498,6 +498,48 @@ class SharedTests(MockRouterCase):
             detail = dict(current, type="primary", index=0, webUIAccess=False)
             self.data.update({path: [detail], path + "/0": detail, path + "/0/accessControl": EMPTY})
 
+    def protected_shared(self):
+        security = dict(type="WPA3-SAE", personal=dict(encryption="AES", password="private-session"))
+        self.data[STEERING] = dict(self.profile, security=security)
+        for index in range(2):
+            path = f"/wifi/{index}/ssid"
+            row = dict(self.data[path][0], security=security)
+            self.data.update({path: [row], path + "/0": row})
+
+    def test_protected_shared_no_approval(self):
+        self.protected_shared()
+        first, last = self.shared_change(self.restrict)
+        plan = json.loads(first["content"][0]["text"])
+        self.assertEqual(plan["status"], "review")
+        self.assertEqual(plan["after_proposed"], dict(security="WPA3-SAE", APIsolate=True, internetOnly=True))
+        self.assertNotIn("preview_id", plan)
+        self.assertNotIn("private-", str((first, last)))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    @patch.dict(os.environ, JCOM_SHARED_SSID="new-private")
+    def test_protected_shared_rename_cli(self):
+        self.protected_shared()
+        kind = "rename_shared_wifi"
+        code, plan = self.launch(["apply-setting", kind, *ROUTER, ENABLE, FLAG, kind, "--confirm"])
+        self.assertEqual(code, 1)
+        self.assertTrue(plan["after_proposed"]["name_changed"])
+        self.assertFalse(plan["can_apply"])
+        self.assertNotIn("private", str(plan))
+        self.assertFalse(self.writes)
+
+    def test_protected_shared_mismatch_and_enable_rejected(self):
+        self.protected_shared()
+        path = "/wifi/1/ssid"
+        for extra in (dict(hiddenSSID=True), dict(security=self.profile["security"]),
+                      dict(security=dict(type="WPA3-SAE", personal=dict(encryption="TKIP")))):
+            detail = dict(self.data[path][0], **extra)
+            with patch.dict(self.data, {path: [detail], path + "/0": detail}):
+                self.assertTrue(self.shared_change(self.isolate)[0]["isError"])
+        self.data[STEERING]["active"] = False
+        self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
+        self.assertFalse(self.writes)
+
     def prepare_steering(self):
         self.prepare_release(False)
         self.after[STEERING] = self.data[STEERING]

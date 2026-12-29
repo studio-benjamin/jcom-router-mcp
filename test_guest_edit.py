@@ -31,6 +31,54 @@ class Tests(MockRouterCase):
         self.assertTrue(replies[2]["isError"])
         return replies[:2]
 
+    def protected_guest(self, mode="WPA2-PSK", live=False):
+        summary = dict(SUMMARY, active=live, securityType=mode, password="private-summary")
+        detail = dict(ROW, active=live, security=dict(type=mode, enterprise=None,
+                      personal=dict(encryption="AES", password="private-key")))
+        self.data.update({PATH: [MAIN, summary], TARGET: detail})
+
+    def test_protected_guest_mcp_review(self):
+        for mode in ("WPA2-PSK", "WPA3-SAE", "WPA3-SAE/WPA2-PSK"):
+            self.protected_guest(mode, live=True)
+            first, last = self.perform(dict(RENAME, kind="restrict_active_guest_to_internet"))
+            plan = json.loads(first["content"][0]["text"])
+            self.assertEqual(plan["after_proposed"], dict(active=True, security=mode, APIsolate=True, internetOnly=True))
+            self.assertEqual(plan["status"], "review")
+            self.assertFalse(plan["can_apply"] or plan["write_attempted"])
+            self.assertNotIn("preview_id", plan)
+            self.assertNotIn("private-", str((first, last)))
+            self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_protected_guest_cli_review(self):
+        self.protected_guest()
+        args = ["apply-setting", CHANGE["kind"], *ROUTER, "--interface-id", "0", "--ssid-index", "1",
+                "--active", "on"]
+        for flags, expected in (([], 0), ([ENABLE, FLAG, CHANGE["kind"], "--confirm"], 1)):
+            code, plan = self.launch(args + flags)
+            self.assertEqual(code, expected)
+            self.assertEqual(plan["status"], "review")
+            self.assertTrue(plan["after_proposed"]["hiddenSSID"])
+            self.assertNotIn("private-", str(plan))
+        self.assertFalse(self.writes)
+
+    def test_protected_guest_invalid(self):
+        self.protected_guest()
+        with patch.dict(self.data, {ACL: dict(EMPTY, active=True)}):
+            self.assertTrue(self.perform()[0]["isError"])
+        with patch.dict(self.data, {PATH: [MAIN, SUMMARY]}):
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_open_approval_rejects_protected_guest(self):
+        self.protected_guest()
+        self.stale.update({PATH: self.data[PATH], TARGET: self.data[TARGET]})
+        self.data.update({PATH: [MAIN, ROW], TARGET: ROW})
+        first, last = self.perform()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_single_put(self):
         first, reply = self.perform()
         self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"],

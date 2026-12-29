@@ -646,6 +646,8 @@ MCPの `preview_router_setting` では `kind=set_guest_wifi` と `interface_id`�
 
 ### ゲストWi-Fiの名前変更・SSID非表示・端末間分離・インターネット専用設定（実験機能・実機書込未検証）
 
+**認証付きゲストは比較のみです。** 停止中・有効中ともにWPA2-PSK、WPA3-SAE、WPA3-SAE/WPA2-PSKの変更案を確認できます。例えば停止中のゲストを非表示にする案は `preview_router_setting` に `{"kind":"set_guest_hidden","interface_id":0,"ssid_index":1,"active":true}` を渡します。認証方式を一覧と詳細で照合し、パスワードは比較も表示もしません。`status: review` では承認IDを発行せず、明示承認があっても送信しません。以下の適用条件を満たすために認証を解除しないでください。
+
 `rename_guest_wifi` は停止中のゲストの名前だけを変更します。起動前にローカル環境変数 `JCOM_GUEST_SSID` に新しい名前を設定してください。英数字・ハイフン・下線の1〜32文字に限定し、第3帯域がある場合も含め全帯域の既存SSIDと大文字小文字を区別せず照合します。名前をチャットや引数に入力する必要はありません。プレビューには新旧の名前を表示しないため、対象と新しい名前は手元で確認してください。MCPの `preview_router_setting` には `kind=rename_guest_wifi`、`interface_id`、`ssid_index` だけを指定します。承認時に名前が変わっていれば送信しません。
 
 `set_guest_hidden` はSSID非表示、`set_guest_isolation` は端末間通信の分離を切り替えます。MCPの `preview_router_setting` には `kind`、`interface_id`（0か1）、`ssid_index`（正の番号）、`active`（選んだ機能の真偽値）を指定します。ゲスト自体は無効のままです。SSID非表示だけでは接続を制限できません。
@@ -757,7 +759,9 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 
 `screen PRIMARYWIRELESS` とMCPの `read_router_screen` では、`panels.ssid_bandsteering_get` にバンドステアリングの有効状態と取得できた共通設定を表示します。`panels.ssid_get` の各帯域の `steering_match` は、保存された共通設定とのSSID名（`ssid_name`）と認証方式（`security_type`）の一致を示します。比較できない項目は `null`、共通設定を取得できない場合は比較全体を省略します。無効時の差異は異常を意味しません。SSID名は表示せず、パスワードは比較しません。バンドステアリングの有効化は次の条件に限り実験対応しています。
 
-`ssid_bandsteering_update` は共通設定の一部に限った実験対応です。保存済みの画面コードには4か所の呼び出しがあります。対応するのは既に有効な2.4GHz・5GHzの2帯域で、共通設定と各メインSSIDが同名かつ認証なし（`NONE`）の場合だけです。**この操作のために認証を解除しないでください。** 認証付きの設定や未知の共通項目がある場合は送信しません。
+`ssid_bandsteering_update` は共通設定の一部に限った実験対応です。保存済みの画面コードには4か所の呼び出しがあります。適用できるのは既に有効な2.4GHz・5GHzの2帯域で、共通設定と各メインSSIDが同名かつ認証なし（`NONE`）の場合だけです。**この操作のために認証を解除しないでください。** 認証付きの設定や未知の共通項目がある場合は送信しません。
+
+既にバンドステアリングが有効で、共通設定と両帯域の名前、WPA2/WPA3 Personalの認証方式、暗号化、表示・分離・インターネット専用設定が一致する場合は、次の表の有効化以外の操作を比較できます。例えば `preview-setting hide_shared_wifi` は非表示にする案を返します。パスワードの一致は未確認です。`status: review` となり、承認IDの発行や送信は行いません。
 
 | CLIの `preview-setting` とMCPの `preview_router_setting` の操作名 | 変更内容 |
 |---|---|

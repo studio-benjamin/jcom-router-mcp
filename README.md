@@ -225,8 +225,8 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
-- `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作194件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計211件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。期限付きUPnPを除く各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
+- 画面を絞らない場合は、設定や本体操作195件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計212件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -1073,6 +1073,7 @@ MCPで切替と配布範囲をまとめて比較するときは `preview_router_
 |---|---|
 | `expand_lan_subnet` | `lan_prefix` に現在より短い8または16を指定。ルーターのIPv4アドレスとDHCP配布範囲は維持 |
 | `narrow_lan_subnet` | `lan_prefix` に現在より長いプレフィックス長（16または24）を指定。ルーターのIPv4アドレスと配布範囲は固定 |
+| `expand_lan_subnet_and_pool` | `lan_prefix`（8または16）、`pool_start`、`pool_end` を指定。ルーターのIPv4を維持し、サブネットと配布範囲を1回のPUTで同時に拡大します |
 | `narrow_lan_subnet_and_pool` | `lan_prefix`（16または24）、`pool_start`、`pool_end` をすべて指定。ルーターのIPv4アドレスを維持し、サブネットと配布範囲を1回のPUTで同時に縮小します |
 | `set_dhcp_pool` | `pool_start` と `pool_end` の片方または両方に同一LAN内のIPv4を指定。省略した側は現在値を維持します。ルーター自身を含めません。同じ第3オクテットでは末尾の差が32以上必要です |
 | `set_dhcp_lease` | `lease_minutes` に5〜1440分の整数を指定。送信時は秒に換算します |
@@ -1116,7 +1117,15 @@ DHCP有効、DMZ無効のルーターモードで、接続中の単一固定IPv4
 
 サブネット拡大の比較はCLIの `preview-setting expand_lan_subnet --lan-prefix 16` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"expand_lan_subnet","lan_prefix":16}` を渡します。10系では /24 から /16・/8、/16 から /8、172.16〜31系では /24 から /16 に限ります。192.168系の拡大には対応しません。
 
-拡大には縮小と同じHTTPS・ルーターモード・DHCP有効・DMZ無効の条件に加え、接続中の単一WANの固定IPv4と手動DNS、空の静的IPv4経路一覧が必要です。WANとそのDNSが拡大後のLANに重なる場合、現在の範囲外に端末や転送先が残っている場合、照会結果が不明な場合は中止します。拡大した範囲への通信はLAN側に向かうため、機器から見えないVPNや上流ネットワークと重複しないか確認してください。DHCPで配布するアドレス数は増えません。
+拡大には縮小と同じHTTPS・ルーターモード・DHCP有効・DMZ無効の条件に加え、接続中の単一WANの固定IPv4と手動DNS、空の静的IPv4経路一覧が必要です。WANとそのDNSが拡大後のLANに重なる場合、現在の範囲外に端末や転送先が残っている場合、照会結果が不明な場合は中止します。拡大した範囲への通信はLAN側に向かうため、機器から見えないVPNや上流ネットワークと重複しないか確認してください。`expand_lan_subnet` ではDHCPで配布するアドレス数は増えません。
+
+配布範囲も広げる場合は `expand_lan_subnet_and_pool` を使います。現在の配布範囲をすべて含み、新たな配布範囲に切断中を含む端末・予約・転送先が記録されていない場合に限ります。一覧にない固定IPとの競合は検出できません。例えばルーターが `10.2.3.1/24`、配布範囲が `10.2.3.10`〜`10.2.3.200` なら、次の例で /16 への拡大と配布数の191件から447件への増加を比較できます。
+
+```sh
+python3 jcom_router.py preview-setting expand_lan_subnet_and_pool --router 10.2.3.1 --lan-prefix 16 --pool-start 10.2.3.10 --pool-end 10.2.4.200
+```
+
+MCPの `preview_router_setting` には `{"kind":"expand_lan_subnet_and_pool","lan_prefix":16,"pool_start":"10.2.3.10","pool_end":"10.2.4.200"}` を指定します。
 
 **管理端末が接続できなくなる可能性があります。** 適用前に新しい範囲での接続手段を確認してください。切断中を含む端末一覧、予約、常設転送、UPnP転送のアドレスを照合し、範囲外・不明なら送信しません。予約は配布範囲内に限ります。一覧にない固定IP端末や更新前のリースは保護できません。既定はdry-runです。明示承認後に再照合してPUTを1回だけ送り、関連一覧まで読み戻します。応答が途切れた場合や一覧の変動がある場合は結果不明とし、再送しません。実機書き込みは未検証です。
 

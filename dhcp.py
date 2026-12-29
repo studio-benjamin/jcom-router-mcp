@@ -16,9 +16,10 @@ ADDRESS_FIELDS = {ADDRESS: ("router_ipv4",), MIGRATE: ("router_ipv4", "lan_prefi
 NARROW = "narrow_lan_subnet"
 EXPAND = "expand_lan_subnet"
 NARROW_POOL = "narrow_lan_subnet_and_pool"
-PREFIXES = {NARROW: (16, 24), NARROW_POOL: (16, 24), EXPAND: (8, 16)}
+EXPAND_POOL = "expand_lan_subnet_and_pool"
+PREFIXES = {NARROW: (16, 24), NARROW_POOL: (16, 24), EXPAND: (8, 16), EXPAND_POOL: (8, 16)}
 FIELDS = {**dict.fromkeys(PREFIXES, ("lan_prefix",)),
-          NARROW_POOL: ("lan_prefix", "pool_start", "pool_end"),
+          **dict.fromkeys((NARROW_POOL, EXPAND_POOL), ("lan_prefix", "pool_start", "pool_end")),
           "set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
           "set_dhcp_active": ("active",)}
 PRIVATE = tuple(IPv4Network(prefix) for prefix in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -92,6 +93,10 @@ def pool_bindings(request, catalog, original, expected):
     return snapshots
 
 
+def _valid_response(data):
+    return _valid_object(data) and not {"errors", "errorCode", "failure"}.intersection(data)
+
+
 def _expansion_routes(request, catalog, expected, network):
     overview = request(catalog["wan_get"]["path"], auth=True)
     status, config = wan_connection.state(overview)
@@ -101,7 +106,7 @@ def _expansion_routes(request, catalog, expected, network):
     if (status["ipv4"] != "connected" or not isinstance(v4, dict)
             or type(wan.get("id")) is not int or wan["id"] != 0 or wan.get("switchMode") != "router"
             or wan.get("connectionType") != "static" or v4.get("active") is not True
-            or "error" in wan or wan.get("errors") or wan.get("success", True) is not True
+            or not all(_valid_response(item) for item in (overview, row, wan, v4))
             or not {"address", "subnet", "gateway", "dnsServer1", "dnsServer2"} <= v4.keys()
             or v4.get("dnsAuto") is not False):
         raise ValueError("接続中の単一WANと固定IPv4・DNS設定を確認できません。")
@@ -116,7 +121,7 @@ def _expansion_routes(request, catalog, expected, network):
             raise ValueError("拡大後のLANにWAN側のDNSサーバーが含まれます。")
     operation = "staticroute_list"
     routes = request(supplemental_reads.READS[operation][1], auth=True)
-    if (not isinstance(routes, dict) or "error" in routes
+    if (not _valid_response(routes)
             or supplemental_reads._summary(operation, routes, strict=True)["rule_count"]):
         raise ValueError("静的IPv4経路がある場合はLANを拡大できません。")
     return snapshot([status, config, wan, routes])
@@ -132,14 +137,18 @@ def subnet_bindings(request, catalog, expected, kind, original):
         _, old_start, old_end = _pool(original)
         if not old_start <= start <= end <= old_end or (start, end) == (old_start, old_end):
             raise ValueError("現在の配布範囲の内側に縮小してください。")
-    if kind in (EXPAND, MIGRATE):
+    if kind == EXPAND_POOL:
+        _, old_start, old_end = _pool(original)
+        if not start <= old_start <= old_end <= end or (start, end) == (old_start, old_end):
+            raise ValueError("現在の配布範囲をすべて含む、より広い範囲を指定してください。")
+    if kind in (EXPAND, EXPAND_POOL, MIGRATE):
         records["routing"] = _expansion_routes(request, catalog, expected, network)
         # A stale host outside the current subnet must not become local by accident.
         network, old_start, old_end = _pool(original)
     for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
                "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
-        if isinstance(data, dict) and ("error" in data or data.get("errors") or data.get("success", True) is not True):
+        if isinstance(data, dict) and not _valid_response(data):
             raise ValueError("LANの関連設定を確認できません。")
         records[op] = data
         if op in ("qmode_get", "dmz_get"):
@@ -149,7 +158,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
             continue
         if op in ("reservedip_list", "portforwarding_list"):
             data = data.get("rules") if _valid_object(data) else None
-        if not isinstance(data, list):
+        if not isinstance(data, list) or not all(_valid_response(row) for row in data):
             raise ValueError("LANの関連一覧が不明です。")
         if kind == MIGRATE and op != "devices_list" and data:
             raise ValueError("予約・常設転送・UPnP転送が残っているため移行できません。")
@@ -157,6 +166,8 @@ def subnet_bindings(request, catalog, expected, kind, original):
             ip = _ip(row.get("ipAddress") if isinstance(row, dict) else None)
             if kind == MIGRATE and not old_start <= ip <= old_end:
                 raise ValueError("現在の配布範囲外の端末があるため移行できません。")
+            if kind == EXPAND_POOL and start <= ip <= end and not old_start <= ip <= old_end:
+                raise ValueError("新たに配布する範囲に端末・予約・転送先が含まれています。")
             if kind == NARROW_POOL and old_start <= ip <= old_end and not start <= ip <= end:
                 raise ValueError("既存の端末・予約・転送先が配布範囲から外れます。")
             if (ip not in network or ip in (network.network_address, network.broadcast_address, router)
@@ -168,7 +179,7 @@ def subnet_bindings(request, catalog, expected, kind, original):
 def _lan_form(request, catalog):
     path = catalog[READ]["path"]
     original = request(path, auth=True)
-    if not _valid_object(original):
+    if not _valid_response(original):
         raise ValueError("LAN設定の取得に失敗しました。")
     before = describe(original)
     ipv4 = original["ipv4"]
@@ -275,10 +286,13 @@ def preview(request, catalog, change, capture):
             raise ValueError("操作に対応したLANプレフィックス長を指定してください。")
         if kind in (NARROW, NARROW_POOL) and prefix <= before["prefix_length"]:
             raise ValueError("現在より狭い /16 または /24 を指定してください。")
-        if kind == NARROW_POOL:
+        if kind in (NARROW_POOL, EXPAND_POOL):
             config.update(startIP=change["pool_start"], endIP=change["pool_end"])
+        if kind == NARROW_POOL:
             warnings.append("サブネットとDHCP配布範囲を同時に縮小します。配布可能なアドレス数が減ります。")
-        if kind == EXPAND:
+        if kind == EXPAND_POOL:
+            warnings.append("DHCP配布範囲も広げます。新しい配布範囲に一覧外の固定IP端末がないことを確認してください。")
+        if kind in (EXPAND, EXPAND_POOL):
             first = _ip(ipv4["ipAddress"]).packed[0]
             if first != 10 and not (first == 172 and prefix == 16):
                 raise ValueError("管理画面で選択できないサブネットです。")

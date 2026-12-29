@@ -373,6 +373,59 @@ class ExpansionTests(MockRouterCase):
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(len(self.writes), 1)
 
+    def test_expand_pool_mcp_one_write(self):
+        self.after[LAN]["ipv4"]["dhcp"].update(startIP="10.2.3.10", endIP="10.2.4.200")
+        first, last = self.perform(kind=dhcp.EXPAND_POOL, pool_start="10.2.3.10", pool_end="10.2.4.200")
+        self.assertNotIn("10.2.4.", str((first, last)))
+        proposed = json.loads(first["content"][0]["text"])["after_proposed"]
+        self.assertEqual((proposed["prefix_length"], proposed["address_count"]), (16, 447))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (self.wan, self.routes, R, F, UPNP, DEVICES):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_expand_pool_cli_gates_and_unexpected_readback(self):
+        args = ["apply-setting", dhcp.EXPAND_POOL, *ROUTER, "--lan-prefix", "16",
+                "--pool-start", "10.2.3.10", "--pool-end", "10.2.4.200"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", "--http"])[0], 0)
+        self.assertFalse(self.writes)
+        code, report = self.launch(args + [ENABLE, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(report["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_expand_pool_reject_shift_unchanged_and_overlap(self):
+        for start, end in (("10.2.3.10", "10.2.3.200"), ("10.2.3.11", "10.2.4.200"),
+                           ("10.2.3.1", "10.2.4.200"), ("10.2.3.10", "10.3.4.200")):
+            self.assertTrue(self.perform(kind=dhcp.EXPAND_POOL, pool_start=start, pool_end=end)[0]["isError"])
+        for path in (DEVICES, R, F, UPNP):
+            old = self.data[path]
+            rows = [dict(ipAddress="10.2.3.210", connected=False)]
+            self.data[path] = {"rules": rows} if path in (R, F) else rows
+            self.assertTrue(self.perform(kind=dhcp.EXPAND_POOL, pool_start="10.2.3.10",
+                                         pool_end="10.2.4.200")[0]["isError"])
+            self.data[path] = old
+        self.assertFalse(self.writes)
+
+    def test_expand_pool_reject_ambiguous_responses(self):
+        for path in (LAN, "/network/wan", self.wan, self.routes, R, F, DEVICES):
+            old = self.data[path]
+            self.data[path] = ([dict(ipAddress="10.2.3.11", failure=True)] if path == DEVICES
+                               else dict(old, errorCode=1))
+            self.assertTrue(self.perform(kind=dhcp.EXPAND_POOL, pool_start="10.2.3.10",
+                                         pool_end="10.2.4.200")[0]["isError"])
+            self.data[path] = old
+        self.assertFalse(self.writes)
+
+    def test_expand_pool_route_drift(self):
+        self.stale[self.routes] = {"list": [{"id": 1}]}
+        first, last = self.perform(kind=dhcp.EXPAND_POOL, pool_start="10.2.3.10", pool_end="10.2.4.200")
+        self.assertIn("preview_only", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_restricted_prefixes(self):
         for value in (True, "16", 24, 16.0, 12):
             self.assertTrue(self.perform(lan_prefix=value)[0]["isError"])

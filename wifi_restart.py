@@ -101,9 +101,11 @@ def preview(request, catalog, change, capture):
     targets = ssid_impact(overview, lists, [index] if single else range(len(overview)))
     if not any(row["active"] for row in targets):
         raise ValueError("対象の有効な無線インターフェースを確認できません。")
+    connected = _connected_rows(request, catalog, overview, targets)
     if capture is not None:
-        capture.update(endpoint=f"/wifi/{index}/restart" if single else "/wifi/all/restart", original=original)
-    return {"kind": change["kind"], "before": {"interfaces": overview},
+        capture.update(endpoint=f"/wifi/{index}/restart" if single else "/wifi/all/restart",
+                       original=original, connection_summary=snapshot(connected))
+    return {"kind": change["kind"], "before": {"interfaces": overview, "connected_rows": connected},
             "after_proposed": {"restart_interfaces": targets}, "status": "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False,
             "write_verified_on_device": False, "restart_verified": False,

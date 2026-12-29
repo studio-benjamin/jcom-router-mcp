@@ -1061,7 +1061,7 @@ python3 jcom_router.py preview-setting restart_wifi_all --router 192.168.1.1
 
 この照会では端末一覧も1回取得します。`panels.restart_impact.connected_rows.selected` は選択した帯域ごとに接続中の行数をメイン（`primary`）、ゲスト（`guest`）、種別不明（`unknown`）に分けます。帯域名は完全一致で照合します。例えば `5gl` と `5gh` は `5g` に合算しません。一覧全体で有線と判定できず、どの帯域とも一致しない接続行は `unmatched_connected`、接続状態が不明な行は `unknown_status` に示します。端末一覧を取得できない場合は `connected_rows` が `null` になります。端末名・アドレスは返しません。
 
-単一帯域・全帯域のプレビューでも `after_proposed.restart_interfaces` に対象ごとの無線の有効状態（`active`）、メインSSIDの有効状態（`primary_active`）、有効なゲスト番号（`active_guest_indices`）、その他のSSID数（`other_ssid_count`）を表示します。これらは保存設定で、接続中の端末数や再接続の可否は分かりません。対象の番号0がメインSSIDであることと有効状態を確認できない場合は承認に進めません。
+単一帯域・全帯域のプレビューでも `after_proposed.restart_interfaces` に対象ごとの無線の有効状態（`active`）、メインSSIDの有効状態（`primary_active`）、有効なゲスト番号（`active_guest_indices`）、その他のSSID数（`other_ssid_count`）を表示します。接続状況は別途 `before.connected_rows` に上記と同じ形式で集計します。取得できない場合は `null` です。MCPの承認時に集計値や取得可否が変わると送信を中止します。同数の端末の入れ替わりや再接続の可否は判定できません。対象の番号0がメインSSIDであることと有効状態を確認できない場合は承認に進めません。
 
 MCPの `preview_router_setting` では、単一帯域なら `{"kind":"restart_wifi_interface","interface_id":1}`、全帯域なら `{"kind":"restart_wifi_all"}` を指定します。任意の複数帯域をまとめて再起動する操作は未対応です。ルーターモードに限り、WPS受付中や対象の有効状態が確認できない場合は中止します。
 

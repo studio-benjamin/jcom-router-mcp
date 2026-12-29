@@ -31,6 +31,35 @@ class Tests(MockRouterCase):
             self.assertTrue(self.run_action(ALL)[0]["isError"])
         self.assertFalse(self.writes)
 
+    def test_preview_client_counts_cli_mcp(self):
+        device = dict(connected=True, name="private-client", interface="5g", networkType="guest")
+        self.data["/gateway/devices"] = [device, dict(device, interface="2.4g", networkType="primary")]
+        code, cli = self.launch(["preview-setting", ALL["kind"], *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("preview_router_setting", ONE))
+        single = json.loads(reply["content"][0]["text"])
+        counts = [dict(interface_id=0, primary=1, guest=0, unknown=0),
+                  dict(interface_id=1, primary=0, guest=1, unknown=0)]
+        self.assertEqual(cli["before"]["connected_rows"]["selected"], counts)
+        self.assertEqual(single["before"]["connected_rows"]["selected"], counts[1:])
+        self.assertNotIn("private-client", str((cli, single)))
+        self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 2)
+        self.assertFalse(self.writes)
+
+    def test_client_count_drift_invalidates_approval(self):
+        self.data["/gateway/devices"] = []
+        self.stale["/gateway/devices"] = [dict(connected=True, interface="5g", networkType="guest")]
+        first, second, replay = self.run_action()
+        self.assertIn("preview_id", first["content"][0]["text"])
+        self.assertTrue(second["isError"] and replay["isError"])
+        self.assertFalse(self.writes)
+
+    def test_missing_client_counts_are_not_zero_in_preview(self):
+        self.data["/gateway/devices"] = None
+        report = self.launch(["preview-setting", ALL["kind"], *ROUTER])[1]
+        self.assertIsNone(report["before"]["connected_rows"])
+        self.assertFalse(self.writes)
+
     def test_single_mcp(self):
         first, second, replay = self.run_action()
         preview = json.loads(first["content"][0]["text"])
@@ -212,10 +241,12 @@ class Tests(MockRouterCase):
         self.assertEqual(len(self.writes), 1)
 
     def test_approval_redaction(self):
-        request = Mock(side_effect=[BANDS, MODE, WPS, RADIO, SSIDS, RADIO, SSIDS])
+        request = Mock(side_effect=[BANDS, MODE, WPS, RADIO, SSIDS, RADIO, SSIDS,
+                                    [dict(connected=True, name="private-client", interface="5g")]])
         session = ChangeSession()
         result = session.evaluate(request, ALL, "2.1.5")
-        self.assertNotIn("private-label", repr((result, vars(session.pending[3]))))
+        for private in ("private-label", "private-client"):
+            self.assertNotIn(private, repr((result, vars(session.pending[3]))))
 
     def test_coverage(self):
         ops = {r["name"]: r["status"] for r in coverage("wifi")["operations"]}

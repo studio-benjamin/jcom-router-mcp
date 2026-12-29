@@ -131,7 +131,9 @@ def _setting_plan(change, data):
     if kind in wps.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])
     if kind == channel_usage.ACTION or kind in wifi_restart.ACTIONS:
-        return Plan(data["endpoint"], "POST", {}, CATALOG["interface_get"]["path"], data["original"], {}, [])
+        # Compare client counts at approval only. A restart can disconnect clients.
+        identity = [data["connection_summary"]] if kind in wifi_restart.ACTIONS else []
+        return Plan(data["endpoint"], "POST", {}, CATALOG["interface_get"]["path"], data["original"], {}, identity)
     if kind in link_diagnostics.ACTIONS:
         return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
     if kind in wan_settings.FIELDS:

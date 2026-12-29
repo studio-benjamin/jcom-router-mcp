@@ -2,9 +2,12 @@
 from copy import deepcopy
 from urllib.parse import urlencode
 
+import remote_rules
+from state_snapshot import snapshot
 import wireless
 
 READ = "networkOption_get"
+DISABLE = "disable_remote_management"
 VPN = {"ipsec": "ipsecPassthrough", "pptp": "pptpPassthrough", "l2tp": "l2tpPassthrough"}
 SWITCHES = {
     "set_wan_ping_blocking": ("wanBlocking", "WAN側からのPing応答と死活監視に影響します。"),
@@ -21,9 +24,29 @@ def _flag(data, key):
 
 def describe(data):
     remote = data.get("remoteAccess") if isinstance(data, dict) else None
-    return {"vpn_passthrough": {name: _flag(data, key) for name, key in VPN.items()},
-            "remote_access": _flag(remote, "active"), "wan_ping_blocked": _flag(data, "wanBlocking"),
-            "multicast": _flag(data, "multicast"), "icmpv6_blocked": _flag(data, "icmpv6Blocking")}
+    result = {"vpn_passthrough": {name: _flag(data, key) for name, key in VPN.items()},
+              "remote_access": _flag(remote, "active"), "wan_ping_blocked": _flag(data, "wanBlocking"),
+              "multicast": _flag(data, "multicast"), "icmpv6_blocked": _flag(data, "icmpv6Blocking")}
+    if isinstance(data, dict):
+        if "secureAccess" in data:
+            result["secure_access"] = _flag(data["secureAccess"], "active")
+        for key, field in (("natTcpTimer", "nat_tcp_timer"), ("natUdpTimer", "nat_udp_timer")):
+            if type(data.get(key)) is int and data[key] > 0:
+                result[field] = data[key]
+    return result
+
+
+def _validate_options(data):
+    flags = {*VPN.values(), "multicast", "wanBlocking", "icmpv6Blocking"}
+    timers = {"natTcpTimer", "natUdpTimer"}
+    remote = data.get("remoteAccess") if isinstance(data, dict) else None
+    # Unlike the browser, never fill missing fields with defaults on a whole-form PUT.
+    if (not isinstance(remote, dict) or set(remote) != {"active", "port"}
+            or _flag(remote, "active") is None or type(remote["port"]) is not int
+            or not 1 <= remote["port"] <= 65535 or set(data) != flags | timers | {"remoteAccess"}
+            or any(_flag(data, k) is None for k in flags)
+            or any(type(data[k]) is not int or data[k] <= 0 for k in timers)):
+        raise ValueError("ネットワーク詳細の全項目を確認できないため変更できません。")
 
 
 def preview(request, path, change, capture):
@@ -40,16 +63,7 @@ def preview(request, path, change, capture):
     else:
         raise ValueError("ネットワーク詳細の引数が不正です。")
     data = request(path, auth=True)
-    flags = {*VPN.values(), "multicast", "wanBlocking", "icmpv6Blocking"}
-    timers = {"natTcpTimer", "natUdpTimer"}
-    remote = data.get("remoteAccess") if isinstance(data, dict) else None
-    # Unlike the browser, never fill missing fields with defaults on a whole-form PUT.
-    if (not isinstance(remote, dict) or set(remote) != {"active", "port"}
-            or _flag(remote, "active") is None or type(remote["port"]) is not int
-            or not 1 <= remote["port"] <= 65535 or set(data) != flags | timers | {"remoteAccess"}
-            or any(_flag(data, k) is None for k in flags)
-            or any(type(data[k]) is not int or data[k] <= 0 for k in timers)):
-        raise ValueError("ネットワーク詳細の全項目を確認できないため変更できません。")
+    _validate_options(data)
     expected = deepcopy(data)
     expected[key] = change["active"]
     if capture is not None:
@@ -67,7 +81,7 @@ def _check_panel(operation, data):
         return {"bands": wireless.interfaces(data)}
     if operation == READ:
         info = describe(data)
-        return {key: info[key] for key in ("remote_access", "wan_ping_blocked")}
+        return {key: info[key] for key in ("remote_access", "secure_access", "wan_ping_blocked") if key in info}
     if operation in ("dmz_get", "upnp_get"):
         return {"active": _flag(data, "active")}
     if operation in ("porttriggering_list", "portforwarding_list"):
@@ -127,3 +141,66 @@ def account_status(request, firmware, username):
     else:
         unavailable.extend(ACCOUNT_READS)
     return {"panels": panels, "unavailable": unavailable, "changes_applied": False}
+
+
+def _management_state(request, catalog):
+    data = request(catalog[READ]["path"], auth=True)
+    if not isinstance(data, dict):
+        raise ValueError("リモート管理の応答形式が不明です。")
+    # The remote-access dialog and network options export different full forms.
+    # Never synthesize a missing port, timer or flag, or silently drop a field.
+    if "secureAccess" in data:
+        flags = {*VPN.values(), "multicast", "wanBlocking"}
+        if set(data) != flags | {"remoteAccess", "secureAccess"} or any(_flag(data, k) is None for k in flags):
+            raise ValueError("リモート管理の全項目を確認できません。")
+        for key in ("remoteAccess", "secureAccess"):
+            entry = data[key]
+            if (_flag(entry, "active") is None or set(entry) != {"active", "port"}
+                    or type(entry["port"]) is not int or not 1 <= entry["port"] <= 65535):
+                raise ValueError("リモート管理の接続方式とポートを確認できません。")
+    else:
+        _validate_options(data)
+    allowed = request(catalog[remote_rules.READ]["path"], auth=True)
+    remote_rules.describe(allowed)
+    return data, snapshot(allowed)
+
+
+def preview_disable(request, catalog, capture):
+    data, allowed = _management_state(request, catalog)
+    expected = deepcopy(data)
+    for key in ("remoteAccess", "secureAccess"):
+        if key in expected:
+            expected[key]["active"] = False
+    if capture is not None:
+        capture.update(endpoint=catalog[READ]["path"], method="PUT", body=expected,
+                       original=snapshot([data, allowed]), expected=snapshot([expected, allowed]))
+    def status(options):
+        info = describe(options)
+        return {key: info[key] for key in ("remote_access", "secure_access") if key in info}
+    return dict(kind=DISABLE, before=status(data), after_proposed=status(expected),
+                status="already_configured" if expected == data else "preview_only",
+                changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
+                warnings=["WAN側の管理接続が切れます。LAN側から操作してください。管理画面には再起動の確認が出ます。"
+                          "この操作から再起動要求は送信しません。"])
+
+
+def execute_disable(request, catalog, plan, result):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None, external_reachability_tested=False)
+    accepted = False
+    try:
+        reply = request(plan.path, plan.body, auth=True, method="PUT")
+        result["write_response_received"] = True
+        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+                    and reply.get("success", True) is True)
+    except RuntimeError:
+        pass
+    try:
+        result["settings_match"] = snapshot(_management_state(request, catalog)) == plan.expected
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("結果不明です。再送せずLAN側の管理画面で確認してください。")
+    return result

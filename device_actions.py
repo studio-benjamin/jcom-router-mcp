@@ -14,11 +14,12 @@ import service_account
 import dlna
 import anonymous_sharing
 import operation_mode
+import network_options
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
+NO_ARGUMENTS = (*FIXED, network_options.DISABLE, *device_upload.PATHS, *service_account.ACTIONS, wifi_defaults.ALL, wifi_defaults.RESTORE, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP, private_export.OPENVPN)
 ACTIONS = (*NO_ARGUMENTS, *wifi_schedule.FIELDS, *guest_edit.FIELDS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -50,6 +51,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
     device = identity(about)
     if capture is not None:
         capture["identity"] = snapshot([device, username])
+    if kind == network_options.DISABLE:
+        return network_options.preview_disable(request, catalog, capture)
     if kind in wifi_schedule.FIELDS:
         return wifi_schedule.preview(request, supplemental_reads.READS[wifi_schedule.READ][1], change, capture)
     if kind in guest_edit.FIELDS:
@@ -89,6 +92,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
+    if result["kind"] == network_options.DISABLE:
+        return network_options.execute_disable(request, catalog, plan, result)
     if result["kind"] in wifi_schedule.FIELDS:
         return wifi_schedule.execute(request, plan, result, captured["schedule_table"])
     if result["kind"] in service_account.ACTIONS:

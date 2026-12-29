@@ -56,6 +56,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `DDNS` の有効状態と接続状態を区別する。既存設定の切替はHTTPSで `set_ddns_active` と `active` を指定する。有効化による外部へのIP通知や無効化による更新停止、既存認証項目をルーターに再送信する点を伝え、個別承認を得る。認証情報を求めない。読み戻しからDNS更新成功を断定しない。実機書込未検証。
 - `set_dmz` は広範な外部着信のリスクを伝え、対象端末を明示して承認を得る。有効化・転送先変更は `active=true` と `lan_ipv4` を指定し、接続中かつ既存DHCP予約と一致する端末だけに限る。無効化は `active=false` だけを指定する。外部接続停止の可能性を説明する。自動で予約を追加しない。実機書込未検証。
 - `set_wan_ping_blocking`、`set_icmpv6_blocking` は `active=true` で遮断、`set_multicast` は同じ指定で配信を有効にする。監視・IPv6通信・配信への影響とネットワーク詳細全体の送信を説明し、個別承認を得る。
+- `disable_remote_management` は実機書込未検証。WAN側の管理接続を停止し、HTTPS管理項目がある専用形式では両方を停止する。管理画面の再起動確認と通信断の可能性を説明し、LAN側から復旧できることを確認する。HTTPS、通常の変更許可、起動時の `--enable-device-action disable_remote_management` とプレビュー後の個別承認が必要。許可元とポートを保持し、再起動や失敗時の再送は行わない。NATタイマーは読み取りのみ。
 - `REMOTE_ACCESS` の `allow_any` は「すべての接続を許可」。管理自体の有効状態と区別する。管理が無効な場合に限り、`restrict_remote_access` で全端末許可を解除できる。制限中は `add_remote_allow_rule`、`edit_remote_allow_rule`、`delete_remote_allow_rule` を使える。追加・編集には `remote_start` と任意の `remote_end`、編集・削除には `rule_id` が必要。許可元IPを出力せず、将来の接続範囲への影響を説明して個別承認を得る。実機書込未検証。
 - VPNパススルーは `NETWORK` で設定を確認し、`set_vpn_passthrough` に `vpn`（ipsec、pptp、l2tp）と `active` を指定する。ネットワーク詳細全体を送信する点とVPN切断の可能性を伝える。
 - ALGは `alg_get` で状態を確認し、`preview_router_setting` の `set_alg` に `service`（ftp、tftp、sip、ipsec）と `active` を指定する。1件の変更でも一覧全体を送信するため、電話やVPNなどへの影響を説明し、未知の項目や差分がある場合は中止する。

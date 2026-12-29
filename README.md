@@ -788,6 +788,18 @@ MCPでは `preview_router_setting` に `{"kind":"set_ddns_active","active":false
 - 有効化・転送先変更の差分確認には `--active on --target 192.168.1.20` を使います。MCPでは `active=true` と `lan_ipv4` を指定します。対象はLAN内で接続中の端末に限り、DHCPが有効で既存予約のIPv4・MAC・端末IDが一意に一致する必要があります。予約は作成・変更しません。
 - 明示承認後のapplyは再照合し、PUTを1回送信してDMZ設定を読み戻します。有効化時は端末と予約も再照合します。外部からの到達性は検証しません。不一致時は再送せず管理画面で確認してください。
 
+### リモート管理の停止（実験機能・実機書込未検証）
+
+`disable_remote_management` はWAN側の管理接続を無効にします。管理画面には再起動の確認が出ます。通信が切れる場合があるため、LAN側で復旧できることを確認してください。この操作から再起動要求は送りません。
+
+```sh
+python3 jcom_router.py preview-setting disable_remote_management --router 192.168.1.1
+```
+
+MCPでは `preview_router_setting` に `kind=disable_remote_management` だけを指定します。管理画面のネットワーク詳細形式は `remoteAccess`、リモート管理専用形式は `remoteAccess` と `secureAccess` の両方を停止します。どちらの形式にも一致しない場合は送信しません。ポートと許可元一覧は保持します。
+
+既定はdry-runです。HTTPS、`--enable-experimental-changes`、起動時の `--enable-device-action disable_remote_management` が必要です。CLIは `apply-setting` と `--confirm`、対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。設定と許可元を再確認し、PUTを1回送信して両方を読み戻します。外部からの到達性は検査しません。応答不明や想定外の差分があれば再送せずLAN側で確認してください。
+
 ### リモート管理の許可元（実験機能・実機書込未検証）
 
 `screen REMOTE_ACCESS` またはMCPの `read_router_screen` に `{"screen":"REMOTE_ACCESS"}` を指定すると、許可元ルールの番号・IPバージョン・範囲指定の有無と登録上限を確認できます。`allow_any=true` は管理画面の「すべての接続を許可」を表します。リモート管理自体の有効状態は `networkOption_get.remote_access` で別に確認します。
@@ -818,6 +830,8 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 `set_wan_ping_blocking` と `set_icmpv6_blocking` の `active=true` はそれぞれWAN側のPing遮断とICMPv6遮断を有効にします。監視やIPv6通信に影響する可能性があります。`set_multicast` はマルチキャストの有効・無効を切り替えます。CLIでは例として `python3 jcom_router.py preview-setting set_multicast --router 192.168.1.1 --active on` で差分を確認できます。
 
 `NETWORK` 画面でIPsec、PPTP、L2TPの通過設定を確認できます。例えば `python3 jcom_router.py preview-setting set_vpn_passthrough --router 192.168.1.1 --vpn ipsec --active on` はIPsecだけの変更案を表示します。変更によってVPN接続が切れる可能性があります。
+
+`networkOption_get` は取得できた正の整数のNATタイマーを `nat_tcp_timer` と `nat_udp_timer` に元の値で表示します。入力可能な範囲は未確認のため変更には対応していません。
 
 管理画面はネットワーク詳細を一括送信します。リモート管理やNATタイマーなどを維持できない場合や承認後に値が変わった場合は送信しません。送信後は全項目を照合します。実機書き込みは未検証です。VPNサーバーやクライアントの設定変更は未対応です。
 
@@ -1083,7 +1097,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・SSID別アクセス制御・無線詳細の照会、チャネル測定と共有結果の集計、SSID別アクセス制御ルールの個別削除、Wi-Fi停止予定の追加・編集・個別削除、ゲストSSIDの個別削除・無効な認証なしゲストの名前変更・非表示・端末間分離、ゲストと無線の有効切替、Wi-Fiの単一帯域・全帯域再起動、単一帯域の設定復元・Wi-Fi全体の初期化・Wi-Fi復元要求、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。メインや認証付きゲストのSSID名変更、パスワード変更、WPSのPIN方式など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | IPv4・IPv6静的経路の個別削除、CLI・MCPで常設転送とIP予約の追加・限定編集・削除、既存DDNS・UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | OpenVPN設定保存、VPN用利用者の追加・個別削除、IPv4・IPv6アクセス制御の個別削除、リモート管理の許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、IPv4詳細ルールと保護者設定の共通ルールの個別削除、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | OpenVPN設定保存、VPN用利用者の追加・個別削除、IPv4・IPv6アクセス制御の個別削除、リモート管理の停止・許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、IPv4詳細ルールと保護者設定の共通ルールの個別削除、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有用利用者の追加・個別削除、USB取り外し、既存の匿名共有の切替、DLNAの有効化・無効化・再スキャンは共通コードに基づく実験対応。その他の共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

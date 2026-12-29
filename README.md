@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・動的DNS・日時・ログ抽出・設定やログの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fiの切替と削除・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェアの更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・保護者制限・端末名・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・動的DNS・日時・ログ抽出・設定・ログ・保護者向けレポートの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fiの切替と削除・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェアの更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・保護者制限・端末名・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・実機応答確認済み60件と実験的な追加照会21件の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -158,7 +158,7 @@ MCPは `preview_router_setting` に `kind=eject_usb` と `usb_id` を指定し�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り37、認証処理3、実験的な新規追加11、実験的な既存設定変更60、実験的な操作20（設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認87です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り37、認証処理3、実験的な新規追加11、実験的な既存設定変更60、実験的な操作21（保護者向けレポート保存、設定バックアップ・ログ保存、USB取り外し、DLNA再スキャン、単一帯域の設定復元・Wi-Fi全体の初期化、WAN接続・切断、本体再起動・工場出荷時への初期化、Wi-Fi単一帯域・全帯域の再起動、端末起動要求・Ping開始と停止・経路診断・無線チャネル測定・ファームウェア更新確認・WPS受付開始と取消）、未確認86です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -237,7 +237,7 @@ python3 jcom_router.py screen CAPTCHA --router 192.168.1.1
 python3 jcom_router.py screen CHANGE_PASSWORD --router 192.168.1.1
 ```
 
-MCPの `read_router_screen` では `{"screen":"REPORTS","report_type":"services","period":"last_week"}` のように指定します。次の引数はREPORTS専用です。
+MCPの `read_router_screen` では `{"screen":"REPORTS","report_type":"services","period":"last_week"}` のように指定します。画面照会では次の引数はREPORTS専用です。
 
 - `report_type` は all（既定）、sites、services、devices から選びます。
 - `period` は today（既定）、yesterday、last_week、last_month、last_90_days から選びます。
@@ -317,7 +317,7 @@ python3 jcom_router.py preview-setting set_log_filter --router 192.168.1.1 --fac
 
 NTPが有効なときだけ同期先を変更できます。管理画面で番号と同期先を照合してください。独自の夏時間開始・終了日があるときは日時設定を送信しません。時刻の進みとログ本文の増減は設定の照合から除外します。ログの消去は未対応です。
 
-### 設定バックアップとログ保存（実験機能・実機未検証）
+### 設定バックアップ・ログ・保護者向けレポートの保存（実験機能・実機未検証）
 
 **保存ファイルには認証情報や通信履歴が含まれる可能性があります。** ファイルをチャットや公開リポジトリに添付しないでください。実行ユーザーのホームに保存するため、同期やバックアップの対象範囲も確認してください。
 
@@ -325,10 +325,13 @@ NTPが有効なときだけ同期先を変更できます。管理画面で番�
 |---|---|---|
 | `export_router_backup` | ルーターの設定バックアップ。復元は未対応 | `jcom-backup-<ランダム文字列>.bin` |
 | `export_router_log` | 現在の抽出条件でルーターが生成するログ。抽出条件は変更しません | `jcom-log-<ランダム文字列>.bin` |
+| `export_parental_report` | 指定した種類・期間の保護者向けレポート。閲覧履歴や端末情報を含む可能性があります | `jcom-report-<ランダム文字列>.bin` |
 
-既定はdry-runです。CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名だけを指定します。生成・保存にはHTTPS、`--enable-experimental-changes`、起動時に対象を指定する `--enable-device-action` が必要です。CLIでは `apply-setting` で `--confirm` と対話入力 `APPLY`、MCPでは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
+既定はdry-runです。CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名を指定します。レポート保存時は種類と期間の両方が必須です。例えばCLIは `preview-setting export_parental_report --report-type services --period last_week` に接続先を指定し、MCPは `{"kind":"export_parental_report","report_type":"services","period":"last_week"}` を指定します。プレビューではレポートを生成しません。
 
-承認後に機器と利用者を再照合し、ログの場合は抽出条件も照合します。生成要求はPOST 1回、応答に含まれる同一ルーター上のファイル取得はGET 1回までです。外部URL、リダイレクト、APIパス、未対応のファイル名や形式、16 MiBを超えるデータは拒否し、失敗時は再送しません。保存先の指定や既存ファイルの上書きはできません。
+生成・保存にはHTTPS、`--enable-experimental-changes`、起動時に対象を指定する `--enable-device-action` が必要です。CLIでは `apply-setting` で `--confirm` と対話入力 `APPLY`、MCPでは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
+
+承認後に機器と利用者を再照合し、ログの場合は抽出条件も照合します。保存要求はPOST 1回、応答に含まれる同一ルーター上のファイル取得はGET 1回までです。保護者向けレポートは保存直前に照会用POSTで1回集計し、失敗時は保存しません。管理画面と同じくレポートのファイル取得には認証トークンを付けません。保存要求には集計IDがないため、他の管理者による同時集計は避け、保存後に内容を確認してください。外部URL、リダイレクト、APIパス、未対応のファイル名や形式、16 MiBを超えるデータは拒否し、失敗時は再送しません。保存先の指定や既存ファイルの上書きはできません。
 
 `private_file_saved` はローカルに新規ファイルを作成したことを示します。権限は所有者のみ読み書き可能な0600です。応答には保存名とバイト数を含み、本文やルーターが返したパスは表示しません。内容の正しさや復元可能性は未確認です。
 

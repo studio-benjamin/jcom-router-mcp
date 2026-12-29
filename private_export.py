@@ -7,16 +7,22 @@ import tempfile
 import urllib.request
 
 import system_settings
+import screen_queries
 from state_snapshot import snapshot
 
 BACKUP = "export_router_backup"
 LOG = "export_router_log"
-PATHS = {BACKUP: "/gateway/backup", LOG: "/service/log/save"}
+REPORT = "export_parental_report"
+PATHS = {BACKUP: "/gateway/backup", LOG: "/service/log/save", REPORT: "/security/parentalControl/save"}
 LIMIT = 16 * 1024 * 1024
 
 
-def preview(request, catalog, kind, capture):
+def preview(request, catalog, change, capture):
+    kind = change["kind"]
     before = {"device_identified": True}
+    if kind == REPORT:
+        before = {k: change[k] for k in ("report_type", "period")}
+        screen_queries.validate("REPORTS", before)
     if kind == LOG:
         data = request(catalog["log_get"]["path"], auth=True)
         before = system_settings.summary(system_settings.settings("log_get", data))
@@ -30,7 +36,7 @@ def preview(request, catalog, kind, capture):
 
 
 def _save(kind, data):
-    prefix = "jcom-backup-" if kind == BACKUP else "jcom-log-"
+    prefix = {BACKUP: "jcom-backup-", LOG: "jcom-log-", REPORT: "jcom-report-"}[kind]
     fd, path = tempfile.mkstemp(prefix=prefix, suffix=".bin", dir=Path.home())
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -49,7 +55,9 @@ def download(router, kind, path):
             or path.lower().startswith("/api/")
             or not path.lower().endswith((".bin", ".cfg", ".conf", ".dat", ".bak", ".zip", ".gz", ".tar", ".log", ".txt", ".csv"))):
         raise ValueError("ファイルの取得先を確認できません。")
-    req = urllib.request.Request("https://" + router.gateway + path, headers={"Access-Token": router.token})
+    # The REPORTS UI downloads the generated file without an access token.
+    headers = {} if kind == REPORT else {"Access-Token": router.token}
+    req = urllib.request.Request("https://" + router.gateway + path, headers=headers)
     with router.opener.open(req, timeout=8) as response:
         if response.status != 200:
             raise ValueError("ファイルを取得できません。")
@@ -57,7 +65,7 @@ def download(router, kind, path):
         if not response.headers.get("Content-Type"):
             raise ValueError("ファイル形式が不明です。")
         mime = response.headers.get_content_type()
-        if mime not in ("application/octet-stream", "application/binary", "text/plain", "application/zip",
+        if mime not in ("text/csv", "application/octet-stream", "application/binary", "text/plain", "application/zip",
                         "application/gzip", "application/x-gzip", "application/x-tar"):
             raise ValueError("ファイル形式を確認できません。")
         data = response.read(LIMIT + 1)
@@ -75,7 +83,14 @@ def execute(request, plan, result, fetch):
     result.update(status="write_outcome_uncertain", write_attempted=True, write_response_received=False,
                   file_saved=False, contents_verified=False)
     try:
-        reply = request(plan.path, {}, auth=True, method="POST")
+        body = {}
+        if result["kind"] == REPORT:
+            result["save_requested"] = False
+            result["summary"] = screen_queries.generate_report(request, **result["before"])
+            # The save wrapper receives no data argument from the REPORTS screen.
+            body = None
+            result["save_requested"] = True
+        reply = request(plan.path, body, auth=True, method="POST")
         result["write_response_received"] = True
         if "error" in reply or reply.get("errors") or reply.get("success", True) is not True:
             raise ValueError

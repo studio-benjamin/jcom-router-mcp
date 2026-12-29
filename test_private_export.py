@@ -10,6 +10,9 @@ from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, 
 from test_system_settings import FILTER, LOG
 
 FLAG = "--enable-device-action"
+GENERATE = "/security/parentalControl/generate"
+SAVE = "/security/parentalControl/save"
+SCOPE = {"report_type": "services", "period": "last_week"}
 
 
 class Tests(MockRouterCase):
@@ -30,12 +33,14 @@ class Tests(MockRouterCase):
         self.mime = "application/octet-stream"
         self.status = 200
         self.length = len(self.content)
+        self.report = {"report": [{"status": 1, "device": "private-label"}]}
+        self.fail_stage = None
 
     def transport(self, req, timeout):
         if "/api/v1/" not in req.full_url:
             self.assertEqual(req.get_method(), "GET")
             self.assertEqual(req.full_url, "https://" + ROUTER[1] + self.path)
-            self.assertEqual(req.get_header("Access-token"), "fake-token")
+            self.assertEqual(req.get_header("Access-token"), None if self.writes[-1][1] == SAVE else "fake-token")
             self.downloads.append(req.full_url)
             if self.content is None:
                 raise TimeoutError
@@ -45,6 +50,13 @@ class Tests(MockRouterCase):
             reply.headers["Content-Length"] = str(self.length)
             reply.status = self.status
             return reply
+        for stage in (GENERATE, SAVE):
+            if req.full_url.endswith(stage):
+                self.assertEqual(req.get_header("Access-token"), "fake-token")
+                self.writes.append((req.get_method(), stage, None if req.data is None else json.loads(req.data)))
+                if stage == self.fail_stage:
+                    raise TimeoutError
+                return io.BytesIO(json.dumps(self.report if stage == GENERATE else self.reply).encode())
         response = super().transport(req, timeout)
         if any(req.full_url.endswith(path) for path in export.PATHS.values()):
             return io.BytesIO(json.dumps(self.reply).encode())
@@ -123,3 +135,50 @@ class Tests(MockRouterCase):
             result = json.loads(self.run_export()[1]["content"][0]["text"])
         self.assertFalse(result["file_saved"])
         self.assertFalse(list(self.home.iterdir()))
+
+    def test_report_mcp(self):
+        self.path = "/files/private-label.csv"
+        self.mime = "text/csv"
+        self.reply = {"path": self.path}
+        first, second, replay = self.run_export(export.REPORT, **SCOPE)
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["before"], SCOPE)
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        result = json.loads(second["content"][0]["text"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(result["summary"]["blocked"]["services"], 1)
+        self.assertEqual(self.writes, [("POST", GENERATE, {"type": 2, "period": 2}), ("POST", SAVE, None)])
+        self.assertEqual(len(self.downloads), 1)
+        self.assertTrue(result["filename"].startswith("jcom-report-"))
+        path = self.home / result["filename"]
+        self.assertEqual(path.read_bytes(), self.content)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_report_cli(self):
+        args = ["apply-setting", export.REPORT, *ROUTER, "--report-type", "sites", "--period", "today"]
+        for flags in ([], [ENABLE, FLAG, export.REPORT], [FLAG, export.REPORT, "--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        for flags in ([], [FLAG, export.LOG], [FLAG, export.REPORT, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm"] + flags)[0], 0)
+        self.assertFalse(self.writes or self.downloads)
+        code, result = self.launch(args + [ENABLE, FLAG, export.REPORT, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertTrue(result["file_saved"])
+        self.assertEqual(self.writes, [("POST", GENERATE, {"type": 1, "period": 0}), ("POST", SAVE, None)])
+
+    def test_report_scope_required(self):
+        for args in ({}, {"period": "today"}, {"report_type": "sites"}, dict(SCOPE, period="invalid"),
+                     dict(SCOPE, report_type=True), dict(SCOPE, path="/files/test.csv")):
+            self.assertTrue(self.run_export(export.REPORT, **args)[0]["isError"])
+        self.assertFalse(self.writes or self.downloads)
+
+    def test_report_failure_never_reuses_old_file(self):
+        for self.fail_stage, self.report, count in ((GENERATE, {}, 1), (SAVE, {"report": []}, 2),
+                                                    (None, {"report": [], "error": "private-label"}, 1),
+                                                    (None, {"report": None}, 1)):
+            self.writes.clear()
+            result = json.loads(self.run_export(export.REPORT, **SCOPE)[1]["content"][0]["text"])
+            self.assertFalse(result["file_saved"])
+            self.assertEqual(len(self.writes), count)
+            self.assertEqual(result["save_requested"], count == 2)
+        self.assertFalse(self.downloads or list(self.home.iterdir()))

@@ -163,5 +163,5 @@ class Tests(MockRouterCase):
         ops = {o["name"]: o["status"] for o in coverage()["operations"]}
         self.assertEqual(ops["get_login_captcha"], "experimental_read")
         self.assertEqual(ops["generate_parental_report"], "experimental_read")
-        self.assertEqual(ops["download_parental_report"], "unverified")
+        self.assertEqual(ops["download_parental_report"], "experimental_action")
         self.assertEqual(ops["login_captcha_update"], "experimental_change")

@@ -65,11 +65,12 @@ def validate(screen, options):
             raise ValueError("レポートの種類と期間を確認してください。")
 
 
-def _report(request, report_type="all", period="today"):
+def generate_report(request, report_type="all", period="today"):
     body = {"type": TYPES[report_type], "period": PERIODS[period]}
     data = request("/security/parentalControl/generate", body, auth=True, method="POST")
     rows = data.get("report") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    if (not isinstance(rows, list) or "error" in data or data.get("errors")
+            or data.get("success", True) is not True):
         raise ValueError("レポート形式が不明です。")
     counts = dict.fromkeys(("sites", "services", "devices", "unknown"), 0)
     for row in rows:
@@ -88,7 +89,7 @@ def read(request, screen, title, firmware, options):
     else:
         try:
             if screen == "REPORTS":
-                panels[operation] = _report(request, **options)
+                panels[operation] = generate_report(request, **options)
             else:
                 panels[operation] = captcha_status(request)
         except (ValueError, RuntimeError):

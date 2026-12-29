@@ -12,8 +12,8 @@ import operation_mode
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, *private_export.PATHS)
-ACTIONS = (*NO_ARGUMENTS, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
+NO_ARGUMENTS = (*FIXED, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, private_export.LOG, private_export.BACKUP)
+ACTIONS = (*NO_ARGUMENTS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
 def identity(about):
@@ -33,6 +33,8 @@ def preview(request, catalog, change, about, username, capture):
         fields = {"kind", "usb_id"}
     if kind == firewall.DELETE:
         fields = {"kind", "rule_id"}
+    if kind == private_export.REPORT:
+        fields = {"kind", "report_type", "period"}
     if set(change) != fields or not isinstance(username, str) or not username.strip():
         raise ValueError("管理者と操作に必要な引数を確認してください。")
     device = identity(about)
@@ -45,7 +47,7 @@ def preview(request, catalog, change, about, username, capture):
     if kind == firewall.DELETE:
         return firewall.preview_delete(request, catalog["firewall_ipv4_get"]["path"], change, capture)
     if kind in private_export.PATHS:
-        return private_export.preview(request, catalog, kind, capture)
+        return private_export.preview(request, catalog, change, capture)
     if kind in dlna.ACTIONS:
         return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:

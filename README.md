@@ -1318,7 +1318,7 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 | kind | kind以外の必須引数 |
 |---|---|
 | `add_port_trigger` | `rule_name`（半角英数字、下線、ハイフンの1〜16文字）と下記の6項目。新規ルールは有効 |
-| `edit_port_trigger` | `rule_id` と下記の6項目。説明と有効状態は維持 |
+| `edit_port_trigger` | `rule_id` と下記の6項目のうち変更する1項目以上。説明と有効状態は維持 |
 | `rename_port_trigger` | `rule_id` と `rule_name`（追加時と同じ制限）。説明だけを変更し、有効状態と両方のポート範囲・プロトコルを維持 |
 | `set_port_trigger` | `rule_id` と `active`（真偽値） |
 | `delete_port_trigger` | `rule_id` |
@@ -1328,13 +1328,16 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 ```sh
 python3 jcom_router.py screen PORT_TRIGGERING --router 192.168.1.1
 python3 jcom_router.py preview-setting add_port_trigger --router 192.168.1.1 --rule-name example --trigger-start 53000 --trigger-end 53000 --trigger-protocol TCP --forward-start 54000 --forward-end 54001 --forward-protocol UDP
+python3 jcom_router.py preview-setting edit_port_trigger --router 192.168.1.1 --rule-id 3 --forward-end 54002
 python3 jcom_router.py preview-setting rename_port_trigger --router 192.168.1.1 --rule-id 3 --rule-name example
 python3 jcom_router.py preview-setting set_port_trigger --router 192.168.1.1 --rule-id 3 --active off
 ```
 
+例えばMCPで `preview_router_setting` に `{"kind":"edit_port_trigger","rule_id":3,"forward_end":54002}` を渡すと、着信側の終了番号だけを変更する案を表示します。`changed_fields` と `after_proposed` で公開範囲を確認してください。省略項目は読み取った値を維持し、範囲の逆転や競合がある場合は送信しません。
+
 名前変更では新旧の説明を表示せず、指定名との一致を `name_matches` で示します。他の行と大文字・小文字だけが異なる名前も拒否します。
 
-追加・範囲編集・有効化の前に、送信側同士、着信側同士の範囲とプロトコルを比較します。着信側は常設転送・UPnPとも比較します。常設転送の追加・内部ポート編集・範囲変更・転送先変更でもトリガーの着信範囲を照合します。無効な行でも範囲を予約済みとして扱います。トリガー全体の有効切替は送信内容を確認できていないため未対応です。
+追加・範囲編集・有効化の前に、送信側同士、着信側同士の範囲とプロトコルを比較します。着信側は常設転送・UPnPとも比較します。これらの一覧が承認時に変わっていれば送信を中止します。送信後の読み戻しで一覧が変わった場合は、競合のない変化でも結果不明とし、再送しません。常設転送の追加・内部ポート編集・範囲変更・転送先変更でもトリガーの着信範囲を照合します。無効な行でも範囲を予約済みとして扱います。トリガー全体の有効切替は送信内容を確認できていないため未対応です。
 
 ### 保護者向け制限の確認と変更
 

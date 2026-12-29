@@ -505,7 +505,7 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     if _kind == "set_time_zone_and_dst":
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1]["properties"]["active"] = {
             "type": "boolean", "description": "変更先の地域で夏時間を使用するか。非対応地域はfalseのみ"}
-    if _kind in (wifi_schedule.EDIT, "edit_managed_service"):
+    if _kind in (wifi_schedule.EDIT, "edit_managed_service", "edit_port_trigger"):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind", "rule_id"], minProperties=3, propertyNames={"enum": ["kind", *_fields]})
     if _kind in ("set_log_filter", "set_dhcp_pool", ipv6_settings.EDIT_POOL):

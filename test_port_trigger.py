@@ -36,7 +36,12 @@ class Tests(MockRouterCase):
         for kind, fields in OPERATIONS.items():
             self.assertIn(kind, schema["properties"]["kind"]["enum"])
             entry, = [item for item in schema["oneOf"] if item["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(entry["required"]), set(fields))
+            if kind == "edit_port_trigger":
+                self.assertEqual(entry["required"], ["kind", "rule_id"])
+                self.assertEqual(entry["minProperties"], 3)
+                self.assertEqual(set(entry["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(entry["required"]), set(fields))
         apis = {r["name"]: r["status"] for r in coverage("service")["operations"]}
         self.assertEqual(apis["porttriggering_active"], "unverified")
         self.assertEqual(apis["porttriggering_create"], "experimental_create")
@@ -49,9 +54,9 @@ class Tests(MockRouterCase):
         self.assertIn("preview_id", first["content"][0]["text"])
         self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("POST", PATH, BODY)])
-        self.assertEqual(self.calls.count(("GET", STATIC)), 2)
-        self.assertEqual(self.calls.count(("GET", UPNP)), 2)
-        self.assertEqual(self.calls[-2], ("GET", PATH))
+        self.assertEqual(self.calls.count(("GET", STATIC)), 3)
+        self.assertEqual(self.calls.count(("GET", UPNP)), 3)
+        self.assertEqual(self.calls[-4:-1], [("GET", PATH), ("GET", STATIC), ("GET", UPNP)])
 
     def test_cli_dry_run_and_edit(self):
         self.data[PATH]["rules"] = [dict(ROW, triggered=dict(ROW["triggered"], startRange=3000))]
@@ -64,6 +69,70 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
         self.assertEqual(self.writes, [("PUT", PATH + "/7", ROW)])
+
+    def test_partial_edit_mcp_preserves_wire_values(self):
+        row = dict(ROW, active=False, triggered=dict(ROW["triggered"], startRange="3040", protocol="TCP"))
+        self.data[PATH] = dict(TABLE, rules=[row])
+        updated = dict(row, forwarded=dict(row["forwarded"], endRange=50012))
+        self.after[PATH] = dict(TABLE, rules=[updated])
+        change = dict(kind="edit_port_trigger", rule_id=7, forward_end=50012)
+        first, last, replay = self.launch(MCP + [ENABLE], call("preview_router_setting", change),
+                                          approval(), approval())
+        report = json.loads(first["content"][0]["text"])
+        self.assertEqual(report["changed_fields"], ["forward_end"])
+        self.assertEqual(report["before"]["trigger"], report["after_proposed"]["trigger"])
+        self.assertFalse(report["after_proposed"]["active"])
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", updated)])
+
+    def test_partial_edit_cli_opt_in(self):
+        self.data[PATH] = dict(TABLE, rules=[ROW])
+        updated = dict(ROW, triggered=dict(ROW["triggered"], protocol="udp"))
+        self.after[PATH] = dict(TABLE, rules=[updated])
+        args = ["apply-setting", "edit_port_trigger", *ROUTER, "--rule-id", "7", "--trigger-protocol", "UDP"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", updated)])
+
+    def test_partial_invalid_or_conflicting(self):
+        self.data[PATH] = dict(TABLE, rules=[ROW])
+        self.data[UPNP] = [{"externalPort": 50011, "protocol": "UDP"}]
+        for fields in ({}, dict(trigger_start=3051), dict(forward_end=49999), dict(forward_end=50011),
+                       dict(trigger_end=True), dict(rule_name="new"), dict(active=False), dict(forward_start="1")):
+            self.assertTrue(self.perform(dict(kind="edit_port_trigger", rule_id=7, **fields))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_omitted_field_drift(self):
+        self.data[PATH] = dict(TABLE, rules=[ROW])
+        self.stale[PATH] = dict(TABLE, rules=[dict(ROW, active=False)])
+        first, last = self.perform(dict(kind="edit_port_trigger", rule_id=7, forward_end=50009))
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_nonconflicting_external_change_before_approval(self):
+        self.stale[UPNP] = [{"externalPort": 60000, "protocol": "UDP"}]
+        first, last = self.perform(ADD)
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_external_drift_after_write(self):
+        self.after[PATH] = dict(TABLE, rules=[ROW])
+        self.after[STATIC] = {"rules": [{"externalPort": 60000, "protocol": "TCP"}]}
+        _, last = self.perform(ADD)
+        report = json.loads(last["content"][0]["text"])
+        self.assertEqual(report["status"], "write_outcome_uncertain")
+        self.assertFalse(report["settings_match"])
+        self.assertEqual(self.writes, [("POST", PATH, BODY)])
+
+    def test_external_error_blocks_write(self):
+        self.data[UPNP] = [{"externalPort": 60000, "protocol": "TCP", "errorCode": 1}]
+        self.assertTrue(self.perform(ADD)[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_disable(self):
         self.data[PATH]["rules"] = [ROW]

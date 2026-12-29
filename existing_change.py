@@ -372,6 +372,9 @@ class ChangeSession:
                 if change["kind"] == dmz.KIND:
                     if verified and change["active"]:
                         verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
+            if verified and change["kind"] in port_trigger.OPERATIONS and plan.identity:
+                verified = _same(plan.identity, port_trigger.external_state(
+                    request, CATALOG, result["after_proposed"]["forward"]))
         except (RuntimeError, RecursionError, ValueError):
             verified = False
         result["settings_match"] = verified

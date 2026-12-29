@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 
 from audit import ports
+from state_snapshot import snapshot
 
 READ = "porttriggering_list"
 PROTOCOLS = ("TCP", "UDP", "TCP/UDP")
@@ -39,15 +40,19 @@ def _public(row):
     return {"active": row["active"], **{p: _range(row[k]) for p, k in RANGES.items()}}
 
 
+def _valid(data):
+    return (isinstance(data, dict) and data.get("success", True) is True
+            and not {"error", "errors", "errorCode", "failure"}.intersection(data))
+
+
 def describe(data):
-    if (not isinstance(data, dict) or "error" in data or data.get("errors")
-            or data.get("success", True) is not True or not isinstance(data.get("rules"), list)):
+    if not _valid(data) or not isinstance(data.get("rules"), list):
         raise ValueError("ポートトリガー一覧を取得できません。")
     if "active" in data and type(data["active"]) is not bool:
         raise ValueError("ポートトリガー全体の状態が不明です。")
     seen, entries = set(), []
     for row in data["rules"]:
-        if (not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] < 0
+        if (not _valid(row) or type(row.get("id")) is not int or row["id"] < 0
                 or row["id"] in seen or type(row.get("active")) is not bool
                 or not isinstance(row.get("description"), str)):
             raise ValueError("ルールの識別情報や形式を確認できません。")
@@ -64,14 +69,13 @@ def overlaps(a, b):
 def check_external(request, catalog, forwarded):
     static = request(catalog["portforwarding_list"]["path"], auth=True)
     mappings = request(catalog["upnp_portmapping_get"]["path"], auth=True, allow_list=True)
-    if (not isinstance(static, dict) or "error" in static or static.get("errors")
-            or static.get("success", True) is not True):
+    if not _valid(static):
         raise ValueError("常設転送を確認できません。")
     for rows in (static.get("rules"), mappings):
         if not isinstance(rows, list):
             raise ValueError("既存転送の一覧を確認できません。")
         for row in rows:
-            ext = ports(row.get("externalPort")) if isinstance(row, dict) else None
+            ext = ports(row.get("externalPort")) if _valid(row) else None
             if ext is None:
                 raise ValueError("未対応の転送形式があり競合を除外できません。")
             proto = str(row.get("protocol")).upper()
@@ -81,19 +85,41 @@ def check_external(request, catalog, forwarded):
     return static, mappings
 
 
+def external_state(request, catalog, forwarded):
+    return [snapshot(check_external(request, catalog, forwarded))]
+
+
+def _apply_ranges(row, change):
+    """Keep the original wire representation of every omitted field."""
+    for prefix, key in RANGES.items():
+        values = row.setdefault(key, {})
+        for suffix, wire in (("start", "startRange"), ("end", "endRange"), ("protocol", "protocol")):
+            field = prefix + "_" + suffix
+            if field not in change:
+                continue
+            value = change[field]
+            if suffix == "protocol":
+                if value not in PROTOCOLS:
+                    raise ValueError("プロトコルを確認してください。")
+                values[wire] = value.lower()
+            else:
+                if type(value) is not int:
+                    raise ValueError("ポート番号は整数で指定してください。")
+                values[wire] = _port(value)
+        _range(values)
+
+
 def preview_trigger(request, catalog, change, capture):
     kind = change["kind"]
-    if (set(change) != {"kind", *OPERATIONS[kind]}
-            or ("rule_id" in change and (type(change["rule_id"]) is not int or change["rule_id"] < 0))
+    fields = set(change) - {"kind"}
+    if kind == "edit_port_trigger":
+        valid = {"rule_id"} < fields <= set(OPERATIONS[kind])
+    else:
+        valid = fields == set(OPERATIONS[kind])
+    if (not valid or ("rule_id" in change and (type(change["rule_id"]) is not int or change["rule_id"] < 0))
             or ("active" in change and type(change["active"]) is not bool)):
         raise ValueError("操作に必要な引数を指定してください。")
-    ranges = {}
-    if kind in ("add_port_trigger", "edit_port_trigger"):
-        for prefix, key in RANGES.items():
-            start, end, proto = (change[prefix + "_" + k] for k in ("start", "end", "protocol"))
-            if type(start) is not int or type(end) is not int or proto not in PROTOCOLS or _port(start) > _port(end):
-                raise ValueError("開始・終了ポートとプロトコルを確認してください。")
-            ranges[key] = {"startRange": start, "endRange": end, "protocol": proto.lower()}
+    identity = []
     path = catalog[READ]["path"]
     table = request(path, auth=True)
     info = describe(table)
@@ -111,7 +137,8 @@ def preview_trigger(request, catalog, change, capture):
         if type(table.get("maxRules")) is not int or len(rows) >= table["maxRules"]:
             raise ValueError("上限不明または登録枠がありません。")
         method, endpoint = "POST", path
-        body = dict(ranges, active=True, description=label)
+        body = dict(active=True, description=label)
+        _apply_ranges(body, change)
     else:
         row = next((r for r in rows if r["id"] == change["rule_id"]), None)
         if row is None:
@@ -127,7 +154,8 @@ def preview_trigger(request, catalog, change, capture):
             if kind == "rename_port_trigger":
                 before["name_matches"] = row["description"] == label
                 row["description"] = label
-            row.update(ranges)
+            if kind == "edit_port_trigger":
+                _apply_ranges(row, change)
             if kind == "set_port_trigger":
                 row["active"] = change["active"]
             method, body = "PUT", deepcopy(row)
@@ -146,10 +174,14 @@ def preview_trigger(request, catalog, change, capture):
         for item in info["entries"]:
             if item["rule_id"] != change.get("rule_id") and any(overlaps(item[p], after[p]) for p in RANGES):
                 raise ValueError("既存のトリガーまたは開放範囲と重複しています。")
-        check_external(request, catalog, after["forward"])
+        identity = external_state(request, catalog, after["forward"])
     if capture is not None:
-        capture.update(endpoint=endpoint, method=method, body=body, original=table, expected=expected, identity=[])
-    return {"kind": kind, "rule_id": change.get("rule_id"), "before": before, "after_proposed": after,
+        capture.update(endpoint=endpoint, method=method, body=body, original=table, expected=expected, identity=identity)
+    details = {}
+    if kind == "edit_port_trigger":
+        details["changed_fields"] = [p + "_" + k for p in RANGES for k in before[p]
+                                     if before[p][k] != after[p][k]]
+    return {"kind": kind, **details, "rule_id": change.get("rule_id"), "before": before, "after_proposed": after,
             "status": "already_configured" if before == after else "preview_only",
             "table_active": info["active"], "changes_applied": False, "write_attempted": False,
             "can_apply": False, "write_verified_on_device": False,

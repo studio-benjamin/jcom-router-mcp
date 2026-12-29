@@ -26,6 +26,7 @@ import wireless
 import wps
 import channel_usage
 import connected_devices
+import dmz
 import firmware_settings
 import dhcp
 import link_diagnostics
@@ -265,7 +266,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -317,6 +318,11 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
+    {"properties": {"kind": {"enum": list(network_options.SWITCHES)}}, "required": ["active"], "maxProperties": 2},
+    {"properties": {"kind": {"const": dmz.KIND}, "active": {"const": True}},
+     "required": ["active", "lan_ipv4"], "maxProperties": 3},
+    {"properties": {"kind": {"const": dmz.KIND}, "active": {"const": False}},
+     "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "set_vpn_passthrough"}}, "required": ["vpn", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
@@ -548,7 +554,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・VPNパススルー・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")

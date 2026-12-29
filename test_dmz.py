@@ -1,0 +1,86 @@
+import json
+
+from test_existing_change import (MockRouterCase, MCP, ROUTER, ENABLE, DEV, IP, R,
+                                  RESERVATION, preview, approval)
+
+PATH = "/service/dmz"
+ON = {"kind": "set_dmz", "active": True, "lan_ipv4": IP}
+OFF = {"kind": "set_dmz", "active": False}
+ENABLED = {"active": True, "destination": IP}
+DISABLED = {"active": False, "destination": IP}
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[PATH] = {"active": False}
+
+    def test_enable_mcp_bound_and_redacted(self):
+        self.after[PATH] = ENABLED
+        results = self.launch(MCP + [ENABLE], preview(ON), approval(), approval())
+        self.assertNotIn(IP, json.dumps(results))
+        self.assertTrue(results[2]["isError"])
+        self.assertTrue(json.loads(results[1]["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH, ENABLED)])
+        self.assertEqual(self.calls.count(("GET", R)), 3)
+
+    def test_disable_cli_keeps_destination_without_reservation(self):
+        self.data[PATH] = ENABLED
+        self.data[R] = {}
+        args = ["apply-setting", "set_dmz", *ROUTER, "--active", "off"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[PATH] = DISABLED
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH, DISABLED)])
+
+    def test_invalid_or_unknown(self):
+        for change in (dict(OFF, lan_ipv4=IP), dict(ON, active=1), dict(ON, lan_ipv4="192.168.1.1"),
+                       dict(ON, destination=IP), dict(ON, lan_ipv4="192.168.2.20"),
+                       dict(OFF, active=True)):
+            result, = self.launch(MCP, preview(change))
+            self.assertTrue(result["isError"])
+        for data in ({"active": 0}, {"active": True}, dict(ENABLED, extra="private-label")):
+            self.data[PATH] = data
+            result, = self.launch(MCP, preview(OFF))
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_reject_missing_duplicate_and_disabled_reservations(self):
+        for rows in ([], [RESERVATION, RESERVATION], [dict(RESERVATION, deviceId=99)],
+                     [dict(RESERVATION, active=False)], [dict(RESERVATION, macAddress="02:00:00:00:00:02")]):
+            self.data[R] = dict(self.data[R], rules=rows)
+            result, = self.launch(MCP, preview(ON))
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_dhcp_disabled_or_ambiguous_device(self):
+        self.data["/gateway/devices"] = [DEV, dict(DEV, id=10, connected=False, macAddress="02:00:00:00:00:03")]
+        result, = self.launch(MCP, preview(ON))
+        self.assertTrue(result["isError"])
+        self.data["/gateway/devices"] = [DEV]
+        self.data["/network/lan"] = {"ipv4": dict(self.data["/network/lan"]["ipv4"], dhcp={"active": False})}
+        result, = self.launch(MCP, preview(ON))
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_changed_identity_before_apply(self):
+        self.stale["/gateway/devices"] = [dict(DEV, id=42)]
+        self.stale[R] = dict(self.data[R], rules=[dict(RESERVATION, deviceId=42)])
+        self.assertTrue(self.apply(ON)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_lost_binding_after_write(self):
+        self.after[PATH] = ENABLED
+        self.after[R] = dict(self.data[R], rules=[])
+        result = json.loads(self.apply(ON)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_noop_or_missing_approval(self):
+        result, = self.launch(MCP, preview(OFF))
+        self.assertNotIn("preview_id", json.loads(result["content"][0]["text"]))
+        for args, action in ((MCP, approval()), (MCP + [ENABLE], approval(confirm=False))):
+            _, result = self.launch(args, preview(ON), action)
+            self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)

@@ -7,6 +7,7 @@ import wireless
 import wps
 import channel_usage
 import connected_devices
+import dmz
 import screen_queries
 import firmware_settings
 import alg
@@ -28,6 +29,8 @@ READS = {"set_vpn_passthrough": network_options.READ, "set_guest_wifi": "interfa
 
 READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(dict.fromkeys(firmware_settings.FIELDS, "firmware_get"))
+READS[dmz.KIND] = "dmz_get"
+READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))
 READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
@@ -78,7 +81,9 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         return wireless.preview_radio(request, CATALOG, change, capture)
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
-    if kind == "set_vpn_passthrough":
+    if kind == dmz.KIND:
+        return dmz.preview(request, CATALOG, change, capture)
+    if kind in ("set_vpn_passthrough", *network_options.SWITCHES):
         return network_options.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "set_alg":
         return alg.preview(request, CATALOG[READS[kind]]["path"], change, capture)

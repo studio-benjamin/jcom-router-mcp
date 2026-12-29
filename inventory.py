@@ -197,7 +197,7 @@ def coverage(section=None, screen=None):
                     status = DEVICE_STATUS[name]
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create", "port_ipfiltering_create"):
                     status = "experimental_create"
-                elif (group, name) in (("service", "networkOption_update"),
+                elif (group, name) in (("service", "networkOption_update"), ("service", "dmz_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "macclone_set"), ("network", "wan_change"), ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):

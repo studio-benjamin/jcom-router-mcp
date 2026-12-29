@@ -6,6 +6,11 @@ import wireless
 
 READ = "networkOption_get"
 VPN = {"ipsec": "ipsecPassthrough", "pptp": "pptpPassthrough", "l2tp": "l2tpPassthrough"}
+SWITCHES = {
+    "set_wan_ping_blocking": ("wanBlocking", "WAN側からのPing応答と死活監視に影響します。"),
+    "set_icmpv6_blocking": ("icmpv6Blocking", "IPv6の通信や障害診断に影響する可能性があります。"),
+    "set_multicast": ("multicast", "マルチキャスト配信の受信に影響する可能性があります。"),
+}
 ACCOUNT_READS = ("user_check_default", "security_level_passoword_get")
 
 
@@ -22,10 +27,18 @@ def describe(data):
 
 
 def preview(request, path, change, capture):
+    kind = change["kind"]
     vpn = change.get("vpn")
-    if (set(change) != {"kind", "vpn", "active"} or not isinstance(vpn, str)
-            or vpn not in VPN or type(change["active"]) is not bool):
-        raise ValueError("VPN方式と有効状態を指定してください。")
+    if type(change.get("active")) is not bool:
+        raise ValueError("有効状態を指定してください。")
+    if kind == "set_vpn_passthrough":
+        if set(change) != {"kind", "vpn", "active"} or not isinstance(vpn, str) or vpn not in VPN:
+            raise ValueError("VPN方式を指定してください。")
+        key, warning = VPN[vpn], "VPN接続が切れる可能性があります。"
+    elif kind in SWITCHES and set(change) == {"kind", "active"}:
+        key, warning = SWITCHES[kind]
+    else:
+        raise ValueError("ネットワーク詳細の引数が不正です。")
     data = request(path, auth=True)
     flags = {*VPN.values(), "multicast", "wanBlocking", "icmpv6Blocking"}
     timers = {"natTcpTimer", "natUdpTimer"}
@@ -38,15 +51,15 @@ def preview(request, path, change, capture):
             or any(type(data[k]) is not int or data[k] <= 0 for k in timers)):
         raise ValueError("ネットワーク詳細の全項目を確認できないため変更できません。")
     expected = deepcopy(data)
-    expected[VPN[vpn]] = change["active"]
+    expected[key] = change["active"]
     if capture is not None:
         capture.update(original=data, expected=expected)
-    return {"kind": change["kind"], "vpn": vpn, "before": {"active": data[VPN[vpn]]},
+    return {"kind": change["kind"], **({"vpn": vpn} if vpn else {}), "before": {"active": data[key]},
             "after_proposed": {"active": change["active"]},
             "status": "already_configured" if expected == data else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,
             "write_verified_on_device": False,
-            "warnings": ["VPN接続が切れる可能性があります。リモート管理などの設定値を維持して全項目を送信します。"]}
+            "warnings": [warning + "リモート管理などの設定値を維持して全項目を送信します。"]}
 
 
 def _check_panel(operation, data):

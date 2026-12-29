@@ -14,6 +14,8 @@ import wireless
 import wps
 import channel_usage
 import connected_devices
+import dmz
+import network_options
 import screen_queries
 import firmware_settings
 import dhcp
@@ -104,7 +106,9 @@ def _setting_plan(change, data):
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
-    if kind in ("set_alg", "set_vpn_passthrough") or kind in system_settings.READS:
+    if kind == dmz.KIND:
+        return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], data["identity"])
+    if kind in ("set_alg", "set_vpn_passthrough", *network_options.SWITCHES) or kind in system_settings.READS:
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if (kind in DEVICE_READS or kind in port_trigger.OPERATIONS
             or kind in ip_filter.OPERATIONS or kind in firewall.READS or kind in dhcp.FIELDS):
@@ -250,6 +254,8 @@ class ChangeSession:
                 verified = verify_add(plan.original, actual, key, plan.body)
             else:
                 verified = _verify(plan.expected, actual)
+                if verified and change["kind"] == dmz.KIND and change["active"]:
+                    verified = _same(plan.identity, dmz.identity(request, CATALOG, change["lan_ipv4"]))
         except (RuntimeError, RecursionError, ValueError):
             verified = False
         if verified:

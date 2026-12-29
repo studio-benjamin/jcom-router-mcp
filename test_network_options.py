@@ -121,3 +121,28 @@ class Tests(MockRouterCase):
         result = json.loads(self.apply(CHANGE)["content"][0]["text"])
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
+
+    def test_wan_ping_only(self):
+        expected = dict(OPTIONS, wanBlocking=False)
+        self.verify(dict(kind="set_wan_ping_blocking", active=False), "PUT", PATH, expected, PATH, expected)
+
+    def test_icmpv6_only(self):
+        expected = dict(OPTIONS, icmpv6Blocking=True)
+        self.verify(dict(kind="set_icmpv6_blocking", active=True), "PUT", PATH, expected, PATH, expected)
+
+    def test_multicast_cli(self):
+        args = ["apply-setting", "set_multicast", *ROUTER, "--active", "on"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[PATH] = dict(OPTIONS, multicast=True)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH, self.after[PATH])])
+
+    def test_switch_reject_extra_fields_and_timer_drift(self):
+        change = dict(kind="set_multicast", active=True)
+        for args in (dict(change, vpn="pptp"), dict(change, active=1), dict(change, port=80)):
+            result, = self.launch(MCP, call("preview_router_setting", args))
+            self.assertTrue(result["isError"])
+        self.stale[PATH] = dict(OPTIONS, natUdpTimer=20)
+        self.assertTrue(self.apply(change)["isError"])
+        self.assertFalse(self.writes)

@@ -73,6 +73,17 @@ def _reservation_target(res, current, target, devices):
     return None
 
 
+def forward_ports(change):
+    a, b, proto = change["external_port"], change["internal_port"], change["protocol"]
+    if any(type(p) is not int or not 1 <= p <= 65535 for p in (a, b)) or proto not in port_trigger.PROTOCOLS:
+        raise ValueError("ポートは1〜65535、プロトコルはTCP、UDP、TCP/UDPです。")
+    end = change.get("external_port_end", a)
+    if type(end) is not int or not a <= end <= 65535 or (end != a and a != b):
+        raise ValueError("範囲転送は内外の開始ポートを揃え、終了を開始以上65535以下にしてください。")
+    local_end = end if end != a else b
+    return a, b, proto, end, local_end
+
+
 def preview(res, change):
     if not isinstance(change, dict) or change.get("kind") not in KINDS:
         raise ValueError("変更種類は reserve_ip / add_static_forward のいずれかです。")
@@ -124,13 +135,7 @@ def preview(res, change):
             result["after_proposed"]["reserved_ipv4"] = target
         return result
 
-    a,b,proto=change["external_port"],change["internal_port"],change["protocol"]
-    if any(type(p) is not int or not 1<=p<=65535 for p in (a,b)) or proto not in port_trigger.PROTOCOLS:
-        raise ValueError("ポートは1〜65535、プロトコルはTCP、UDP、TCP/UDPです。")
-    end = change.get("external_port_end", a)
-    if type(end) is not int or not a <= end <= 65535 or (end != a and a != b):
-        raise ValueError("範囲転送は内外の開始ポートを揃え、終了を開始以上65535以下にしてください。")
-    local_end = end if end != a else b
+    a, b, proto, end, local_end = forward_ports(change)
     if end != a and "triggers" not in res:
         notes.append("ポートトリガーの着信範囲を確認できません。")
     if not reservation:

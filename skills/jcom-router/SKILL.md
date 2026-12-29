@@ -139,7 +139,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - IP予約・常設ルールの追加前は `preview_router_change` で差分と競合を確認する。プレビューの成功は設定保存ではない。
 - `prepare_router_change` は2.1.5の管理画面で確認したリクエスト形式を実機状態（LAN・端末識別・重複・上限）と照合する。送信はできない。
 - 実機接続が設定されている場合は `get_router_status` と `get_router_settings` で現在の状態を読む。IP予約と転送は有効状態・件数・上限を確認できる。認証情報や公開IPをチャットに求めない。
-- `plan_port_forwarding` では対象サービスで必要なポートとプロトコルを確認し、最小限の設定案を出す。対象や数値を決めつけない。
+- `plan_port_forwarding` では対象サービスで必要なポートとプロトコルを確認し、最小限の設定案を出す。対象や数値を決めつけない。常設転送の範囲は `port` と `external_port_end`、両プロトコルが必要な場合だけ `TCP/UDP` を指定する。定義済みサービスは `service_preset` だけを渡す。オフラインの案は競合・予約未確認。
 - 既定は読み取り専用。通常の設定変更はJ:COM公式アプリを案内する。実験的な追加はHGJ310V4 2.1.5の検証環境に限り、実機書込未検証と伝える。初回IP予約では再起動、常設転送ではサービスの外部公開が起こり得る。
 - まず `prepare_router_change` で照合する。`request_draft_only` の場合に限り、対象端末・LAN内IPv4・変更内容・影響を提示し、所有者からその1件の明示承認を得る。起動オプションや下書き依頼を承認と扱わない。
 - `--enable-experimental-creation` で公開された `apply_router_creation` に、承認済みの `kind`、`lan_ipv4`、`confirm: true` を渡す。`reserve_ip` は現在のIPを `lan_ipv4` に指定する。別のIPを新規予約する場合だけ `reserved_ipv4` を追加し、配布範囲・転送依存・固定IPの重複リスクと次回DHCP更新時の切断を確認する。既存予約の別端末への付け替えは未対応。`add_static_forward` は既存予約が必要で、手入力の場合は承認済みの `external_port`、`internal_port`、`protocol`、`rule_label` も渡す。予約と転送は別々に承認を得る。

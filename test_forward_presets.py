@@ -84,3 +84,49 @@ class Tests(MockRouterCase):
                 "--internal-port", "50000", "--protocol", "TCP/UDP"]
         self.assertEqual(self.launch(args)[1]["request_body_preview"]["protocol"], "TCP/UDP")
         self.assertFalse(self.writes)
+
+
+class OfflinePlans(MockRouterCase):
+    def compare(self, args, fields):
+        code, cli = self.launch(["plan", *args])
+        self.assertEqual(code, 0)
+        reply, = self.launch(["mcp"], call("plan_port_forwarding", fields))
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        self.assertFalse(cli["conflicts_checked"])
+        self.assertFalse(cli["changes_applied"])
+        self.assertFalse(self.calls)
+        return cli
+
+    def test_all_presets_offline(self):
+        for name, (start, end, protocol) in PRESETS.items():
+            result = self.compare(["--service-preset", name], dict(service_preset=name))
+            self.assertEqual(result["service_preset"], name)
+            self.assertEqual(result["protocol"], protocol)
+            self.assertEqual(result["port_count"], end - start + 1)
+            for side in ("external", "internal"):
+                self.assertEqual(result[side + "_port"], start)
+                self.assertEqual(result[side + "_port_end"], end)
+
+    def test_range_and_single_translation(self):
+        result = self.compare(["--port", "65530", "--external-port-end", "65535", "--protocol", "TCP/UDP"],
+                              dict(port=65530, external_port_end=65535, protocol="TCP/UDP"))
+        self.assertEqual(result["port_count"], 6)
+        self.assertEqual(result["internal_port_end"], 65535)
+        self.assertIn("UPnP", str(result["cautions"]))
+        single = self.compare(["--port", "55000", "--internal-port", "55001", "--protocol", "UDP"],
+                              dict(port=55000, internal_port=55001, protocol="UDP"))
+        self.assertEqual(single["internal_port_end"], 55001)
+        self.assertEqual(single["port_count"], 1)
+
+    def test_fail_closed(self):
+        base = dict(port=55000, protocol="TCP")
+        for fields in (dict(port=55000), dict(base, external_port_end=True), dict(base, internal_port=None),
+                       dict(base, external_port_end=54999), dict(base, external_port_end=65536),
+                       dict(base, external_port_end=55010, internal_port=55001), dict(base, confirm=True),
+                       dict(service_preset=[]), dict(service_preset="unknown"), dict(base, service_preset="HTTP")):
+            reply, = self.launch(["mcp"], call("plan_port_forwarding", fields))
+            self.assertTrue(reply["isError"])
+        for flags in (["--port", "55000"], ["--service-preset", "FTP", "--protocol", "TCP"],
+                      ["--port", "55000", "--protocol", "UDP", "--external-port-end", "50000"]):
+            self.assertNotEqual(self.launch(["plan", *flags])[0], 0)
+        self.assertFalse(self.calls)

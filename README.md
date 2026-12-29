@@ -23,7 +23,7 @@
 | `read_upnp_mapping` | 外部ポートとプロトコルでUPnP転送の有効状態・期限を照会 |
 | `audit_router_inventory` | 接続端末・IP予約・常設転送・UPnP転送を1件ずつ照合 |
 | `get_router_capabilities` | 接続機器・Wi-Fi・メッシュ・回線・セキュリティ等の設定状況を要約 |
-| `plan_port_forwarding` | 指定した外部・内部ポートとTCP/UDPで設定案を作成（接続不要） |
+| `plan_port_forwarding` | 常設転送の単一ポート・範囲・定義済みサービスの設定案を作成（接続不要） |
 
 **既定は読み取り専用です。** 通常の設定変更には[J:COM公式アプリ](https://cs.myjcom.jp/1627_234/articles/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi%E3%82%A2%E3%83%97%E3%83%AA%E3%81%94%E5%88%A9%E7%94%A8%E3%82%AC%E3%82%A4%E3%83%89/6790bf1a63f0175c4c0eda06)を利用してください。
 
@@ -36,6 +36,17 @@ git clone https://github.com/studio-benjamin/jcom-router-mcp.git
 cd jcom-router-mcp
 python3 jcom_router.py plan --port 55000 --internal-port 55000 --protocol UDP
 ```
+
+### 接続せずに常設転送の範囲を確認する
+
+CLI の `plan` と MCP の `plan_port_forwarding` は認証不要です。定義済みサービスを選ぶ場合は、ポート番号やプロトコルを手入力せずに指定します。
+
+| 例 | CLI（`python3 jcom_router.py` に続けて指定） | MCPの引数 |
+|---|---|---|
+| 定義済みのHTTPS | `plan --service-preset HTTPS` | `{"service_preset":"HTTPS"}` |
+| 11ポートをTCPとUDPの両方で使用 | `plan --port 55000 --external-port-end 55010 --protocol TCP/UDP` | `{"port":55000,"external_port_end":55010,"protocol":"TCP/UDP"}` |
+
+`port_count` は両端を含む番号の数です。範囲では内外の開始番号を揃えます。単一ポートなら `--internal-port`（MCP の `internal_port`）で転送先の番号を変えられます。設定案では既存ルールとの競合や予約状態を確認しないため、`conflicts_checked` は常に `false` です。実機の設定と照合するには `preview_router_change` の `add_static_forward` を使用します。期限付きUPnPは引き続き単一ポートでTCPかUDPの片方だけに対応します。
 
 ## MCP設定（実機の読み取り）
 

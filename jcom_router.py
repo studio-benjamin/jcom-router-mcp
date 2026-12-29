@@ -56,7 +56,7 @@ from device_rules import OPERATIONS as DEVICE_OPERATIONS
 from parental import EDIT_FIELDS, TABLE_FIELDS, ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
-from change_plan import KINDS, preview
+from change_plan import KINDS, forward_ports, preview
 from change_contract import prepare, apply_creation
 
 VERSION = "0.4.0-beta.2"
@@ -83,6 +83,37 @@ def plan(port, protocol="UDP", internal_port=None):
         raise ValueError("外部・内部ポートは1〜65535の整数で指定してください。")
     if protocol not in ("TCP", "UDP"):
         raise ValueError("プロトコルはTCPかUDPを1つ選んでください。")
+    return _plan_steps(port, protocol, internal_port)
+
+
+def offline_forward_plan(args):
+    if "service_preset" in args:
+        name = args["service_preset"]
+        if set(args) != {"service_preset"} or not isinstance(name, str) or name not in forward_presets.PRESETS:
+            raise ValueError("定義済みサービスは一覧から1件だけ選び、手入力とは併用しないでください。")
+        start, end, protocol = forward_presets.PRESETS[name]
+        change = dict(external_port=start, internal_port=start, external_port_end=end, protocol=protocol)
+    else:
+        if not {"port", "protocol"} <= set(args) <= {"port", "protocol", "internal_port", "external_port_end"}:
+            raise ValueError("外部ポートとプロトコルを指定してください。")
+        change = dict(args)
+        change["external_port"] = change.pop("port")
+        change.setdefault("internal_port", change["external_port"])
+    start, local, protocol, end, local_end = forward_ports(change)
+    result = _plan_steps(start, protocol, local)
+    result.update(external_port_end=end, internal_port_end=local_end, port_count=end - start + 1,
+                  conflicts_checked=False)
+    if "service_preset" in args:
+        result["service_preset"] = args["service_preset"]
+    if end > start:
+        result["cautions"].append("開始から終了までの全ポートが転送対象です。")
+    if protocol == "TCP/UDP":
+        result["cautions"].append("TCPとUDPの両方が対象です。期限付きUPnPには使えません。")
+    result["cautions"].append("接続不要の設定案です。既存ルールとの競合や端末の予約状態は未確認です。")
+    return result
+
+
+def _plan_steps(port, protocol, internal_port):
     return {"changes_applied": False, "protocol": protocol, "external_port": port,
             "internal_port": internal_port,
             "steps": ["J:COMメッシュWi-Fiアプリで対象端末をIP予約",
@@ -323,9 +354,13 @@ def tool(name, description, properties=None, required=None):
             "annotations": {"readOnlyHint": True, "destructiveHint": False}}
 
 PORT = {"type": "integer", "minimum": 1, "maximum": 65535}
-PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案を作成。ルーターは変更しない。",
-            {"port": PORT, "internal_port": PORT, "protocol": {"enum": ["TCP", "UDP"]}},
-            ["port", "protocol"])
+PLAN = tool("plan_port_forwarding", "常設転送の単一・範囲・定義済みサービスの設定案を接続せず作成。競合未確認。",
+            {"port": PORT, "internal_port": PORT, "external_port_end": PORT,
+             "protocol": {"enum": list(port_trigger.PROTOCOLS)}, "service_preset": {"enum": list(forward_presets.PRESETS)}})
+PLAN["inputSchema"]["oneOf"] = [
+    {"required": ["port", "protocol"], "not": {"required": ["service_preset"]}},
+    {"required": ["service_preset"], "maxProperties": 1},
+]
 CANDIDATE = tool("check_admin_password_candidate", "起動時にローカルで判定した管理パスワード候補の画面上の強度区分を返します。引数・ルーター通信なし。")
 TIME_ZONES = tool("list_router_time_zones", "HGJ310V4 2.1.5の地域番号・代表都市・夏時間対応をオフラインで検索。",
                   {"query": {"type": "string", "maxLength": 80, "description": "都市名・GMT表記の一部または地域番号"}})
@@ -718,9 +753,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
                     if not isinstance(args, dict):
                         raise ValueError("無効な引数です。")
                     if name == PLAN["name"]:
-                        if set(args) - {"port", "protocol", "internal_port"} or not {"port", "protocol"} <= set(args):
-                            raise ValueError("portとprotocolを指定してください。")
-                        value = plan(**args)
+                        value = offline_forward_plan(args)
                     elif name == TIME_ZONES["name"]:
                         if set(args) - {"query"}:
                             raise ValueError("検索語 query のみ指定できます。")
@@ -857,10 +890,13 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--version", action="version", version=VERSION)
     sub = cli.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("plan", help="接続せず、設定手順を出す")
-    p.add_argument("--port", type=int, required=True)
-    p.add_argument("--protocol", choices=("TCP","UDP"), required=True)
+    p = sub.add_parser("plan", help="接続せず、常設転送の設定案を出す", allow_abbrev=False)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--port", type=int)
+    source.add_argument("--service-preset", choices=forward_presets.PRESETS)
+    p.add_argument("--protocol", choices=port_trigger.PROTOCOLS)
     p.add_argument("--internal-port", type=int)
+    p.add_argument("--external-port-end", type=int)
     mapping = sub.add_parser("upnp-mapping", allow_abbrev=False, help="指定したUPnP転送の期限を照会")
     mapping.add_argument("--router", required=True)
     mapping.add_argument("--port", type=int, required=True)
@@ -1164,7 +1200,8 @@ def main():
         update_enabled = (args.command in ("apply-rule", "apply-setting")
                           and args.enable_experimental_changes and args.confirm)
         if args.command == "plan":
-            value = plan(args.port, args.protocol, args.internal_port)
+            fields = ("port", "protocol", "internal_port", "external_port_end", "service_preset")
+            value = offline_forward_plan({k: getattr(args, k) for k in fields if getattr(args, k) is not None})
         elif args.command in ("preview-upnp", "apply-upnp"):
             value = temporary_cli(args)
         elif args.command == "upnp-mapping":

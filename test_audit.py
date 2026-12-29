@@ -10,7 +10,7 @@ class Tests(unittest.TestCase):
             {"active":True,"rules":[{"ipAddress":"192.168.1.2","active":True,"protocol":"UDP",
                 "localPort":{"start":55000,"end":55000},"externalPort":{"start":55000,"end":55000}}]},
             [{"ipAddress":"192.168.1.3","active":True,"protocol":"UDP","externalPort":56000,
-              "internalPort":56001,"description":"sensitive"}],**kwargs)
+              "internalPort":56001,"description":"sensitive"}],upnp_active=True,**kwargs)
 
     def test_merge_and_redact(self):
         o=self.make()

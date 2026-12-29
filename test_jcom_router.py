@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import sys
@@ -26,6 +27,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(value["port_forward_rules"], 1)
         self.assertNotIn("100.64.0.2", json.dumps(value))
 
+    def test_error_markers_suppress_status_fields(self):
+        wan = {"interfaces": [{"connectivity": "connected", "ipv4": {"address": "100.64.0.2", "error": 1}}]}
+        value = summarize({"wan": wan, "reservation": {"active": True, "maxRules": 8, "rules": [], "success": False},
+                           "port_forward": {"rules": [{"failure": True}]}}, include_settings=True)
+        self.assertEqual(value["wan_ipv4"], "unavailable")
+        self.assertIsNone(value["port_forward_rules"])
+        self.assertIsNone(value["reserved_devices"])
+        self.assertTrue(all(v is None for v in value["ip_reservation"].values()))
+
     def test_setting_audit_fields(self):
         value = summarize({"wan": {}, "reservation":{"active": False,"maxRules":16,"rules":[]},
                            "port_forward":{"active":True,"maxRules":32,"rules":[{"private":"example"}]}},
@@ -43,6 +53,16 @@ class Tests(unittest.TestCase):
         writes = [c.args[0] for c in r._request.call_args_list if len(c.args) > 1]
         self.assertEqual(writes, ["/gateway/users/login", "/gateway/users/logout"])
 
+    def test_mcp_utf8_under_ascii_launcher(self):
+        request = {"jsonrpc": "2.0", "method": "tools/list", "id": "一覧"}
+        p = subprocess.run([sys.executable, "jcom_router.py", "mcp"],
+                           input=json.dumps(request, ensure_ascii=False) + "\n",
+                           encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="ascii"),
+                           capture_output=True, timeout=5, check=True)
+        response = json.loads(p.stdout)
+        self.assertEqual(response["id"], "一覧")
+        self.assertTrue(response["result"]["tools"])
+
     def test_mcp_handshake_and_no_change(self):
         req = [
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}},
@@ -57,7 +77,7 @@ class Tests(unittest.TestCase):
         rows = [json.loads(x)["result"] for x in p.stdout.splitlines()]
         self.assertEqual(len(rows), 4)
         self.assertEqual(rows[0]["protocolVersion"], "2025-06-18")
-        self.assertEqual({t["name"] for t in rows[1]["tools"]}, {"plan_port_forwarding", "list_router_operations"})
+        self.assertEqual({t["name"] for t in rows[1]["tools"]}, {"plan_port_forwarding", "list_router_operations", "get_router_coverage", "list_router_time_zones"})
         self.assertFalse(json.loads(rows[2]["content"][0]["text"])["changes_applied"])
         self.assertTrue(rows[3]["isError"])
 

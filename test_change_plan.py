@@ -4,8 +4,8 @@ from change_plan import preview
 IP="192.168.1.2"
 RULE={"active":True,"ipAddress":IP,"externalPort":{"start":55000,"end":55000},
       "localPort":{"start":55000,"end":55000},"protocol":"UDP"}
-DATA={"devices":[{"ipAddress":IP,"connected":True,"macAddress":"00:01"}],
-      "reservation":{"active":True,"rules":[{"ipAddress":IP,"macAddress":"00:01"}]},
+DATA={"devices":[{"ipAddress":IP,"connected":True,"id":9,"macAddress":"02:00:00:00:00:01"}],
+      "reservation":{"active":True,"rules":[{"ipAddress":IP,"deviceId":9,"macAddress":"02:00:00:00:00:01"}]},
       "forwarded":{"active":True,"rules":[RULE]},"upnp":[]}
 PLAN={"kind":"add_static_forward","lan_ipv4":IP,"external_port":55000,"internal_port":55000,"protocol":"UDP"}
 

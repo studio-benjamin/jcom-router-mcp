@@ -1,0 +1,20 @@
+{
+  "total_sites": 26,
+  "api_sites": {
+    "gateway": {
+      "logout": 4
+    }
+  },
+  "state_commit_sites": {
+    "changeDeviceType": 2,
+    "hideNav": 2,
+    "hideSide": 2,
+    "showNav": 2,
+    "changeModeScreen": 5,
+    "hideHelp": 1,
+    "changeAppWidth": 1,
+    "showLoading": 1,
+    "showError": 3,
+    "hideLoading": 3
+  }
+}

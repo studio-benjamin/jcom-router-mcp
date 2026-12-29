@@ -211,7 +211,7 @@ class ChangeSession:
                 raise ValueError("変更前の状態が変わったため送信を中止しました。")
             return result
         if change["kind"] in device_actions.ACTIONS and change["kind"] != self.device_action:
-            raise ValueError("この本体・WAN操作には起動時の個別許可が必要です。")
+            raise ValueError("この操作には起動時の個別許可が必要です。")
         plan = (_setting_plan(change, captured) if snapshot is None
                 else _rule_plan(snapshot, change, captured))
         if approved is None:
@@ -231,7 +231,7 @@ class ChangeSession:
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
         if change["kind"] in device_actions.ACTIONS:
-            return device_actions.execute(request, plan, result)
+            return device_actions.execute(request, CATALOG, plan, result)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:

@@ -112,4 +112,4 @@ class Tests(MockRouterCase):
         self.assertEqual(ops["restart"], "experimental_action")
         self.assertEqual(ops["restartAll"], "experimental_action")
         self.assertEqual(ops["restartIfList"], "unverified")
-        self.assertEqual(ops["reset_default"], "unverified")
+        self.assertEqual(ops["reset_default"], "experimental_action")

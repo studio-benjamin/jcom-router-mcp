@@ -31,6 +31,7 @@ import ssid_access
 import wps
 import channel_usage
 import wifi_restart
+import wifi_defaults
 import device_actions
 import connected_devices
 import dmz
@@ -152,8 +153,8 @@ class Router:
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
                 if setting is not None:
-                    if setting.get("kind") in tuple(device_actions.ACTIONS) and not self.base.startswith("https://"):
-                        raise ValueError("本体・WAN操作にはHTTPSが必要です。")
+                    if setting.get("kind") in device_actions.ACTIONS and not self.base.startswith("https://"):
+                        raise ValueError("この操作にはHTTPSが必要です。")
                     if setting.get("kind") == ddns.KIND and not self.base.startswith("https://"):
                         raise ValueError("DDNSの設定変更にはHTTPSが必要です。")
                     if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
@@ -278,7 +279,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -332,8 +333,8 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": screen_queries.CAPTCHA_CHANGE}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": connected_devices.RENAME}}, "required": ["lan_ipv4", "device_name"], "maxProperties": 3},
     {"properties": {"kind": {"enum": list(wps.ACTIONS)}}, "maxProperties": 1},
-    {"properties": {"kind": {"const": wifi_restart.ONE}}, "required": ["interface_id"], "maxProperties": 2},
-    {"properties": {"kind": {"enum": list(device_actions.ACTIONS)}}, "maxProperties": 1},
+    {"properties": {"kind": {"enum": [wifi_restart.ONE, wifi_defaults.ONE]}}, "required": ["interface_id"], "maxProperties": 2},
+    {"properties": {"kind": {"enum": [*device_actions.FIXED, wifi_defaults.ALL]}}, "maxProperties": 1},
     {"properties": {"kind": {"const": wifi_restart.ALL}}, "maxProperties": 1},
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}, "ssid_index": {"minimum": 1}},
@@ -485,7 +486,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、WPSボタン操作・ファームウェア更新確認・Wi-Fi再起動・WAN接続・切断・本体再起動・工場出荷時への初期化・無線チャネル測定・疎通診断・共有Ping停止・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、WPSボタン操作・ファームウェア更新確認・Wi-Fi再起動・無線設定の初期化・WAN接続・切断・本体再起動・工場出荷時への初期化・無線チャネル測定・疎通診断・共有Ping停止・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
@@ -597,7 +598,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・WAN接続・切断・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -705,7 +706,7 @@ def main():
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
     for parser in (sp, m):
         parser.add_argument("--enable-device-action", choices=device_actions.ACTIONS,
-                            help="本体・WAN操作を1種類だけ許可。実験的変更の許可と個別承認も必要")
+                            help="本体操作・WAN接続操作・無線初期化のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
         parser.add_argument("--diagnostic-target", help="疎通診断専用。所有者が許可した単一のグローバルIP")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
@@ -853,7 +854,7 @@ def main():
                     raise ValueError("設定変更を中止しました。")
                 value = apply_existing(router, changes, username, password, preview_id=ticket, confirm=True)
         print(json.dumps(value, indent=2, ensure_ascii=False))
-        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain", "measurement_uncertain", "measurement_rejected", "firmware_check_uncertain", "wps_outcome_uncertain", "wifi_restart_uncertain", "device_action_uncertain", "wan_connection_uncertain"):
+        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain", "diagnostic_outcome_uncertain", "measurement_uncertain", "measurement_rejected", "firmware_check_uncertain", "wps_outcome_uncertain", "wifi_restart_uncertain", "device_action_uncertain", "wan_connection_uncertain", "wifi_defaults_uncertain"):
             return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

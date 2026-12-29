@@ -1,0 +1,94 @@
+import json
+
+from existing_change import ChangeSession
+from inventory import coverage
+from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
+from test_wifi_restart import BANDS, MODE, WPS, RADIO, SSIDS
+from wifi_defaults import ONE, ALL
+
+FLAG = "--enable-device-action"
+SINGLE = dict(kind=ONE, interface_id=1)
+BOTH = dict(kind=ALL)
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data.update({"/wifi": BANDS, "/network/qmode": MODE, "/wifi/wps": WPS})
+        for i in range(2):
+            self.data[f"/wifi/{i}/radio"] = RADIO
+            self.data[f"/wifi/{i}/ssid"] = SSIDS
+        self.after["/wifi/1/radio"] = dict(RADIO, active=False)
+
+    def perform(self, change=SINGLE):
+        return self.launch(MCP + [ENABLE, FLAG, change["kind"]],
+                           call("preview_router_setting", change), approval(), approval())
+
+    def test_single(self):
+        first, second, replay = self.perform()
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        self.assertEqual(preview["after_proposed"]["restore_defaults_on"], [{"interface_id": 1, "band": "5g"}])
+        result = json.loads(second["content"][0]["text"])
+        self.assertEqual(result["status"], "wifi_defaults_change_observed")
+        self.assertFalse(result["action_verified"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertTrue(replay["isError"])
+        self.assertEqual(self.writes, [("POST", "/wifi/1/radio/restoreDefault", {})])
+
+    def test_all_cli(self):
+        args = ["apply-setting", ALL, *ROUTER]
+        for flags in ([], [ENABLE, FLAG, ALL], [FLAG, ALL, "--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        for flags in ([], [FLAG, ONE], [FLAG, "factory_reset_router"], [FLAG, ALL, "--http"]):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm"] + flags)[0], 0)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + [ENABLE, FLAG, ALL, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertTrue(result["target_changed"])
+        self.assertFalse(result["write_verified_on_device"])
+        self.assertEqual(self.writes, [("POST", "/wifi/resetDefault", {})])
+
+    def test_bad_target(self):
+        for change in (dict(BOTH, interface_id=1), dict(kind=ONE), dict(SINGLE, interface_id=True),
+                       dict(SINGLE, interface_id=2), dict(SINGLE, active=True)):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.data["/wifi/wps"] = {"status": "In Progress"}
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_other_band_stale(self):
+        self.stale["/wifi/0/ssid"] = [dict(SSIDS[0], name="different")]
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_drift(self):
+        for path, after in (("/wifi/0/radio", dict(RADIO, active=False)),
+                            ("/wifi/1/ssid", [dict(SSIDS[0], name="different")])):
+            self.writes.clear()
+            self.after[path] = after
+            result = json.loads(self.perform()[1]["content"][0]["text"])
+            self.assertFalse(result["other_settings_match"])
+            self.assertEqual(result["status"], "wifi_defaults_uncertain")
+            self.assertEqual(len(self.writes), 1)
+            del self.after[path]
+
+    def test_no_change_timeout_or_missing_readback(self):
+        for fail, value in ((False, RADIO), (True, dict(RADIO, active=False)), (False, None)):
+            self.writes.clear()
+            self.fail_write = fail
+            self.after["/wifi/1/radio"] = value
+            code, result = self.launch(["apply-setting", ALL, *ROUTER, ENABLE, FLAG, ALL, "--confirm"])
+            self.assertNotEqual(code, 0)
+            self.assertEqual(result["status"], "wifi_defaults_uncertain")
+            self.assertEqual(len(self.writes), 1)
+
+    def test_private_state(self):
+        session = ChangeSession(device_action=ONE)
+        result = session.evaluate(lambda path, **kw: self.data[path], SINGLE, "2.1.5",
+                                  about=self.data["/gateway/about"], username="private-label")
+        self.assertNotIn("private-label", repr((session.pending, result)))
+        ops = {entry["name"]: entry["status"] for entry in coverage("wifi")["operations"]}
+        for name in ("radio_restore_default", "reset_default"):
+            self.assertEqual(ops[name], "experimental_action")

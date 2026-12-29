@@ -12,6 +12,7 @@ import ssid_access
 import wps
 import channel_usage
 import wifi_restart
+import wifi_defaults
 import device_actions
 import wan_connection
 import connected_devices
@@ -48,6 +49,7 @@ READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
 READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
 READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
+READS.update(dict.fromkeys(wifi_defaults.ACTIONS, "interface_get"))
 READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))
 READS[channel_usage.ACTION] = "interface_get"
 READS.update(dict.fromkeys(ssid_access.FIELDS, "interface_get"))

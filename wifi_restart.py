@@ -8,20 +8,20 @@ ALL = "restart_wifi_all"
 ACTIONS = (ONE, ALL)
 
 
-def _state(request, catalog):
+def radio_state(request, catalog):
     def get(path):
         data = request(path, auth=True)
-        if not isinstance(data, dict) or "error" in data or data.get("success", True) is not True:
+        if not isinstance(data, dict) or "error" in data or data.get("errors") or data.get("success", True) is not True:
             raise ValueError("無線の状態が不明です。")
         return data
 
     bands = interfaces(get(catalog["interface_get"]["path"]))
     mode = get(catalog["qmode_get"]["path"])
     if mode.get("operation") != "router":
-        raise ValueError("ルーターモードでのみWi-Fi再起動に対応します。")
+        raise ValueError("ルーターモードでのみ無線操作に対応します。")
     pairing = wps.describe(get(catalog["wps_get"]["path"]))
     if pairing["status"] == "in_progress":
-        raise ValueError("WPS受付中はWi-Fiを再起動できません。")
+        raise ValueError("WPS受付中は無線操作ができません。")
     overview, records = [], []
     for index, band in enumerate(bands):
         radio = get(f"/wifi/{index}/radio")
@@ -32,8 +32,8 @@ def _state(request, catalog):
         if not any(row["index"] == 0 for row in rows):
             raise ValueError("メインSSIDを確認できません。")
         overview.append({"interface_id": index, "band": band, "active": radio["active"]})
-        records.append([radio, rows])
-    return overview, snapshot([bands, mode, pairing, records])
+        records.append({"radio": snapshot(radio), "ssid": snapshot(rows)})
+    return overview, {"context": snapshot([bands, mode, pairing]), "records": records}
 
 
 def preview(request, catalog, change, capture):
@@ -42,7 +42,7 @@ def preview(request, catalog, change, capture):
     if (set(change) != ({"kind", "interface_id"} if single else {"kind"})
             or single and (type(index) is not int or index not in range(3))):
         raise ValueError("単一帯域のときだけ無線インターフェース番号を指定してください。")
-    overview, original = _state(request, catalog)
+    overview, original = radio_state(request, catalog)
     targets = [row for row in overview if not single or row["interface_id"] == index]
     if not any(row["active"] for row in targets):
         raise ValueError("対象の有効な無線インターフェースを確認できません。")
@@ -68,7 +68,7 @@ def execute(request, catalog, plan, result):
     except RuntimeError:
         pass
     try:
-        _, current = _state(request, catalog)
+        _, current = radio_state(request, catalog)
         result["settings_match"] = current == plan.original
     except (RuntimeError, ValueError, RecursionError):
         pass

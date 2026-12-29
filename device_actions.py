@@ -1,10 +1,12 @@
 """Owner-selected gateway actions. A response does not prove completion."""
 from state_snapshot import snapshot
 import wan_connection
+import wifi_defaults
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
-ACTIONS = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
+FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
+ACTIONS = (*FIXED, *wifi_defaults.ACTIONS)
 
 
 def identity(about):
@@ -16,12 +18,17 @@ def identity(about):
 
 
 def preview(request, catalog, change, about, username, capture):
-    if set(change) != {"kind"} or not isinstance(username, str) or not username.strip():
-        raise ValueError("本体・WAN操作には管理者と操作種別だけを指定してください。")
-    device = identity(about)
     kind = change["kind"]
+    fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
+    if set(change) != fields or not isinstance(username, str) or not username.strip():
+        raise ValueError("管理者と操作に必要な引数を確認してください。")
+    device = identity(about)
     if capture is not None:
-        capture.update(endpoint=ACTIONS[kind], original=device, identity=snapshot([device, username]))
+        capture["identity"] = snapshot([device, username])
+    if kind in wifi_defaults.ACTIONS:
+        return wifi_defaults.preview(request, catalog, change, capture)
+    if capture is not None:
+        capture.update(endpoint=FIXED[kind], original=device)
     if kind in wan_connection.ACTIONS:
         return wan_connection.preview(request, catalog["wan_get"]["path"], kind, capture)
     reset = kind == RESET
@@ -34,7 +41,9 @@ def preview(request, catalog, change, about, username, capture):
                 write_verified_on_device=False, action_verified=False)
 
 
-def execute(request, plan, result):
+def execute(request, catalog, plan, result):
+    if result["kind"] in wifi_defaults.ACTIONS:
+        return wifi_defaults.execute(request, catalog, plan, result)
     if result["kind"] in wan_connection.ACTIONS:
         return wan_connection.execute(request, plan, result)
     result.update(status="device_action_uncertain", write_attempted=True, changes_applied=None,

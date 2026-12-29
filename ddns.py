@@ -8,6 +8,7 @@ READ = "ddns_get"
 KIND = "set_ddns_active"
 HOSTNAME = "set_ddns_hostname"
 TOKEN = "replace_ddns_token"
+CREDENTIALS = "replace_ddns_credentials"
 STATUS = ("disconnected", "normal", "failed", "error", "duplicate_host", "unknown_host",
           "incorrect_user", "other")
 FIELDS = {"currentProvider", "hostname", "password", "token", "username"}
@@ -123,6 +124,40 @@ def preview_token(request, path, capture):
                             {"token_changed": token != profile["token"]},
                             ["登録先にIPアドレスが通知される場合があります。認証に失敗するとDNS更新が停止します。",
                              "登録先と新しいトークンはローカルで確認してください。"])
+
+
+def preview_credentials(request, path, capture, lookup):
+    """Only existing password providers. Never reuse a password for a different account."""
+    state_data = request(path, auth=True)
+    state = _state(state_data)
+    profile = state["configuration"]
+    index = profile["currentProvider"]
+    provider = state["supportingProvider"][index]
+    target = os.environ.get("JCOM_DDNS_TARGET", "")
+    current = os.environ.get("JCOM_DDNS_CURRENT_USER", "")
+    name = os.environ.get("JCOM_DDNS_NEW_USER", current)
+    if (not state["active"] or index not in (0, 1) or profile["token"] not in ("", None)
+            or os.environ.get("JCOM_DDNS_PROVIDER") != str(index)
+            or "error" in provider or provider.get("errors") or provider.get("success", True) is not True
+            or not 1 <= len(target) <= 32 or "." not in target or not profile["hostname"].isascii()
+            or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label)
+                   for label in target.split("."))
+            or profile["hostname"].lower() != target.lower() or current != profile["username"]
+            or any(not _present(v) or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,32}", v)
+                   for v in (name, current)) or not callable(lookup)):
+        raise ValueError("有効なDDNSのサービス番号、登録先、利用者名を照合できません。")
+    password = lookup(index)
+    if (not _present(password) or not re.fullmatch(r"[!-~]{12,32}", password)
+            or password in (current, name) or len(profile["password"]) > 32):
+        raise ValueError("DDNS専用パスワードの形式を確認してください。")
+    changed = password != profile["password"]
+    if name != current and not changed:
+        raise ValueError("別の利用者に既存パスワードを引き継ぐことはできません。")
+    return _preview_profile(CREDENTIALS, state_data, state, path, capture,
+                            dict(profile, username=name, password=password),
+                            {"username_changed": name != current, "password_changed": changed},
+                            ["登録先にIPアドレスが通知される場合があります。認証に失敗するとDNS更新が停止します。",
+                             "サービス側の認証情報は変更しません。ルーターの登録内容だけを更新します。"])
 
 
 def _preview_profile(kind, data, state, path, capture, proposed, changes, warnings):

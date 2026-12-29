@@ -317,3 +317,110 @@ class TokenTests(MockRouterCase):
         self.after[PATH]["configuration"] = dict(self.new, hostname="other")
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
+
+
+@patch.dict(os.environ, JCOM_DDNS_TARGET="private-label.example", JCOM_DDNS_PROVIDER="0",
+            JCOM_DDNS_CURRENT_USER="private-label", JCOM_DDNS_NEW_USER="private-label-next")
+class CredentialTests(MockRouterCase):
+    change = {"kind": ddns.CREDENTIALS}
+    flags = [ENABLE, "--enable-device-action", ddns.CREDENTIALS]
+
+    def setUp(self):
+        super().setUp()
+        self.about = self.data["/gateway/about"]
+        self.about["serialNo"] = "private-label"
+        self.data[PATH] = dict(DATA, active=True)
+        self.new = dict(PROFILE, username="private-label-next", password="private-label-new-secret")
+        self.after[PATH] = dict(self.data[PATH], configuration=self.new)
+        self.secrets = []
+
+    def lookup(self, account, service):
+        if service == "test":
+            return "dummy"
+        self.assertEqual((account, service), ("replacement", "jcom-router-ddns-" + os.environ["JCOM_DDNS_PROVIDER"]))
+        self.secrets.append(service)
+        return self.new["password"]
+
+    def perform(self, **extra):
+        first, last, replay = self.launch(MCP + self.flags, call("preview_router_setting", dict(self.change, **extra)),
+                                          approval(), approval(), keychain=self.lookup)
+        self.assertTrue(replay["isError"])
+        return first, last
+
+    def test_mcp_credentials(self):
+        first, last = self.perform()
+        output = json.loads(first["content"][0]["text"])
+        self.assertEqual(output["after_proposed"], dict(active=True, username_changed=True, password_changed=True))
+        self.assertEqual(output["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+        self.assertEqual(len(self.secrets), 2)
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_password_only_cli_and_gates(self):
+        os.environ.pop("JCOM_DDNS_NEW_USER")
+        os.environ["JCOM_DDNS_PROVIDER"] = "1"
+        self.new.update(currentProvider=1, username=PROFILE["username"])
+        self.data[PATH] = dict(DATA, active=True, configuration=dict(PROFILE, currentProvider=1),
+                               supportingProvider=[{"name": "A"}, {"name": "B"}])
+        self.after[PATH] = dict(self.data[PATH], configuration=self.new)
+        cli = ["apply-setting", ddns.CREDENTIALS, *ROUTER]
+        for flags in ([], self.flags, ["--confirm"], [*self.flags, "--confirm", "--http"],
+                      [ENABLE, "--enable-device-action", ddns.TOKEN, "--confirm"]):
+            self.launch(cli + flags, keychain=self.lookup)
+        self.assertFalse(self.writes)
+        code, result = self.launch(cli + self.flags + ["--confirm"], keychain=self.lookup)
+        self.assertEqual(code, 0)
+        self.assertFalse(result["after_proposed"]["username_changed"])
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+
+    def test_target_checks_before_lookup(self):
+        for field, value in (("TARGET", "other.example"), ("PROVIDER", "1"), ("CURRENT_USER", "other"),
+                             ("NEW_USER", "a"*33), ("NEW_USER", "invalid name")):
+            with patch.dict(os.environ, {"JCOM_DDNS_" + field: value}):
+                self.assertTrue(self.perform()[0]["isError"])
+        for key in ("username", "password", "provider"):
+            self.assertTrue(self.perform(**{key: "unexpected"})[0]["isError"])
+        for override in (dict(active=False), dict(configuration=dict(PROFILE, password="********")),
+                         dict(configuration=dict(PROFILE, token="unexpected"))):
+            with patch.dict(self.data, {PATH: dict(self.data[PATH], **override)}):
+                self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.secrets or self.writes)
+
+    def test_credentials_redacted_in_pending_plan(self):
+        session = ChangeSession(device_action=ddns.CREDENTIALS)
+        result = session.evaluate(Mock(return_value=self.data[PATH]), self.change, "2.1.5", username="user",
+                                  about=self.about, selected_account=lambda index: self.new["password"])
+        self.assertNotIn("private-label", repr((result, session.pending[2], vars(session.pending[3]))))
+        self.assertEqual(session.pending[3].body, {})
+
+    def test_keychain_drift_before_send(self):
+        lookup = self.lookup
+        def changing(account, service):
+            value = lookup(account, service)
+            return value if len(self.secrets) < 2 else "private-label-changed"
+        self.lookup = changing
+        first, last = self.perform()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_invalid_or_reused_password(self):
+        for value in ("short", "a"*33, "masked", "space in password", PROFILE["password"]):
+            self.new["password"] = value
+            self.assertTrue(self.perform()[0]["isError"])
+        self.new["password"] = PROFILE["password"]
+        os.environ.pop("JCOM_DDNS_NEW_USER")
+        self.assertIn("already_configured", str(self.perform()[0]))
+        self.assertFalse(self.writes)
+
+    def test_timeout_no_retry(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_masked_readback_is_uncertain(self):
+        self.after[PATH]["configuration"] = dict(self.new, password="********")
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)

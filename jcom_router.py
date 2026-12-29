@@ -180,11 +180,11 @@ class Router:
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
                 if setting is not None:
-                    if setting.get("kind") in (*dhcp.PREFIXES, *device_actions.ACTIONS) and not self.base.startswith("https://"):
+                    if setting.get("kind") in (ipv6_settings.ENABLE_POOL, *dhcp.PREFIXES, *device_actions.ACTIONS) and not self.base.startswith("https://"):
                         raise ValueError("この操作にはHTTPSが必要です。")
                     if setting.get("kind") == ddns.KIND and not self.base.startswith("https://"):
                         raise ValueError("DDNSの設定変更にはHTTPSが必要です。")
-                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, *dhcp.PREFIXES, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
+                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, ipv6_settings.ENABLE_POOL, *dhcp.PREFIXES, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
                         raise ValueError("読み取り専用アカウントではこの設定を変更できません。")
                     selected_account = self.selected_account
                     if setting.get("kind") in service_account.CREATE:

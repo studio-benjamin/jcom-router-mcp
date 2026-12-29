@@ -809,13 +809,17 @@ CLIでの比較例は `python3 jcom_router.py preview-setting set_ipv6_active --
 | `preview_router_setting` の kind | 引数と条件 |
 |---|---|
 | `set_ipv6_lan_mode` | `lan_mode` は dhcpv6、slaac、stateless、off。offはLAN側だけを無効化します |
+| `enable_dhcpv6_with_pool` | LAN側が無効・SLAAC・ステートレスのとき、DHCPv6への切替と配布範囲を同時に指定。HTTPSで `start_byte` と `end_byte` に16進数2桁を指定します |
 | `set_dhcpv6_pool` | `start_byte` と `end_byte` は16進数2桁の文字列。管理画面と同じく既存範囲の上位部分を維持します。現在のLAN側がDHCPv6のときだけ指定できます |
 
 ```sh
 python3 jcom_router.py screen IPV6 --router 192.168.1.1
 python3 jcom_router.py preview-setting set_ipv6_lan_mode --router 192.168.1.1 --lan-mode slaac
+python3 jcom_router.py preview-setting enable_dhcpv6_with_pool --router 192.168.1.1 --start-byte 10 --end-byte fe
 python3 jcom_router.py preview-setting set_dhcpv6_pool --router 192.168.1.1 --start-byte 10 --end-byte fe
 ```
+
+MCPで切替と配布範囲をまとめて比較するときは `preview_router_setting` に `{"kind":"enable_dhcpv6_with_pool","start_byte":"10","end_byte":"fe"}` を渡します。既定はdry-runです。管理画面と同じく開始・終了それぞれの上位1バイトを保持します。保存済みの範囲が読めない場合は推測しません。DHCPv6への切替時はプレフィックスがグローバルユニキャスト（2000::/3）またはULA（fc00::/7）の範囲内で、長さが112以下、ルーター自身が同じネットワーク内かつ配布範囲外であることを確認します。他のDHCPv6サーバーや固定アドレスとの競合は検出できません。
 
 **適用時に再起動や通信断が発生する可能性があります。実機書き込みは未検証です。** 単一のWAN 0でIPv6が有効で設定形式を確認できる場合に限ります。パススルー中は変更しません。管理画面はWANとLANのIPv6設定をまとめて送信します。承認後は両方を再照合し、PUTは1回のみです。送信応答が失われた場合は読み戻しが一致しても結果不明です。読み戻しで他の項目や表記が変わった場合も結果不明とし、自動再送や再起動要求は行いません。
 

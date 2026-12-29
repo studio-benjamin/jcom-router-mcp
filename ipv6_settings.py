@@ -1,13 +1,15 @@
 """HGJ310V4 combined IPv6 form. Separate the active-only request from full LAN edits."""
 from copy import deepcopy
-from ipaddress import IPv6Address
+from ipaddress import IPv6Address, IPv6Network
 import re
 
 from state_snapshot import snapshot
 
 ACTIVE = "set_ipv6_active"
+ENABLE_POOL = "enable_dhcpv6_with_pool"
 MODES = ("dhcpv6", "slaac", "stateless", "off")
-FIELDS = {"set_ipv6_lan_mode": ("lan_mode",), "set_dhcpv6_pool": ("start_byte", "end_byte")}
+FIELDS = {"set_ipv6_lan_mode": ("lan_mode",), "set_dhcpv6_pool": ("start_byte", "end_byte"),
+          ENABLE_POOL: ("start_byte", "end_byte")}
 WAN_FIELDS = {"active", "mode", "address", "gateway", "prefixLength", "requestPD", "dnsAuto",
               "dnsServer1", "dnsServer2"}
 LAN_FIELDS = {"mode", "prefixLength", "ipAddress", "linkLocalAddress", "prefix", "dhcpv6"}
@@ -109,9 +111,24 @@ def _read_for_change(request, catalog):
     before = describe(original)
     if (len(original["wan"]["interfaces"]) != 1
             or any("error" in side or side.get("errors") or side.get("success", True) is not True
-                   for side in original.values())):
+                   for side in (*original.values(), original["wan"]["interfaces"][0]))):
         raise ValueError("単一WAN 0とLANの設定を確認できません。")
     return original, before
+
+
+def _check_new_pool(lan):
+    # The UI keeps the upper byte of each 16-bit suffix. Require room for both bytes.
+    try:
+        prefix = lan["prefix"]
+        if not isinstance(prefix, str) or not prefix or "%" in prefix or "/" in prefix:
+            raise ValueError
+        network = IPv6Network((prefix, lan["prefixLength"]))
+        router = IPv6Address(lan["ipAddress"])
+        if (network.prefixlen > 112 or router not in network or router == network.network_address
+                or not any(network.subnet_of(block) for block in (IPv6Network("2000::/3"), IPv6Network("fc00::/7")))):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("LANのIPv6プレフィックスとルーターのアドレスを照合できません。") from None
 
 
 def preview(request, catalog, change, capture):
@@ -127,9 +144,13 @@ def preview(request, catalog, change, capture):
             raise ValueError("未対応のLAN側IPv6モードです。")
         lan["mode"] = "" if mode == "off" else mode
     else:
-        if lan["mode"] != "dhcpv6":
+        if kind == ENABLE_POOL:
+            if lan["mode"] not in ("", "slaac", "stateless"):
+                raise ValueError("LAN側が無効・SLAAC・ステートレスの場合だけDHCPv6へ切り替えられます。")
+            lan["mode"] = "dhcpv6"
+        elif lan["mode"] != "dhcpv6":
             raise ValueError("現在のLAN側モードがDHCPv6ではありません。")
-        pool = lan["dhcpv6"]
+        pool = lan.get("dhcpv6")
         for key, field in (("startIP", "start_byte"), ("endIP", "end_byte")):
             byte = change[field]
             if not isinstance(byte, str) or not re.fullmatch("[0-9a-fA-F]{2}", byte):
@@ -139,12 +160,16 @@ def preview(request, catalog, change, capture):
         raise ValueError("パススルー中の変更は未対応です。")
     after = describe(expected)
     body = _form(expected)
+    warnings = ["WAN・LAN両方のIPv6設定を送信します。再起動や接続断が発生する可能性があります。"]
+    if before["lan_mode"] != "dhcpv6" and after["lan_mode"] == "dhcpv6":
+        _check_new_pool(body["lan"])
+        warnings.append("LAN側をDHCPv6に切り替え、プレビューの範囲で配布を開始します。他のDHCPv6サーバーや固定アドレスとの競合は確認できません。")
     if capture is not None:
         capture.update(endpoint="/network/ipv6", body=body, original=snapshot(original), expected=snapshot(expected))
     return {"kind": kind, "before": before, "after_proposed": after,
             "status": "already_configured" if before == after else "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False, "write_verified_on_device": False,
-            "warnings": ["WAN・LAN両方のIPv6設定を送信します。再起動や接続断が発生する可能性があります。"]}
+            "warnings": warnings}
 
 
 def preview_active(request, catalog, change, capture):

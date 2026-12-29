@@ -100,6 +100,76 @@ class Tests(MockRouterCase):
         for path in (WAN, LAN):
             self.assertEqual(self.calls.count(("GET", path)), 3)
 
+    def test_enable_pool_single_put(self):
+        self.data[LAN]["ipv6"]["mode"] = "slaac"
+        pool = dict(startIP="ab11", endIP="abfe")
+        self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, dhcpv6=pool))
+        self.body["lan"]["dhcpv6"] = pool
+        first, last = self.perform(dict(POOL, kind=ipv6_settings.ENABLE_POOL))
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["before"]["lan_mode"], "slaac")
+        self.assertEqual(preview["after_proposed"]["lan_mode"], "dhcpv6")
+        self.assertEqual(preview["after_proposed"]["address_count"], 238)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", self.body)])
+        for path in (LAN, WAN):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli_enable_pool(self):
+        self.data[LAN]["ipv6"]["mode"] = ""
+        self.after[LAN] = dict(self.data[LAN], ipv6=deepcopy(LOCAL))
+        args = ["apply-setting", ipv6_settings.ENABLE_POOL, *ROUTER, "--start-byte", "10", "--end-byte", "FF"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE], ["--confirm"], [ENABLE, "--confirm", "--http"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", self.body)])
+
+    def test_enable_pool_guards(self):
+        change = dict(POOL, kind=ipv6_settings.ENABLE_POOL)
+        for override in ({}, dict(mode="pass-through"), dict(mode="slaac", dhcpv6=None),
+                         dict(mode="slaac", prefix="2001:db8:1::"), dict(mode="slaac", prefixLength=120),
+                         dict(mode="slaac", ipAddress="2001:db8::ab11"),
+                         dict(mode="slaac", dhcpv6={"startIP": "bad-value", "endIP": "abff"})):
+            self.data[LAN]["ipv6"] = dict(LOCAL, **override)
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.data[LAN]["ipv6"] = dict(LOCAL, mode="stateless")
+        for invalid in (dict(change, start_byte="ff"), dict(change, end_byte="11"),
+                        dict(change, start_byte=True), dict(change, lan_mode="dhcpv6")):
+            self.assertTrue(self.perform(invalid)[0]["isError"])
+        self.data[WAN]["interfaces"][0]["success"] = False
+        self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_mode_only_cannot_bypass_prefix_check(self):
+        self.data[LAN]["ipv6"] = dict(LOCAL, mode="slaac", prefix="2001:db8:1::")
+        self.assertTrue(self.perform(dict(MODE, lan_mode="dhcpv6"))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_enable_pool_stale_hidden_upper_byte(self):
+        self.data[LAN]["ipv6"]["mode"] = "stateless"
+        self.stale[LAN] = deepcopy(self.data[LAN])
+        self.stale[LAN]["ipv6"]["dhcpv6"]["startIP"] = "aa10"
+        self.assertTrue(self.perform(dict(POOL, kind=ipv6_settings.ENABLE_POOL))[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_enable_pool_partial_readback(self):
+        self.data[LAN]["ipv6"]["mode"] = "stateless"
+        self.after[LAN] = dict(self.data[LAN], ipv6=deepcopy(LOCAL))
+        _, last = self.perform(dict(POOL, kind=ipv6_settings.ENABLE_POOL))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_enable_pool_timeout_no_retry(self):
+        self.data[LAN]["ipv6"]["mode"] = "slaac"
+        self.after[LAN] = dict(self.data[LAN], ipv6=deepcopy(LOCAL))
+        self.fail_write = True
+        _, last = self.perform(dict(POOL, kind=ipv6_settings.ENABLE_POOL, start_byte="10", end_byte="ff"))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", LAN)), 3)
+
     def test_cli_mode(self):
         args = ["apply-setting", MODE["kind"], *ROUTER, "--lan-mode", "slaac"]
         self.assertEqual(self.launch(args)[1]["status"], "preview_only")

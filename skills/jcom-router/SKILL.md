@@ -60,6 +60,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - WAN側MACクローンは `set_wan_mac_clone` に利用者が指定した接続中の端末の `lan_ipv4` を渡す。無効化は `disable_wan_mac_clone` で登録値を残す。端末の選び直しも通信断のリスクがあるため、対象と影響を提示する。IPv4・DNS変更は同時に送らない。実機書き込みは未検証。
 - IPv6全体の切替は `set_ipv6_active` の `active` だけを指定する。単一WAN 0のdhcpv6・staticが対象。再起動や通信断、実機書き込み未検証を説明し、現地復旧手段を確認する。適用にはHTTPSと実験機能の有効化、`--enable-device-action set_ipv6_active`、30秒以内の個別承認が必要。結果不明時は再送しない。
 - IPv6のDNS自動取得、プレフィックス委任の要求、WAN・LANのプレフィックス長は `IPV6` の `ipv6_summary` を参照する。省略された値は不明として扱う。
+- LAN側が無効・SLAAC・ステートレスのときにDHCPv6への切替と配布範囲を同時指定する場合は、HTTPSで `enable_dhcpv6_with_pool` に `start_byte` と `end_byte` を16進数2桁で指定する。上位部分は保持する。他の配布元や固定アドレスとの競合と通信断の可能性を説明する。実機書き込み未検証。明示承認前は比較のみ。切替と範囲を別々に送信しない。
 - LAN側IPv6は `IPV6` の `ipv6_summary` を確認し、`set_ipv6_lan_mode` または `set_dhcpv6_pool` の差分を提示する。配布範囲は末尾1バイトを16進数2桁で指定する。WANとLANが一括送信され、再起動や通信断の可能性があることを伝える。
 - LANサブネット拡大は `expand_lan_subnet` に現在より短い `lan_prefix`（8または16）を指定。縮小と同じ安全条件に加え、単一の固定IPv4 WAN・手動DNS・静的IPv4経路なしが必要。VPNや上流網との重複による通信断の可能性を伝える。配布数は増えない。実機書き込み未検証。明示承認前は比較のみ。
 - LANサブネット縮小は `narrow_lan_subnet` の `lan_prefix` に現在より長い16か24を指定。HTTPSでDHCP有効・DMZ無効のルーターモードに限る。比較時に管理端末の接続断、一覧外の固定IP、古いリースの影響と復旧手段を確認する。実機書き込み未検証。明示承認なしに適用せず、再起動や再送をしない。

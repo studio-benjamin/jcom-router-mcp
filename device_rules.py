@@ -1,4 +1,4 @@
-"""Single-device operations confirmed in the HGJ310V4 2.1.5 management UI."""
+"""Device and table operations confirmed in the HGJ310V4 2.1.5 management UI."""
 from copy import deepcopy
 
 from audit import ip_address
@@ -12,6 +12,8 @@ OPERATIONS = {
     "add_wol": (WOL, "wol_create", ("lan_ipv4",)),
     "delete_wol": (WOL, "wol_delete_one", ("rule_id",)),
     "wake_device": (WOL, "wol_wakeon", ("rule_id",)),
+    "change_mac_filter_mode": (FILTER, "macfiltering_update", ("filter_mode", "new_filter_mode", "clear_rule_count")),
+    "set_mac_passthrough_active": (PASS, "mac_passthrough_active", ("active",)),
     "add_mac_filter": (FILTER, "macfiltering_create", ("lan_ipv4", "filter_mode")),
     "set_mac_filter": (FILTER, "macfiltering_patch", ("rule_id", "active", "filter_mode")),
     "delete_mac_filter": (FILTER, "macfiltering_delete_one", ("rule_id", "filter_mode")),
@@ -97,7 +99,37 @@ def preview_device(request, path, devices_path, change, capture):
             raise ValueError("指定したルールIDがありません。")
         before = next(r for r in info["entries"] if r["rule_id"] == row["id"])
         endpoint = f"{path}/{row['id']}"
-    if "lan_ipv4" in fields:
+    if kind == "change_mac_filter_mode":
+        mode, count = change["new_filter_mode"], change["clear_rule_count"]
+        if mode not in ("blacklist", "whitelist") or mode == info["filter_mode"]:
+            raise ValueError("現在と異なる許可・拒否モードを指定してください。")
+        if type(count) is not int or count != len(rows):
+            raise ValueError("消去対象の件数が一致しません。MACフィルター一覧を確認してください。")
+        if (set(data) - {"rules", "filterMode", "maxRules", "active"}
+                or ("active" in data and type(data["active"]) is not bool)
+                or ("maxRules" in data and (type(data["maxRules"]) is not int or len(rows) > data["maxRules"]))
+                or any(set(r) - {"id", "active", "deviceId", "macAddress", "name"} for r in rows)):
+            raise ValueError("未対応のMACフィルター項目があります。")
+        method = "PUT"
+        body = {"rules": [], "filterMode": mode}
+        expected.update(body)
+        before = info
+        after = describe(operation, expected)
+        warnings.append(f"モード変更により現在のMACフィルタールール全{count}件を消去します。"
+                        "許可リストは1件以上登録するまで機能しません。")
+    elif kind == "set_mac_passthrough_active":
+        if (set(data) - {"active", "maxRules", "rules"} or "active" not in info
+                or type(data.get("maxRules")) is not int or len(rows) > data["maxRules"]
+                or any(set(r) != {"id", "active", "deviceId", "macAddress"}
+                       or not isinstance(r["deviceId"], str) for r in rows)):
+            raise ValueError("MACパススルー全体の送信形式を確認できません。")
+        method = "PUT"
+        expected["active"] = change["active"]
+        body = deepcopy(expected)
+        before = info
+        after = describe(operation, expected)
+        warnings.append("登録済みの全端末に対するMACパススルーの有効状態を変更します。")
+    elif "lan_ipv4" in fields:
         device = _connected_device(request, devices_path, change["lan_ipv4"])
         mac = device["macAddress"]
         if not _unicast(mac):
@@ -151,7 +183,9 @@ def preview_device(request, path, devices_path, change, capture):
     if capture is not None:
         capture.update(endpoint=endpoint, method=method, body=body, original=data,
                        expected=expected, identity=identity)
-    return {"kind": kind, "before": before, "after_proposed": after, "warnings": warnings,
+    cleared = ({"clear_rule_count": len(data["rules"]), "cleared_rule_ids": [r["id"] for r in data["rules"]]}
+               if kind == "change_mac_filter_mode" else {})
+    return {"kind": kind, **cleared, "before": before, "after_proposed": after, "warnings": warnings,
             "filter_mode": info.get("filter_mode"), "table_active": info.get("active"),
             "status": "already_configured" if before == after else "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False,

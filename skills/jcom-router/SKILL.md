@@ -25,6 +25,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 保護者向け制限は `read_router_screen` で `MANAGED_SITES`、`MANAGED_SERVICES`、`MANAGED_DEVICES` を確認する。対象名は伏せられるため、所有者が対象とルールIDを照合できない場合は変更しない。`preview_router_setting` の `schedule_managed_*` は時間帯変更、`delete_managed_*` は1件削除。許可と拒否で結果が逆になるので種別と全体のモードを確認する。
 - `trust_managed_site` と `trust_managed_service` の `active: true` は端末を制限から除外する。除外による制限緩和、一覧全体の送信、同時編集の危険を説明し、対象と影響の承認を得る。
 - `read_router_screen` の `WOL`、`MAC_FILTERING`、`MAC_PASSTHROUGH` で対象ルールを確認し、`preview_router_setting` で差分を提示する。IDの対象が不明なら送信しない。フィルターは現在の許可・拒否モードを確認し、通信遮断やパススルーによる公開範囲の変化を説明する。
+- `change_mac_filter_mode` は無効な行を含む全ルールを消去する。現在と変更後のモード、`clear_rule_count` と `cleared_rule_ids` を提示し、全件消去への明示承認を得る。件数不一致時に自動で件数を合わせない。許可リストは登録が必要。個別変更のためにモードを自動で切り替えない。
+- `set_mac_passthrough_active` は登録端末全体に影響する。個別ルールの有効状態と全体の状態を区別し、通信経路や外部公開への影響を説明する。実機書き込みは未検証。
 - `wake_device` は登録端末に起動を要求する操作。対象を所有者と照合して個別承認を得る。`wake_response_received` はルーターの応答、`connected_after_request` は直後の接続状態。起動成功と断定せず自動再送しない。
 - 設定変更と端末起動要求は実機未検証。UPnPの自動公開、転送停止、予約移動によるアドレス変更、予定再起動による通信断など、該当する影響と変更前後を提示する。所有者がその1件を明示承認した場合だけ、専用オプション `--enable-experimental-changes` で公開された `apply_existing_change` に直近の `preview_id` と `confirm: true` を渡す。IDは同じプロセスで5分以内、1回のみ。失効・差分変更時は再確認し、結果不明時は再送しない。
 - `list_router_operations` で全読み取り項目を確認し、`read_router_configuration` で必要な1件を照会する。

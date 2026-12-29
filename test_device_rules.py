@@ -145,3 +145,66 @@ class Tests(MockRouterCase):
         self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
         self.assertIsNone(result["connected_after_request"])
         self.assertEqual(len(self.writes), 1)
+
+    def test_mode_change_only_sends_empty_list_and_new_mode(self):
+        self.after[FILTER] = dict(self.data[FILTER], rules=[], filterMode="whitelist")
+        first, last = self.perform("change_mac_filter_mode", filter_mode="blacklist",
+                                   new_filter_mode="whitelist", clear_rule_count=1)
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["cleared_rule_ids"], [3])
+        self.assertEqual(preview["clear_rule_count"], 1)
+        self.assertIn("全1件を消去", str(preview["warnings"]))
+        self.assertNotIn(OLD, str(first))
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", FILTER, {"rules": [], "filterMode": "whitelist"})])
+
+    def test_mode_requires_matching_count_and_modes(self):
+        args = dict(filter_mode="blacklist", new_filter_mode="whitelist", clear_rule_count=1)
+        for patch in (dict(clear_rule_count=True), dict(clear_rule_count=0), dict(clear_rule_count=2),
+                      dict(filter_mode="whitelist"), dict(new_filter_mode="blacklist"), dict(new_filter_mode="other")):
+            self.assertTrue(self.perform("change_mac_filter_mode", **dict(args, **patch))[0]["isError"])
+        del args["clear_rule_count"]
+        self.assertTrue(self.perform("change_mac_filter_mode", **args)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_mode_rechecks_identity_even_if_same_count(self):
+        self.stale[FILTER] = dict(self.data[FILTER], rules=[dict(BLOCK, macAddress=MAC)])
+        _, last = self.perform("change_mac_filter_mode", filter_mode="blacklist",
+                               new_filter_mode="whitelist", clear_rule_count=1)
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_mode_cli_empty_list_and_cancel(self):
+        self.data[FILTER].update(rules=[], filterMode="whitelist")
+        args = ["apply-setting", "change_mac_filter_mode", *ROUTER, "--filter-mode", "whitelist",
+                "--new-filter-mode", "blacklist", "--clear-rule-count", "0"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm"], answer="no")[0], 1)
+        self.assertFalse(self.writes)
+        self.after[FILTER] = dict(self.data[FILTER], filterMode="blacklist")
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", FILTER, dict(filterMode="blacklist", rules=[]))])
+
+    def test_passthrough_table_toggle(self):
+        self.data[PASS]["active"] = False
+        self.after[PASS] = dict(self.data[PASS], active=True)
+        first, last = self.perform("set_mac_passthrough_active", active=True)
+        self.assertNotIn(OLD, str(first))
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PASS, self.after[PASS])])
+
+    def test_passthrough_unknown_or_no_change(self):
+        kind = "set_mac_passthrough_active"
+        self.assertTrue(self.perform(kind, active=True)[0]["isError"])
+        self.data[PASS]["active"] = True
+        self.assertIn("already_configured", str(self.perform(kind, active=True)[0]))
+        self.data[PASS]["rules"] = [dict(BYPASS, extra="private-label")]
+        self.assertTrue(self.perform(kind, active=False)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_passthrough_other_change_not_retried(self):
+        self.data[PASS]["active"] = True
+        self.after[PASS] = dict(self.data[PASS], active=False, rules=[])
+        _, last = self.perform("set_mac_passthrough_active", active=False)
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)

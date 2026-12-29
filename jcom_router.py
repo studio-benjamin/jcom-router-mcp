@@ -283,6 +283,8 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "site_type": {"enum": ["site", "keyword"]},
                         "protocol": {"enum": ["TCP", "UDP", "TCP/UDP"]},
                         "start_port": PORT, "end_port": PORT,
+                        "clear_rule_count": {"type": "integer", "minimum": 0, "description": "モード切替で消去する全ルールの件数"},
+                        "new_filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "rule_id": {"type": "integer", "minimum": 0},
                         "days": {"type": "array", "items": {"enum": list(DAYS)},
@@ -566,6 +568,8 @@ def main():
             sp.add_argument(option, type=int)
     sp.add_argument("--start-port", type=int)
     sp.add_argument("--end-port", type=int)
+    sp.add_argument("--new-filter-mode", choices=("blacklist", "whitelist"))
+    sp.add_argument("--clear-rule-count", type=int, help="モード変更で消去する全ルールの件数")
     sp.add_argument("--filter-mode", choices=("blacklist", "whitelist"))
     sp.add_argument("--rule-id", type=int)
     sp.add_argument("--days", nargs="+", choices=DAYS)
@@ -734,7 +738,7 @@ def main():
                 if args.active is not None:
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
-                            "filter_mode", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
+                            "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
                             "vpn", "facility", "period", "zone_index", "ntp_host", "server_number",
                             "interface_id", "ssid_index", *port_trigger.FIELDS, *ip_filter.FIELDS):

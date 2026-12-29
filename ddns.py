@@ -9,6 +9,7 @@ KIND = "set_ddns_active"
 HOSTNAME = "set_ddns_hostname"
 TOKEN = "replace_ddns_token"
 CREDENTIALS = "replace_ddns_credentials"
+SWITCH = "switch_ddns_provider"
 STATUS = ("disconnected", "normal", "failed", "error", "duplicate_host", "unknown_host",
           "incorrect_user", "other")
 FIELDS = {"currentProvider", "hostname", "password", "token", "username"}
@@ -158,6 +159,67 @@ def preview_credentials(request, path, capture, lookup):
                             {"username_changed": name != current, "password_changed": changed},
                             ["登録先にIPアドレスが通知される場合があります。認証に失敗するとDNS更新が停止します。",
                              "サービス側の認証情報は変更しません。ルーターの登録内容だけを更新します。"])
+
+
+def _provider_host(provider, index, target):
+    if (not isinstance(provider, dict) or "error" in provider or provider.get("errors")
+            or provider.get("success", True) is not True or not _present(provider.get("name"))
+            or not 1 <= len(target) <= 253 or "." not in target
+            or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+                   for part in target.split("."))):
+        raise ValueError("DDNSのサービスと完全なホスト名を確認してください。")
+    host = target
+    if index in (2, 3):
+        domains = provider.get("domainName")
+        host, _, suffix = target.partition(".")
+        if (not isinstance(domains, list) or not domains or not isinstance(domains[0], str)
+                or not domains[0].isascii() or suffix.lower() != domains[0].lower()):
+            raise ValueError("DDNSサービスのドメインが一致しません。")
+    if len(host) > 32 or not re.search("[A-Za-z]", host):
+        raise ValueError("DDNSホスト名の形式を確認してください。")
+    return host
+
+
+def preview_switch(request, path, capture, lookup):
+    data = request(path, auth=True)
+    state = _state(data)
+    profile, providers = state["configuration"], state["supportingProvider"]
+    old = profile["currentProvider"]
+    destination = os.environ.get("JCOM_DDNS_NEW_PROVIDER")
+    if (not state["active"] or os.environ.get("JCOM_DDNS_PROVIDER") != str(old)
+            or destination not in ("0", "1", "2", "3") or int(destination) == old
+            or int(destination) >= len(providers)):
+        raise ValueError("有効なDDNSの現在と切替先のサービス番号を確認してください。")
+    index = int(destination)
+    current = _provider_host(providers[old], old, os.environ.get("JCOM_DDNS_TARGET", ""))
+    host = _provider_host(providers[index], index, os.environ.get("JCOM_DDNS_NEW_TARGET", ""))
+    name = os.environ.get("JCOM_DDNS_NEW_PROVIDER_NAME")
+    if (not profile["hostname"].isascii() or current.lower() != profile["hostname"].lower()
+            or providers[index]["name"] != name
+            or sum(isinstance(row, dict) and row.get("name") == name for row in providers) != 1):
+        raise ValueError("現在のホスト名または切替先のサービス名を照合できません。")
+
+    # The provider selector resets every field. Do not clone old credentials.
+    proposed = dict(currentProvider=index, hostname=host, username="", password="", token=None)
+    if index in (0, 1):
+        user = os.environ.get("JCOM_DDNS_NEW_USER")
+        if not _present(user) or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,32}", user):
+            raise ValueError("切替先のDDNS利用者名を確認してください。")
+        proposed["username"] = user
+    if index != 3:
+        secret = lookup(index) if callable(lookup) else None
+        pattern = r"[A-Za-z0-9_-]{1,36}" if index == 2 else r"[!-~]{12,32}"
+        if (not _present(secret) or not re.fullmatch(pattern, secret)
+                or secret in (profile["password"], profile["token"], proposed["username"])):
+            raise ValueError("切替先専用の新しい認証情報を確認してください。")
+        proposed["token" if index == 2 else "password"] = secret
+    result = _preview_profile(SWITCH, data, state, path, capture, proposed,
+                              {"provider_changed": True},
+                              ["旧サービスの更新は停止します。切替先にIPアドレスが通知される場合があります。",
+                               "管理画面で切替先とホスト名を確認し、旧設定の復旧手段を確保してください。"])
+    result["before"]["provider_index"] = old
+    result["after_proposed"]["provider_index"] = index
+    return result
 
 
 def _preview_profile(kind, data, state, path, capture, proposed, changes, warnings):

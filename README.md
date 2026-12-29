@@ -221,7 +221,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `mcp_apply` に専用ツール名を示します。
-- 画面を絞らない場合は、設定や本体操作181件、既存ルール13件、新規予約・常設転送2件、MCP専用のUPnP操作2件の計198件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
+- 画面を絞らない場合は、設定や本体操作182件、既存ルール13件、新規予約・常設転送2件、MCP専用のUPnP操作2件の計199件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 
 未対応のAPIと[実装前の確認事項](unverified.json)は、CLIの `coverage --unverified-only` またはMCPの `get_router_coverage` に `{"unverified_only":true}` を指定して確認できます。ルーターへの接続は不要です。各行には分類、HTTPメソッド、関数名、未対応の理由（`reason`）があり、`counts` は絞り込み後の件数です。
 
@@ -951,11 +951,27 @@ python3 jcom_router.py preview-setting set_ddns_active --active off --router 192
 
 MCPでは `preview_router_setting` に `{"kind":"set_ddns_active","active":false}` を渡します。有効化は `true`（CLIでは `on`）です。有効化によりルーターから登録済みの外部サービスへIPアドレスが通知される場合があります。無効化するとホスト名で接続できなくなる場合があります。
 
-既定はdry-runです。プレビューと適用はHTTPS接続に限ります。サービスの切替は未対応です。既存の設定を維持するため、必要項目の欠落、既知の伏せ字、未対応形式があれば中止します。管理画面で登録先を確認し、個別に承認してください。
+既定はdry-runです。プレビューと適用はHTTPS接続に限ります。未登録状態からの初期設定は未対応です。既存の設定を維持するため、必要項目の欠落、既知の伏せ字、未対応形式があれば中止します。管理画面で登録先を確認し、個別に承認してください。
 
 有効な既存設定のホスト名だけを変更するには、CLIまたはMCPの起動前にローカルの `JCOM_DDNS_HOSTNAME` に登録先の新しい名前を設定します。CLIでは `preview-setting set_ddns_hostname` に接続先を指定し、MCPでは `preview_router_setting` に `{"kind":"set_ddns_hostname"}` を渡します。名前を引数で渡したり、比較結果に表示したりはできません。承認前にローカルで名前と登録先を確認してください。
 
 ホスト名は英数字・ハイフン・区切りのドットで計1〜32文字、英字を1文字以上含み、各部分の先頭と末尾は英数字に限ります。管理画面のサービス番号2・3はドットなしに限ります。大文字小文字だけの差は変更なしとします。適用には `--enable-experimental-changes` と `--enable-device-action set_ddns_hostname` が必要です。CLIは `apply-setting` に `--confirm` と対話確認、MCPは30秒以内に `apply_existing_change` に使い捨てIDと `confirm=true` を指定します。ルーターから登録先にIPアドレスが通知され、旧ホスト名で接続できなくなる可能性があります。実機書き込みは未検証です。
+
+#### 既存DDNSのサービスを切り替える（実験機能・実機書き込み未検証）
+
+`switch_ddns_provider` は有効な既存DDNS設定を別の登録先に切り替えます。旧サービスの更新が停止し、新しいサービスへIPアドレスが通知される可能性があります。事業者側でのアカウント作成や解約は行いません。旧設定の復旧手段を確保してください。
+
+所有者がローカルで、現在の番号を `JCOM_DDNS_PROVIDER`、現在の完全なホスト名を `JCOM_DDNS_TARGET` に指定します。切替先の番号、管理画面の表示名、完全なホスト名はそれぞれ `JCOM_DDNS_NEW_PROVIDER`、`JCOM_DDNS_NEW_PROVIDER_NAME`、`JCOM_DDNS_NEW_TARGET` に指定します。表示名はルーターの一覧で一意に一致する必要があります。値を会話やコマンド引数には入力しないでください。
+
+| 切替先の番号 | ホスト名の扱い | 所有者が切替先用に用意するもの |
+|---|---|---|
+| 0・1 | 完全な名前をそのまま送信 | `JCOM_DDNS_NEW_USER` に新しい利用者名、macOSキーチェーンに専用パスワード（空白なしの印字可能ASCII 12〜32文字） |
+| 2 | 先頭ドメインとの一致を確認し、左端のラベルだけを送信 | macOSキーチェーンに専用トークン（英数字・ハイフン・下線1〜36文字） |
+| 3 | 番号2と同じ | 認証欄は空にし、キーチェーンを参照しません |
+
+キーチェーンのサービス名は切替先の番号に合わせて `jcom-router-ddns-0`、`jcom-router-ddns-1`、`jcom-router-ddns-2` のいずれか、アカウント名は `switch` です。旧設定の認証情報は引き継ぎません。管理パスワードや旧パスワード・トークンと同じ値は拒否します。
+
+CLIでの比較は `python3 jcom_router.py preview-setting switch_ddns_provider --router 192.168.1.1`、MCPは `preview_router_setting` に `{"kind":"switch_ddns_provider"}` を渡します。前後の `provider_index` とローカルの登録先を確認してください。適用にはHTTPS、`--enable-experimental-changes`、`--enable-device-action switch_ddns_provider` が必要です。CLIでは `apply-setting` と `--confirm` で端末から再確認します。MCPでは同じプロセスで30秒以内に `apply_existing_change` へプレビューIDと `confirm: true` を渡します。読み戻しに成功しても外部のDNS更新は未確認です。結果不明時は再送せず管理画面を確認してください。
 
 #### DDNSのユーザー名とパスワードを更新する（実験機能・実機書き込み未検証）
 
@@ -1342,7 +1358,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | 接続端末の個別照合・表示名変更、ルーターとアクセスポイントの切替、WAN接続・切断・ブリッジ切替、WAN側IPv4接続方式・DNS・MACクローン、IPv6有効切替・LAN側IPv6方式・DHCPv6範囲、IPv4のDHCP範囲・リース時間・有効切替とサブネット縮小・固定WANでの拡大を実験対応。LANアドレス変更・動的WANでのサブネット拡大・WAN側IPv6方式・端末種別・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・SSID別アクセス制御・無線詳細の照会、チャネル測定と共有結果の集計、SSID別アクセス制御ルールの個別削除、Wi-Fi停止予定の追加・編集・個別削除、ゲストSSIDの個別削除・停止中で認証なしのメイン・ゲストの名前変更・非表示・端末間分離・インターネット専用設定、有効な認証なしメイン・ゲストの名前変更・表示切替・端末間分離とインターネット専用の有効化、認証なしの共通設定の名前変更・表示切替・端末間分離とインターネット専用の有効化、ゲストと無線の有効切替、Wi-Fiの単一帯域・全帯域再起動、単一帯域の設定復元・Wi-Fi全体の初期化・Wi-Fi復元要求、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。認証付きSSIDの名前変更、パスワード変更、WPSのPIN方式など未実装 |
-| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | IPv4・IPv6静的経路の個別削除、CLI・MCPで常設転送とIP予約の追加・限定編集・削除、既存DDNSのホスト名変更・サービス番号0と1の認証情報更新・番号2のトークン更新、DDNS・UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
+| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | IPv4・IPv6静的経路の個別削除、CLI・MCPで常設転送とIP予約の追加・限定編集・削除、既存DDNSのサービス切替・ホスト名変更・サービス番号0と1の認証情報更新・番号2のトークン更新、DDNS・UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | OpenVPN設定保存、VPN用利用者の追加・個別削除、IPv4・IPv6アクセス制御の個別削除、リモート管理の停止・有効な管理接続のポート変更・許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、IPv4詳細ルールと保護者設定の共通ルールの個別削除、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有用利用者の追加・個別削除、USB取り外し、既存の匿名共有の切替、DLNAの有効化・無効化・再スキャンは共通コードに基づく実験対応。その他の共有・優先制御の変更は未実装 |
 

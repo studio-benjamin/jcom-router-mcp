@@ -187,11 +187,12 @@ class Router:
                     if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, ipv6_settings.ENABLE_POOL, *dhcp.PREFIXES, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
                         raise ValueError("読み取り専用アカウントではこの設定を変更できません。")
                     selected_account = self.selected_account
-                    if setting.get("kind") == ddns.CREDENTIALS:
+                    if setting.get("kind") in (ddns.CREDENTIALS, ddns.SWITCH):
                         def lookup_ddns(index):
-                            secret = keychain_password("replacement", f"jcom-router-ddns-{index}")
+                            account = "switch" if setting["kind"] == ddns.SWITCH else "replacement"
+                            secret = keychain_password(account, f"jcom-router-ddns-{index}")
                             if secret == password:
-                                raise ValueError("ルーター管理用とは異なるDDNS専用パスワードが必要です。")
+                                raise ValueError("ルーター管理用とは異なるDDNS専用の認証情報が必要です。")
                             return secret
                         selected_account = lookup_ddns
                     if setting.get("kind") in service_account.CREATE:

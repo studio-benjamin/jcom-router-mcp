@@ -42,12 +42,16 @@ class Tests(unittest.TestCase):
             coverage(section="wifi", screen="all")
 
     def test_all_screen_reads_are_allowlisted(self):
-        self.assertEqual(len(READABLE_SCREENS), 31)
+        self.assertEqual(len(READABLE_SCREENS), 34)
         paths = {entry["path"] for entry in CATALOG.values()}
         for screen in READABLE_SCREENS:
             request = Mock(return_value={"password": "private", "active": True})
             result = read_screen(request, screen)
-            self.assertTrue(result["panels"])
+            if not coverage(screen=screen)["screens"][screen]["related_reads"]:
+                self.assertTrue(result["unavailable"])
+                request.assert_not_called()
+            else:
+                self.assertTrue(result["panels"])
             self.assertNotIn("private", json.dumps(result))
             for call in request.call_args_list:
                 self.assertEqual(len(call.args), 1)
@@ -57,7 +61,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["unavailable"], ["upnp_get"])
         self.assertNotIn("private", json.dumps(result))
         with self.assertRaises(ValueError):
-            read_screen(request, "CHANGE_PASSWORD")
+            read_screen(request, "DIAGNOSTICS")
         self.assertEqual(request.call_count, 2)
 
     def test_forward_edit_delete(self):

@@ -83,6 +83,16 @@ def checklist(request, catalog, page, firmware, username):
                 unavailable.append(f"ssid_get[{row['interface_id']}]")
     else:
         unavailable.append("ssid_get")
+    account = account_status(request, firmware, username)
+    panels.update(account["panels"])
+    unavailable.extend(account["unavailable"])
+    return {"screen": "CHECK", "title": page["title"], "panels": panels,
+            "unavailable": unavailable, "changes_applied": False,
+            "note": "管理画面の設定状態です。ルール件数は有効な行の数です。外部からの到達性は未確認です。"}
+
+
+def account_status(request, firmware, username):
+    panels, unavailable = {}, []
     if firmware == "2.1.5" and isinstance(username, str) and username:
         # The UI queries only the authenticated account. Never accept another name from tool arguments.
         try:
@@ -103,6 +113,4 @@ def checklist(request, catalog, page, firmware, username):
             unavailable.append(ACCOUNT_READS[1])
     else:
         unavailable.extend(ACCOUNT_READS)
-    return {"screen": "CHECK", "title": page["title"], "panels": panels,
-            "unavailable": unavailable, "changes_applied": False,
-            "note": "管理画面の設定状態です。ルール件数は有効な行の数です。外部からの到達性は未確認です。"}
+    return {"panels": panels, "unavailable": unavailable, "changes_applied": False}

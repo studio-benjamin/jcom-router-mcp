@@ -5,7 +5,7 @@
 | MCPツール | 機能 |
 |---|---|
 | `get_router_coverage` | 管理画面別・API関数別の対応状況を確認（接続不要） |
-| `read_router_screen` | 画面別に状態を要約。CHECKではログイン中のアカウントも照会 |
+| `read_router_screen` | 画面別に状態を要約。保護者向けレポートは種類・期間を指定可能 |
 | `apply_existing_change` | 実験用の起動オプション指定時のみ。承認済みの差分1件を再照合し送信（実機書込未検証） |
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
@@ -77,15 +77,34 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
 
-`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。31画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、保護者向けレポート、画像認証、管理パスワードの4画面には専用の読み取りがありません。
+`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。31画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面中34画面で関連情報の一部を表示できます。診断画面の実行・結果取得は未対応です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り5、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な端末起動要求1、未確認168です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り7、認証処理3、実験的な新規追加10、実験的な既存設定変更31、実験的な端末起動要求1、未確認166です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
 python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
+
+## 保護者向けレポート・画像認証・管理者の状態
+
+次の照会は2.1.5の管理画面コードで形式を確認し、モックで検証しました。実機での応答は未確認です。設定は変更しません。
+
+```sh
+python3 jcom_router.py screen REPORTS --router 192.168.1.1 --report-type services --period last_week
+python3 jcom_router.py screen CAPTCHA --router 192.168.1.1
+python3 jcom_router.py screen CHANGE_PASSWORD --router 192.168.1.1
+```
+
+MCPの `read_router_screen` では `{"screen":"REPORTS","report_type":"services","period":"last_week"}` のように指定します。次の引数はREPORTS専用です。
+
+- `report_type` は all（既定）、sites、services、devices から選びます。
+- `period` は today（既定）、yesterday、last_week、last_month、last_90_days から選びます。
+
+REPORTSは管理画面と同じPOSTで集計対象を生成し、サイト・サービス・端末の遮断件数と分類不明の件数だけを返します。本文や閲覧先、端末名を表示せず、ファイル保存も行いません。取得失敗は `unavailable` に示し、0件と区別します。
+
+CAPTCHAは照会用POSTで画像認証の有効状態だけを取得し、画像やトークンは返しません。CHANGE_PASSWORDはCHECKと同じ方法でログイン中の管理者の初期パスワード使用有無と強度区分を確認します。画像認証の切替とパスワード変更は未対応です。
 
 ## セキュリティチェック
 

@@ -18,6 +18,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
 import alg
+import screen_queries
 import network_options
 import system_settings
 import firewall
@@ -104,7 +105,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, changes=None, approved=None, line_report=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -128,7 +129,7 @@ class Router:
                 if screen is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
-                    return read_screen(self._request, screen, firmware=version, username=username)
+                    return read_screen(self._request, screen, firmware=version, username=username, **(screen_options or {}))
                 if setting is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
@@ -324,11 +325,19 @@ for _kind, _fields in ADD_FIELDS.items():
         "required": [*_fields, "days", "start_time", "end_time"], "maxProperties": len(_fields) + 4,
     })
 
+SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
+         {"screen": {"enum": list(READABLE_SCREENS)},
+          "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
+          "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])
+SCREEN_TOOL["inputSchema"]["oneOf"] = [
+    {"properties": {"screen": {"const": "REPORTS"}}},
+    {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
+]
+
 LIVE = (
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
     tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
-    tool("read_router_screen", "画面別に匿名化した要約を取得。CHECKはログイン中のアカウントの初期設定照会POSTを含みます。設定は変更しません。",
-         {"screen": {"enum": list(READABLE_SCREENS)}}, ["screen"]),
+    SCREEN_TOOL,
     SETTING_PREVIEW,
     RULE_PREVIEW,
     tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
@@ -458,8 +467,9 @@ def mcp(live=None, writers=None):
                         elif name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"],SETTING_PREVIEW["name"]):
                             value=live(name,args)
                         elif name == "read_router_screen":
-                            if set(args) != {"screen"} or args["screen"] not in READABLE_SCREENS:
+                            if args.get("screen") not in READABLE_SCREENS:
                                 raise ValueError("読み取りに対応した画面を1件指定してください。")
+                            screen_queries.validate(args["screen"], {k: v for k, v in args.items() if k != "screen"})
                             value = live(name, args)
                         elif name=="read_router_configuration":
                             if set(args)!={"operation"} or not isinstance(args["operation"],str):
@@ -543,6 +553,8 @@ def main():
     sp.add_argument("--start-time")
     screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
     screen.add_argument("screen", choices=READABLE_SCREENS)
+    screen.add_argument("--report-type", choices=screen_queries.TYPES)
+    screen.add_argument("--period", choices=screen_queries.PERIODS)
     screen.add_argument("--router", required=True)
     screen.add_argument("--http", action="store_true")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
@@ -617,6 +629,7 @@ def main():
                     audit=(audit or {}) if name=="audit_router_inventory" else None,
                     line_report={"read_docsis_signal": "docsis", "read_mta_status": "mta"}.get(name),
                     screen=audit["screen"] if name == "read_router_screen" else None,
+                    screen_options={k: v for k, v in audit.items() if k != "screen"} if name == "read_router_screen" else None,
                     changes=changes,
                     setting=audit if name == SETTING_PREVIEW["name"] else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
@@ -657,6 +670,10 @@ def main():
                                           **approval)
                 writers[EXISTING_WRITE["name"]] = update
             return mcp(live,writers)
+        screen_options = {}
+        if args.command == "screen":
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period") if getattr(args, k) is not None}
+            screen_queries.validate(args.screen, screen_options)
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         update_enabled = (args.command in ("apply-rule", "apply-setting")
                           and args.enable_experimental_changes and args.confirm)
@@ -706,7 +723,7 @@ def main():
             value = router.diagnostics(username, password, changes=changes,
                                        line_report=args.command if args.command in ("docsis", "mta") else None,
                                        operation=getattr(args,"operation",None),change=change,
-                                       screen=getattr(args, "screen", None), setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
+                                       screen=getattr(args, "screen", None), screen_options=screen_options, setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
                                        rule_label=getattr(args,"rule_label",None))
             if update_enabled and value["status"] == "preview_only":

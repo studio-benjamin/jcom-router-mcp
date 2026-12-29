@@ -6,6 +6,7 @@ from pathlib import Path
 
 import wireless
 import alg
+import screen_queries
 import network_options
 import system_settings
 import firewall
@@ -143,6 +144,8 @@ def coverage(section=None, screen=None):
                 status = "unverified"
                 if method == "GET" and name in CATALOG:
                     status = "read"
+                elif (group, name) in (("security", "generate_parental_report"), ("gateway", "get_login_captcha")):
+                    status = "experimental_read"
                 elif group == "gateway" and name in network_options.ACCOUNT_READS:
                     status = "experimental_read"
                 elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
@@ -180,14 +183,21 @@ def coverage(section=None, screen=None):
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
 
 
-READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"])
+READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"] or page.get("experimental_reads"))
 
 
-def read_screen(request, screen, *, firmware=None, username=None):
-    """Read fixed panels. CHECK also uses the UI account-status query POST."""
+def read_screen(request, screen, *, firmware=None, username=None, **options):
+    """Read allowlisted panels, including the UI status queries that use POST."""
     if screen not in READABLE_SCREENS:
         raise ValueError("読み取りに対応した画面を指定してください。")
+    screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen in screen_queries.QUERIES:
+        return screen_queries.read(request, screen, page["title"], firmware, options)
+    if screen == "CHANGE_PASSWORD":
+        return {"screen": screen, "title": page["title"],
+                **network_options.account_status(request, firmware, username),
+                "note": "ログイン中のアカウントの状態のみ照会します。パスワード変更は未対応です。"}
     if screen == "CHECK":
         return network_options.checklist(request, CATALOG, page, firmware, username)
     panels = {}

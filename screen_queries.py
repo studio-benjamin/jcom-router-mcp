@@ -1,0 +1,50 @@
+"""Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
+from system_settings import PERIODS
+
+TYPES = {"all": 0, "sites": 1, "services": 2, "devices": 3}
+QUERIES = {"REPORTS": "generate_parental_report", "CAPTCHA": "get_login_captcha"}
+
+
+def validate(screen, options):
+    if not isinstance(options, dict) or set(options) - {"report_type", "period"}:
+        raise ValueError("未対応の画面引数です。")
+    if screen != "REPORTS" and options:
+        raise ValueError("種類と期間はREPORTSだけで指定できます。")
+    for key, allowed in (("report_type", TYPES), ("period", PERIODS)):
+        if key in options and (not isinstance(options[key], str) or options[key] not in allowed):
+            raise ValueError("レポートの種類と期間を確認してください。")
+
+
+def _report(request, report_type="all", period="today"):
+    body = {"type": TYPES[report_type], "period": PERIODS[period]}
+    data = request("/security/parentalControl/generate", body, auth=True, method="POST")
+    rows = data.get("report") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("レポート形式が不明です。")
+    counts = dict.fromkeys(("sites", "services", "devices", "unknown"), 0)
+    for row in rows:
+        status = row.get("status") if isinstance(row, dict) else None
+        key = {0: "sites", 1: "services", 2: "devices"}.get(status) if type(status) is int else None
+        counts[key or "unknown"] += 1
+    return {"report_type": report_type, "period": period, "entry_count": len(rows), "blocked": counts}
+
+
+def read(request, screen, title, firmware, options):
+    validate(screen, options)
+    operation = QUERIES[screen]
+    panels, unavailable = {}, []
+    if firmware != "2.1.5":
+        unavailable.append(operation)
+    else:
+        try:
+            if screen == "REPORTS":
+                panels[operation] = _report(request, **options)
+            else:
+                reply = request("/gateway/users/login_captcha", {}, auth=True, method="POST")
+                if not isinstance(reply, dict) or type(reply.get("captcha_use")) is not bool:
+                    raise ValueError("画像認証の状態が不明です。")
+                panels[operation] = {"active": reply["captcha_use"]}
+        except (ValueError, RuntimeError):
+            unavailable.append(operation)
+    return {"screen": screen, "title": title, "panels": panels, "unavailable": unavailable,
+            "changes_applied": False, "note": "管理画面の照会用POSTです。本文や画像、認証情報は返しません。"}

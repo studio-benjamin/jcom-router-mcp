@@ -7,7 +7,7 @@ accepted by the router. Submission is opt-in, experimental, and not validated on
 import ipaddress
 import re
 
-from audit import forward_binding, ip_address, ports
+from audit import _binding_key, _binding_mac, forward_binding, ip_address, ports
 from change_plan import active_dhcp, preview
 import forward_presets
 
@@ -168,6 +168,34 @@ def verify_forward_destination(request, original, ip):
     return _same(reservations, original) and forward_binding(devices, reservations, ip) == "matched"
 
 
+def _reservation_client_state(request, snapshot, device, target):
+    """A recorded reservation and the client's current address are distinct observations."""
+    current = device["ipAddress"]
+    lan = request("/network/lan", auth=True)
+    if not active_dhcp(lan) or not _same(lan["ipv4"], snapshot["lan"]["ipv4"]):
+        return "unconfirmed"
+    if current != target:
+        dmz = request("/service/dmz", auth=True)
+        forwards = request(CONTRACTS["add_static_forward"]["path"], auth=True)
+        mappings = request("/service/upnp/portmapping", auth=True, allow_list=True)
+        if (not _same(dmz, snapshot["dmz"]) or not _same(forwards, snapshot["forwarded"])
+                or not _same(mappings, snapshot["upnp"])):
+            return "unconfirmed"
+    devices = request("/gateway/devices", auth=True, allow_list=True)
+    key = _binding_key(device, "id")
+    if not key or not isinstance(devices, list) or not all(response_ok(row) for row in devices):
+        return "unconfirmed"
+    related = [row for row in devices if row.get("id") == key[0] or _binding_mac(row) == key[1]
+               or row.get("ipAddress") in (current, target)]
+    if (len(related) != 1 or related[0].get("connected") is not True
+            or _binding_key(related[0], "id") != key):
+        return "unconfirmed"
+    address = ip_address(related[0])
+    if address == target:
+        return "at_reserved_ip"
+    return "at_previous_ip" if address == current else "unconfirmed"
+
+
 def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_label=None):
     """One POST only after a fresh validated snapshot, then read back that table.
 
@@ -234,6 +262,17 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
     result.update(settings_match=verified, post_response_received=isinstance(reply, dict),
                   verification="exact_new_rule" if verified else "not_verified")
     accepted = verified and response_ok(reply)
+    if kind == "reserve_ip" and accepted:
+        try:
+            state = _reservation_client_state(request, snapshot, device, body["rule"]["ipAddress"])
+        except (RuntimeError, ValueError, RecursionError, KeyError, TypeError):
+            state = "unconfirmed"
+        result["reservation_client_state"] = state
+        if state == "unconfirmed":
+            accepted = False
+            result["warnings"].append("端末の一意性、DHCP設定または転送設定を再確認できません。")
+        elif state == "at_previous_ip":
+            result["warnings"].append("予約は登録されましたが、端末はまだ変更前のIPを使用しています。")
     if kind == "add_static_forward":
         result["destination_verified"] = None
         if accepted:

@@ -78,7 +78,42 @@ class Tests(MockRouterCase):
         self.assertEqual(result["after_proposed"], dict(reserve_current_ip=False, reserved_ipv4=NEW))
         self.assertEqual(self.writes, [("POST", R, {"rule": BODY})])
         self.assertEqual(self.calls.count(("GET", R)), 2)
-        self.assertEqual(self.calls.count(("GET", DMZ)), 1)
+        self.assertEqual(self.calls.count(("GET", DMZ)), 2)
+        self.assertEqual(result["reservation_client_state"], "at_previous_ip")
+
+    def test_new_address_in_use_by_same_device(self):
+        self.after[DEVICES] = [dict(DEV, ipAddress=NEW)]
+        result = json.loads(self.submit()["content"][0]["text"])
+        self.assertEqual(result["reservation_client_state"], "at_reserved_ip")
+        self.assertTrue(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_ambiguous_client_or_changed_dependencies_after_post(self):
+        other = dict(DEV, ipAddress=NEW, id=55, macAddress="02:00:00:00:00:55")
+        for path, value in ((DEVICES, [DEV, other]), (DEVICES, [dict(DEV, connected=False)]),
+                            (DEVICES, [dict(DEV, id=55)]), (DEVICES, [dict(DEV, errorCode=1)]),
+                            (DEVICES, None), (DMZ, dict(active=True, destination=NEW)),
+                            (F, dict(self.data[F], rules=[FORWARD])), (UPNP, [dict(ipAddress=NEW)]),
+                            ("/network/lan", dict(ipv4={}))):
+            with self.subTest(path=path):
+                self.writes.clear()
+                self.after[path] = value
+                result = json.loads(self.submit()["content"][0]["text"])
+                self.assertEqual(result["status"], "write_outcome_uncertain")
+                self.assertEqual(result["reservation_client_state"], "unconfirmed")
+                self.assertTrue(result["settings_match"])
+                self.assertIsNone(result["changes_applied"])
+                self.assertEqual(len(self.writes), 1)
+                del self.after[path]
+
+    def test_cli_current_client_lost_after_post(self):
+        self.after[R]["rules"] = [dict(BODY, ipAddress=IP, id=7)]
+        self.after[DEVICES] = []
+        code, result = self.launch(["apply", "reserve_ip", *ROUTER, "--target", IP, OPT, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(result["reservation_client_state"], "unconfirmed")
+        self.assertEqual(len(self.writes), 1)
+        self.assertNotIn(("GET", DMZ), self.calls)
 
     def test_cli_opt_in(self):
         args = ["apply", "reserve_ip", *ROUTER, "--target", IP, "--reserved-ipv4", NEW]

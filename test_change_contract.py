@@ -153,7 +153,7 @@ class Tests(unittest.TestCase):
     def test_apply_reservation_resolves_target_locally(self):
         data = deepcopy(DATA)
         data["reservation"]["rules"] = []
-        post = Mock(side_effect=[{}, DATA["reservation"]])
+        post = Mock(side_effect=[{}, DATA["reservation"], DATA["lan"], DATA["devices"]])
         result = apply_creation(data, RESERVE, "2.1.5", post, confirm=True)
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertEqual(post.call_args_list[0].args, ("/service/reservedIP", {"rule":{

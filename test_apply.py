@@ -36,6 +36,8 @@ class Entrypoints(unittest.TestCase):
                 value = replies.pop(0)
             elif not reserve and path == "/service/reservedIP":
                 value = DATA["reservation"] if reservations is None else reservations
+            elif path == "/network/lan":
+                value = DATA["lan"]
             elif path == "/gateway/devices":
                 value = DATA["devices"] if clients is None else clients
             elif req.data:
@@ -159,7 +161,7 @@ class Entrypoints(unittest.TestCase):
         self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
         self.assertEqual(self.writes, [("POST", "/service/reservedIP", {"rule": {
             "macAddress": MAC, "ipAddress": IP, "deviceId": DEV["id"], "deviceName": DEV["name"]}})])
-        self.assertEqual(self.calls[-2], ("GET", "/service/reservedIP", None))
+        self.assertEqual(self.calls[-2], ("GET", "/gateway/devices", None))
 
     def test_mcp_forward_unexpected_readback(self):
         for after in (dict(DATA["forwarded"], rules=[dict(FWD, active=1)]),

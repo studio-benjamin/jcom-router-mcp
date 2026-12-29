@@ -15,7 +15,7 @@ from igd import IGD
 from audit import combine
 from inventory import (CATALOG, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
-from rule_preview import METHODS, preview_rule
+from rule_preview import METHODS, RULE_FIELDS, preview_rule
 from existing_change import ChangeSession
 import alg
 import screen_queries
@@ -213,7 +213,7 @@ class Router:
                         raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
                     snapshot={"devices":datasets["devices"],"upnp":datasets["upnp"],
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
-                    if isinstance(change, dict) and change.get("kind") in ("add_static_forward", "edit_forward"):
+                    if isinstance(change, dict) and change.get("kind") in ("add_static_forward", "edit_forward", "retarget_forward"):
                         snapshot["triggers"] = self._request(CATALOG[port_trigger.READ]["path"], auth=True)
                     if prepare_change or apply_change or rule_preview:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
@@ -302,11 +302,16 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
                  "unverified_only": {"type": "boolean", "description": "未対応のAPIのみ表示。sectionと併用可。screenとは併用不可。"}})
-RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の内部ポート変更・削除、IP予約の移動・削除を照合。送信不可。",
+RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内部ポート変更・転送先変更、単一・範囲転送の削除、IP予約の移動・削除を照合。送信不可。",
                     {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
-                     "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
+                     "external_port_end": PORT, "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
+RULE_PREVIEW["inputSchema"]["oneOf"] = [
+    {"properties": {"kind": {"const": kind}}, "required": list(fields), "maxProperties": len(fields)}
+    for kind, fields in [*RULE_FIELDS.items(),
+                         ("delete_forward", (*RULE_FIELDS["delete_forward"], "external_port_end"))]
+]
 SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
@@ -730,6 +735,7 @@ def main():
     rp.add_argument("--http", action="store_true")
     rp.add_argument("--target", required=True)
     rp.add_argument("--external-port", type=int)
+    rp.add_argument("--external-port-end", type=int, help="範囲転送を削除する場合の終了ポート")
     rp.add_argument("--protocol", choices=("TCP", "UDP"))
     rp.add_argument("--new-internal-port", type=int)
     rp.add_argument("--new-lan-ipv4")
@@ -909,7 +915,7 @@ def main():
             change=None
             if args.command in ("preview-rule", "apply-rule"):
                 change = {"kind": args.kind, "lan_ipv4": args.target}
-                for key in ("external_port", "protocol", "new_internal_port", "new_lan_ipv4"):
+                for key in ("external_port", "external_port_end", "protocol", "new_internal_port", "new_lan_ipv4"):
                     if getattr(args, key) is not None:
                         change[key] = getattr(args, key)
             if args.command in ("preview","prepare","apply"):

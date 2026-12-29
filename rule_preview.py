@@ -4,8 +4,18 @@ from ipaddress import IPv4Address
 from audit import ip_address, ports
 from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
 
-METHODS = {"edit_forward": "PUT", "delete_forward": "POST",
+METHODS = {"edit_forward": "PUT", "retarget_forward": "PUT", "delete_forward": "POST",
            "edit_reservation": "PUT", "delete_reservation": "DELETE"}
+
+BASE = ("kind", "lan_ipv4")
+FORWARD = (*BASE, "external_port", "protocol")
+RULE_FIELDS = {
+    "edit_forward": (*FORWARD, "new_internal_port"),
+    "retarget_forward": (*FORWARD, "new_lan_ipv4"),
+    "delete_forward": FORWARD,
+    "edit_reservation": (*BASE, "new_lan_ipv4"),
+    "delete_reservation": BASE,
+}
 
 
 def preview_rule(snapshot, change, firmware, *, capture=None):
@@ -15,13 +25,9 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
     if not isinstance(kind, str) or kind not in METHODS:
         raise ValueError("対応する編集・削除操作を指定してください。")
     forward = kind.endswith("_forward")
-    expected = {"kind", "lan_ipv4"}
-    if forward:
-        expected.update(("external_port", "protocol"))
-    if kind == "edit_forward":
-        expected.add("new_internal_port")
-    if kind == "edit_reservation":
-        expected.add("new_lan_ipv4")
+    expected = set(RULE_FIELDS[kind])
+    if kind == "delete_forward" and "external_port_end" in change:
+        expected.add("external_port_end")
     if set(change) != expected:
         raise ValueError("操作に必要な引数だけ指定してください。")
     ip = change["lan_ipv4"]
@@ -49,9 +55,12 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
         protocol = change["protocol"]
         if type(port) is not int or not 1 <= port <= 65535 or protocol not in ("TCP", "UDP"):
             raise ValueError("外部ポートとTCPまたはUDPを指定してください。")
+        end = change.get("external_port_end", port)
+        if type(end) is not int or not port <= end <= 65535:
+            raise ValueError("外部終了ポートは開始ポート以上、65535以下で指定してください。")
         if any(not ports(r.get("externalPort")) for r in table):
             return stop("既存の外部ポートを判定できません。")
-        matches = [r for r in matches if ports(r["externalPort"]) == [port, port]
+        matches = [r for r in matches if ports(r["externalPort"]) == [port, end]
                    and str(r.get("protocol")).upper() == protocol]
     if len(matches) != 1:
         return stop("該当するルールを1件に特定できません。")
@@ -60,12 +69,26 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
     after = None
     if forward:
         local = ports(row.get("localPort"))
-        if not local or local[0] != local[1] or type(row.get("active")) is not bool:
-            return stop("単一ポートの転送だけを扱えます。")
+        if not local or type(row.get("active")) is not bool or (local[0] != local[1] and port == end):
+            return stop("転送の内部ポートまたは有効状態を確認できません。")
         before.update(external_port=port, internal_port=local[0], protocol=protocol, active=row["active"])
-        if kind == "edit_forward":
-            new_port = change["new_internal_port"]
-            candidate = dict(kind="add_static_forward", lan_ipv4=ip, external_port=port,
+        if end != port:
+            if local != [port, end]:
+                return stop("管理画面と同じ内部・外部の範囲を確認できません。")
+            before.update(external_port_end=end, internal_port_end=local[1])
+            result["warnings"].append("指定範囲全体の転送が削除され、通信が途切れる場合があります。")
+        if kind in ("edit_forward", "retarget_forward"):
+            new_port = change.get("new_internal_port", local[0])
+            destination = change.get("new_lan_ipv4", ip)
+            if kind == "retarget_forward":
+                if (not ip_address({"ipAddress": destination}) or not _check_lan(snapshot["lan"], destination)
+                        or destination.split(".")[:3] != snapshot["lan"]["ipv4"]["ipAddress"].split(".")[:3]
+                        or not 1 <= int(destination.split(".")[-1]) <= 254):
+                    raise ValueError("管理画面で指定できる同一LAN内の転送先IPv4が必要です。")
+                if "triggers" not in snapshot:
+                    return stop("ポートトリガーの着信範囲を確認できません。")
+                result["warnings"].append("同じ外部ポートへの通信が変更先端末に届きます。公開先を確認してください。")
+            candidate = dict(kind="add_static_forward", lan_ipv4=destination, external_port=port,
                              internal_port=new_port, protocol=protocol)
             # Reuse creation checks with only the selected row removed.
             reduced = dict(snapshot, forwarded=dict(snapshot["forwarded"],
@@ -73,7 +96,7 @@ def preview_rule(snapshot, change, firmware, *, capture=None):
             checked = prepare(reduced, candidate, firmware)
             if checked["status"] != "request_draft_only":
                 return stop("変更後の転送先、予約、ポート競合を確認してください。")
-            after = dict(before, internal_port=new_port)
+            after = dict(before, internal_port=new_port, lan_ipv4=destination)
     else:
         mac = _mac(row.get("macAddress"))
         if not mac or sum(_mac(r.get("macAddress")) == mac for r in reservations) != 1:

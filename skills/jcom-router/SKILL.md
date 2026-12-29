@@ -6,7 +6,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 未対応の確認には `get_router_coverage` の `unverified_only=true` を使う。必要に応じて `section` で絞り、`reason` にある未確認事項を説明する。API候補数を実機で動作する機能数として扱わない。
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
-- `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。
+- `preview_existing_rule` で常設転送の内部ポート変更・転送先変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。単一転送の `retarget_forward` は変更先 `new_lan_ipv4` の予約と接続を照合し、公開先が変わることを伝える。範囲削除は `delete_forward` に開始 `external_port` と終了 `external_port_end` を指定し、対象範囲全体を確認する。
 - 日時は `DATE_TIME` で地域番号と夏時間、NTPの状態を確認する。時刻変更が予定や時間帯制限に及ぼす影響を伝え、同期先は管理画面で1始まりの番号を照合する。`LOG_ANALYSIS` は匿名化した件数と抽出条件を返す。`set_log_filter` は条件を書き換えるため、閲覧目的で自動適用しない。
 - 共有用・VPN用利用者の追加は実機書込未検証。`create_mediashare_user` は `JCOM_CREATE_MEDIASHARE_USER` とキーチェーンの `jcom-router-new-mediashare`、`create_vpn_user` は `JCOM_CREATE_VPN_USER` と `jcom-router-new-vpn` を使う。所有者が対象名と専用パスワードをローカルで設定し、チャットでは求めない。権限と公開範囲を確認する。HTTPS、実験的変更の許可、該当操作の `--enable-device-action`、30秒以内のプレビューと個別承認が必要。再送やログイン試行をせず、登録件数と照合結果だけを報告する。
 - 共有用・VPN用利用者の削除は実機書込未検証。所有者が起動時にローカルで `delete_mediashare_user` には `JCOM_DELETE_MEDIASHARE_USER`、`delete_vpn_user` には `JCOM_DELETE_VPN_USER` を指定する。チャットで対象名や認証情報を求めない。対象と利用終了を管理画面で確認し、切断・復元不能の危険を説明する。HTTPS、通常の変更許可、該当操作の `--enable-device-action`、30秒以内のプレビューと個別承認が必要。再送禁止。

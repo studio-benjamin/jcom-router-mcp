@@ -69,7 +69,16 @@ def _rule_plan(snapshot, change, row):
                 or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
                        for k in ("localPort", "externalPort"))):
             raise ValueError("転送ルールの編集形式を確認できません。")
-        target["localPort"] = dict.fromkeys(("start", "end"), change["new_internal_port"])
+        if kind == "retarget_forward":
+            destination = change["new_lan_ipv4"]
+            target["ipAddress"] = destination
+            identity.append(state_snapshot([
+                [d.get("id"), d.get("macAddress")] for d in snapshot["devices"]
+                if d.get("ipAddress") == destination and d.get("connected") is True]))
+            identity.append(state_snapshot([r for r in snapshot["reservation"]["rules"]
+                                            if r.get("ipAddress") == destination]))
+        else:
+            target["localPort"] = dict.fromkeys(("start", "end"), change["new_internal_port"])
         body = deepcopy(target)
     else:
         device = next(d for d in snapshot["devices"] if d.get("ipAddress") == ip and d.get("connected") is True)
@@ -297,8 +306,9 @@ class ChangeSession:
                                    connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
-            elif change["kind"] in firewall.READS:
-                result["settings_match"] = _same(plan.expected, state_snapshot(actual))
+            elif change["kind"] in firewall.READS or change["kind"] in METHODS:
+                result["settings_match"] = (_verify(plan.expected, actual) if change["kind"] in METHODS
+                                            else _same(plan.expected, state_snapshot(actual)))
                 verified = (result["write_response_received"] and isinstance(reply, dict)
                             and "error" not in reply and not reply.get("errors")
                             and reply.get("success", True) is True and result["settings_match"])

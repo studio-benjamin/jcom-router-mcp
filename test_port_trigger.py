@@ -1,0 +1,154 @@
+"""HTTP-boundary tests for both sides of the trigger/static forwarding check."""
+import json
+from unittest.mock import Mock
+
+from inventory import SCREENS, coverage, read_panel
+from port_trigger import FIELDS, OPERATIONS, READ
+from jcom_router import SETTING_PREVIEW
+from test_change_contract import FORWARD, FWD
+from test_existing_change import MockRouterCase, ENABLE, MCP, ROUTER, approval, call
+
+PATH = "/service/portTriggering"
+STATIC = "/service/portForwarding"
+UPNP = "/service/upnp/portmapping"
+RANGES = dict(trigger_start=3040, trigger_end=3050, trigger_protocol="TCP",
+              forward_start=50000, forward_end=50010, forward_protocol="UDP")
+ADD = dict(RANGES, kind="add_port_trigger", rule_name="private-label")
+BODY = {"active": True, "description": "private-label",
+        "triggered": {"startRange": 3040, "endRange": 3050, "protocol": "tcp"},
+        "forwarded": {"startRange": 50000, "endRange": 50010, "protocol": "udp"}}
+ROW = dict(BODY, id=7)
+TABLE = {"active": True, "maxRules": 12, "rules": []}
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[PATH] = dict(TABLE)
+
+    def perform(self, change):
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
+
+    def test_metadata(self):
+        screen = SCREENS["PORT_TRIGGERING"]
+        self.assertEqual({screen["experimental_creation"], *screen["experimental_change"]}, set(OPERATIONS))
+        schema = SETTING_PREVIEW["inputSchema"]
+        for kind, fields in OPERATIONS.items():
+            self.assertIn(kind, schema["properties"]["kind"]["enum"])
+            entry, = [item for item in schema["oneOf"] if item["properties"]["kind"].get("const") == kind]
+            self.assertEqual(set(entry["required"]), set(fields))
+        apis = {r["name"]: r["status"] for r in coverage("service")["operations"]}
+        self.assertEqual(apis["porttriggering_active"], "unverified")
+        self.assertEqual(apis["porttriggering_create"], "experimental_create")
+        for method in ("patch", "delete_one"):
+            self.assertEqual(apis["porttriggering_" + method], "experimental_change")
+
+    def test_add(self):
+        self.after[PATH] = dict(TABLE, rules=[ROW])
+        first, last = self.perform(ADD)
+        self.assertIn("preview_id", first["content"][0]["text"])
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("POST", PATH, BODY)])
+        self.assertEqual(self.calls.count(("GET", STATIC)), 2)
+        self.assertEqual(self.calls.count(("GET", UPNP)), 2)
+        self.assertEqual(self.calls[-2], ("GET", PATH))
+
+    def test_cli_dry_run_and_edit(self):
+        self.data[PATH]["rules"] = [dict(ROW, triggered=dict(ROW["triggered"], startRange=3000))]
+        self.after[PATH] = dict(TABLE, rules=[ROW])
+        args = ["apply-setting", "edit_port_trigger", *ROUTER, "--rule-id", "7"]
+        for key in FIELDS:
+            args.extend(["--" + key.replace("_", "-"), str(RANGES[key])])
+        result = self.launch(args)[1]
+        self.assertEqual(result["before"]["trigger"]["start"], 3000)
+        self.assertFalse(self.writes)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", ROW)])
+
+    def test_disable(self):
+        self.data[PATH]["rules"] = [ROW]
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, active=False)])
+        _, last = self.perform(dict(kind="set_port_trigger", rule_id=7, active=False))
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/7", dict(ROW, active=False,
+            triggered=dict(startRange="3040", endRange="3050", protocol="tcp"),
+            forwarded=dict(startRange="50000", endRange="50010", protocol="udp")))])
+        self.assertNotIn(("GET", STATIC), self.calls)
+
+    def test_delete(self):
+        self.data[PATH]["rules"] = [ROW]
+        self.after[PATH] = TABLE
+        _, last = self.perform(dict(kind="delete_port_trigger", rule_id=7))
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("DELETE", PATH + "/7", {})])
+
+    def test_trigger_conflict_either_side(self):
+        self.data[PATH]["rules"] = [ROW]
+        for override in (dict(trigger_start=3050, trigger_end=3060, forward_protocol="TCP"),
+                         dict(trigger_protocol="UDP", forward_start=50010, forward_end=50100),
+                         dict(trigger_protocol="TCP/UDP", forward_protocol="TCP")):
+            first, _ = self.perform(dict(ADD, rule_name="different", **override))
+            self.assertTrue(first["isError"])
+        self.assertFalse(self.writes)
+        change = dict(ADD, rule_name="different", trigger_protocol="UDP", forward_protocol="TCP")
+        result = self.launch(MCP, call("preview_router_setting", change))[0]
+        self.assertEqual(json.loads(result["content"][0]["text"])["status"], "preview_only")
+
+    def test_static_and_upnp_conflicts(self):
+        self.data[STATIC] = {"rules": [FWD]}
+        self.assertTrue(self.perform(ADD)[0]["isError"])
+        self.data[STATIC] = {"rules": []}
+        self.data[UPNP] = [{"externalPort": 50010, "protocol": "BOTH"}]
+        self.assertTrue(self.perform(ADD)[0]["isError"])
+        self.data[UPNP] = [{"externalPort": "unknown"}]
+        self.assertTrue(self.perform(ADD)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_new_conflict_after_approval(self):
+        self.stale[UPNP] = [{"externalPort": 50005, "protocol": "UDP"}]
+        first, last = self.perform(ADD)
+        self.assertIn("preview_id", first["content"][0]["text"])
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_reverse_static_guard(self):
+        self.data[PATH]["rules"] = [ROW]
+        messages = [call("prepare_router_change", FORWARD),
+                    call("apply_router_creation", dict(FORWARD, rule_label="demo", confirm=True))]
+        for reply in self.launch(MCP + ["--enable-experimental-creation"], *messages):
+            result = json.loads(reply["content"][0]["text"])
+            self.assertEqual(result["status"], "review")
+            self.assertEqual(result["before"]["conflicting_rules"][0]["source"], "trigger")
+        self.assertFalse(self.writes)
+
+    def test_idempotent_and_bad_input(self):
+        self.data[PATH]["rules"] = [ROW]
+        first, last = self.perform(dict(RANGES, kind="edit_port_trigger", rule_id=7))
+        self.assertEqual(json.loads(first["content"][0]["text"])["status"], "already_configured")
+        self.assertTrue(last["isError"])
+        for bad in (dict(trigger_start=True), dict(forward_end=65536), dict(trigger_protocol="ANY"),
+                    dict(trigger_start=3051), dict(rule_name="x" * 17), dict(path="/bad")):
+            self.assertTrue(self.perform(dict(ADD, **bad))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_malformed_inactive_and_full_table(self):
+        for table in (dict(TABLE, active=False), dict(TABLE, maxRules=0), {"rules": [], "maxRules": 12},
+                      dict(TABLE, rules=[ROW, ROW]), dict(TABLE, rules=[dict(ROW, forwarded={})])):
+            self.data[PATH] = table
+            self.assertTrue(self.perform(ADD)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_mask_description_and_normalize(self):
+        row = dict(ROW, triggered=dict(ROW["triggered"], startRange="3040"))
+        result = read_panel(Mock(return_value=dict(TABLE, rules=[row])), READ)
+        self.assertNotIn("private-label", json.dumps(result))
+        self.assertEqual(result["settings"]["entries"][0]["trigger"]["start"], 3040)
+
+    def test_uncertain_no_retry(self):
+        self.fail_write = True
+        self.after[PATH] = None
+        _, last = self.perform(ADD)
+        result = json.loads(last["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", PATH))

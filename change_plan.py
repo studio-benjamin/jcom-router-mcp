@@ -1,5 +1,6 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
 from audit import ip_address, rows, ports
+import port_trigger
 
 KINDS=("reserve_ip","add_static_forward")
 
@@ -60,6 +61,13 @@ def preview(res, change):
             else:
                 conflicts.append({"source":origin,"protocol":known if known in ("TCP","UDP","BOTH") else None,
                                   "external_range":ext,"active":rule.get("active") is True})
+    if "triggers" in res:
+        for trigger in port_trigger.describe(res["triggers"])["entries"]:
+            incoming = trigger["forward"]
+            if port_trigger.overlaps(incoming, {"start": a, "end": a, "protocol": proto}):
+                conflicts.append({"source": "trigger", "protocol": incoming["protocol"],
+                                  "external_range": [incoming["start"], incoming["end"]],
+                                  "active": trigger["active"]})
     if conflicts or exact_count>1:
         notes.append("外部ポートが既存設定と重複しています。上書きしないでください。")
     result["status"]= "review" if notes else ("already_configured" if exact_count else "ready_for_manual_apply")

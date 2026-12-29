@@ -6,6 +6,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
 - `read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
 - `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では初期周波数・再起動予定・UPnPの変更を比較する。初期周波数は事業者の指定値を確認し、再起動・回線断の可能性を先に伝える。追加や期限付き転送を代用しない。
+- ポートトリガーは `read_router_screen` の `PORT_TRIGGERING` で確認する。`preview_router_setting` の `add_port_trigger`、`edit_port_trigger`、`set_port_trigger`、`delete_port_trigger` で1件の差分を出す。送信条件と着信許可範囲を区別し、通信に伴う外部公開の可能性を伝える。常設転送・UPnPなどとの競合時は上書きしない。全体の有効切替は未対応。
 - 保護者制限の追加は `preview_router_setting` の `add_managed_site`、`add_managed_service`、`add_managed_device` を使う。指定曜日・時間帯と常時適用を区別し、適用対象や許可・拒否を推測しない。対象名は結果に出ないため入力時の対象と照合する。操作端末の遮断リスクを伝え、全体モードを変えない。承認後の送信には `apply_existing_change` を使用する。
 - 保護者向け制限は `read_router_screen` で `MANAGED_SITES`、`MANAGED_SERVICES`、`MANAGED_DEVICES` を確認する。対象名は伏せられるため、所有者が対象とルールIDを照合できない場合は変更しない。`preview_router_setting` の `schedule_managed_*` は時間帯変更、`delete_managed_*` は1件削除。許可と拒否で結果が逆になるので種別と全体のモードを確認する。
 - `trust_managed_site` と `trust_managed_service` の `active: true` は端末を制限から除外する。除外による制限緩和、一覧全体の送信、同時編集の危険を説明し、対象と影響の承認を得る。

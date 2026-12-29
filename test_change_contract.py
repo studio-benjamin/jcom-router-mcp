@@ -93,7 +93,7 @@ class Tests(unittest.TestCase):
         r._request = Mock(side_effect=[
             {"web_key":"test"}, {"accessToken":"test"},
             {"modelName":"HGJ310V4","software":{"version":"2.1.5"}}, {},
-            DATA["forwarded"], DATA["reservation"], DATA["devices"], DATA["upnp"], DATA["lan"], {},
+            DATA["forwarded"], DATA["reservation"], DATA["devices"], DATA["upnp"], {"rules":[]}, DATA["lan"], {},
         ])
         def live(name, args):
             return r.diagnostics("user", "dummy", change=args, prepare_change=True)
@@ -196,7 +196,7 @@ class Tests(unittest.TestCase):
         r._request = Mock(side_effect=[
             {"web_key":"test"},{"accessToken":"test"},
             {"modelName":"HGJ310V4","software":{"version":"2.1.5"}},{},
-            DATA["forwarded"],DATA["reservation"],DATA["devices"],DATA["upnp"],DATA["lan"],
+            DATA["forwarded"],DATA["reservation"],DATA["devices"],DATA["upnp"],{"rules":[]},DATA["lan"],
             {},dict(DATA["forwarded"],rules=[FWD]),{}
         ])
         result = r.diagnostics("user","dummy",change=FORWARD,apply_change=True,confirm=True,rule_label="example")

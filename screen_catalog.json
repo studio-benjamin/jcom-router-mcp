@@ -15,7 +15,7 @@
   "MAC_FILTERING": {"title": "MACフィルター", "menus": ["B"], "related_reads": ["macfiltering_list"], "remaining": "全体モード変更・実機書込検証", "experimental_creation": "add_mac_filter", "experimental_change": ["set_mac_filter", "delete_mac_filter"]},
   "DDNS": {"title": "動的DNS", "menus": ["A", "B"], "related_reads": ["ddns_get"], "remaining": "設定変更"},
   "PORT_FORWARDING": {"title": "常設転送", "menus": ["A", "B"], "related_reads": ["portforwarding_list"], "remaining": "範囲指定や転送先端末の変更、実機書込検証", "experimental_change": ["edit_forward", "delete_forward"], "experimental_creation": "add_static_forward"},
-  "PORT_TRIGGERING": {"title": "ポートトリガー", "menus": ["A", "B"], "related_reads": ["porttriggering_list"], "remaining": "ルール変更"},
+  "PORT_TRIGGERING": {"title": "ポートトリガー", "menus": ["A", "B"], "related_reads": ["porttriggering_list"], "remaining": "全体の有効切替・実機書込検証", "experimental_creation": "add_port_trigger", "experimental_change": ["edit_port_trigger", "set_port_trigger", "delete_port_trigger"]},
   "DMZ": {"title": "DMZ", "menus": ["A", "B"], "related_reads": ["dmz_get"], "remaining": "設定変更"},
   "WOL": {"title": "Wake-on-LAN", "menus": ["A"], "related_reads": ["wol_list"], "remaining": "実機での登録・起動検証", "experimental_creation": "add_wol", "experimental_change": ["delete_wol"], "experimental_action": "wake_device"},
   "NETWORK": {"title": "ネットワーク詳細", "menus": ["A", "B"], "related_reads": ["networkOption_get", "alg_get", "physical_interfaces_get"], "remaining": "詳細設定変更"},

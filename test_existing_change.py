@@ -42,6 +42,7 @@ class MockRouterCase(unittest.TestCase):
             "/gateway/users/login/auth": {"web_key": "dummy"},
             "/gateway/users/login": {"accessToken": "fake-token"},
             "/gateway/about": {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}},
+            "/service/portTriggering": {"rules": []},
             "/network/wan": {}, "/network/lan": DATA["lan"], "/gateway/devices": DATA["devices"],
             "/gateway/users/logout": {}, "/service/upnp/portmapping": [],
             F: dict(DATA["forwarded"], rules=[]), R: dict(DATA["reservation"], rules=[RESERVATION]),

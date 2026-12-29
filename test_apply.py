@@ -30,6 +30,8 @@ class Entrypoints(unittest.TestCase):
             response = MagicMock()
             if path.endswith("/logout"):
                 value = {}
+            elif path == "/service/portTriggering":
+                value = {"rules": []}
             elif replies:
                 value = replies.pop(0)
             elif req.data:

@@ -6,6 +6,7 @@ import time
 
 from change_contract import _mac, _same
 from inventory import CATALOG
+import port_trigger
 from device_rules import DEVICE_READS, connection
 from parental import ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
 from rule_preview import METHODS, preview_rule
@@ -62,7 +63,7 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
-    if kind in DEVICE_READS:
+    if kind in DEVICE_READS or kind in port_trigger.OPERATIONS:
         read_path = CATALOG["devices_list"]["path"] if kind == "wake_device" else path
         return Plan(data["endpoint"], data["method"], data["body"], read_path, data["original"],
                     data["expected"], data["identity"])
@@ -161,7 +162,7 @@ class ChangeSession:
             return result
         try:
             actual = request(plan.read_path, auth=True)
-            if change["kind"] in DEVICE_READS and change["kind"].startswith("add_"):
+            if change["kind"] == "add_port_trigger" or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
                 verified = verify_add(plan.original, actual, "rules", plan.body)
             elif change["kind"] in CREATIONS:
                 key = TABLES[CREATIONS[change["kind"]]]

@@ -4,9 +4,9 @@ import re
 from change_contract import FIRMWARE
 from inventory import CATALOG
 from docsis import frequency_mhz
+from parental import ACTIONS, DAYS, TRUST_ACTIONS, preview_managed, preview_trust
 
-DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-READS = {"reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
+READS = {**ACTIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
 def valid_time(value):
@@ -17,6 +17,11 @@ def preview_setting(request, change, firmware, *, capture=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if isinstance(kind, str) and kind in TRUST_ACTIONS:
+        return preview_trust(request, CATALOG[READS[kind]]["path"], CATALOG["devices_list"]["path"],
+                             change, capture)
+    if isinstance(kind, str) and kind in ACTIONS:
+        return preview_managed(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == "initial_frequency":
         mhz = change.get("frequency_mhz")
         if (set(change) != {"kind", "frequency_mhz"} or type(mhz) is not int

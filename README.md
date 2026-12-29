@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | 初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | 保護者制限・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、実験的な既存設定変更7、未確認206です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、実験的な既存設定変更15、未確認198です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -102,7 +102,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の7操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の7操作と下記の保護者制限8操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -124,6 +124,31 @@ python3 jcom_router.py preview-setting upnp --router 192.168.1.1 --active off
 `preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。単一ポートの転送のみ対象です。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
 
 初期周波数の確認には `preview-setting initial_frequency --router 192.168.1.1 --frequency-mhz <事業者指定のMHz値>` を使います。管理画面の入力範囲に合わせ、現在値の単位や応答形式を判別できない場合は停止します。**初期周波数の変更は再起動や回線断につながる可能性があります。** 値を推測して変更しないでください。
+
+### 保護者向け制限の確認と変更
+
+`read_router_screen` で次の画面を選び、`entries` のルールID、適用時間、有効状態を確認します。サイト名・キーワード・端末名・MACアドレスは表示しません。管理画面で対象を特定できない場合は送信しないでください。`format_unavailable` は既知の形式と一致しないため個別ルールを取得できなかったことを示します。
+
+| 画面 | 時間帯の変更 | 1件の削除 | 特定端末の除外設定 |
+|---|---|---|---|
+| `MANAGED_SITES` | `schedule_managed_site` | `delete_managed_site` | `trust_managed_site` |
+| `MANAGED_SERVICES` | `schedule_managed_service` | `delete_managed_service` | `trust_managed_service` |
+| `MANAGED_DEVICES` | `schedule_managed_device` | `delete_managed_device` | 対象外 |
+
+`preview_router_setting` に上表の `kind` と以下の引数を渡します。
+
+- 時間帯の変更には `rule_id`、曜日配列 `days`（mon〜sun）、`start_time`、`end_time` を指定します。同日内の毎正時で、終了は24:00までです。常時適用のルールも指定時間帯に切り替わります。許可・拒否の種別は維持します。
+- 削除には `rule_id` だけを追加します。許可ルールの削除で端末が接続できなくなる場合があります。端末制限のモード変更や一括削除は行いません。
+- 除外設定には `lan_ipv4` と `active` を指定します。**true は対象端末をその分類の制限から除外し、false は除外を解除します。** 接続端末と既存の除外一覧を照合し、承認後に端末IDやMACアドレスが変わっていたら停止します。管理画面と同じく一覧全体を送るため、他の画面との同時編集は避けてください。
+
+以下は確認だけを行う例です。
+
+```sh
+python3 jcom_router.py screen MANAGED_SITES --router 192.168.1.1
+python3 jcom_router.py preview-setting schedule_managed_site --router 192.168.1.1 --rule-id 3 --days mon wed --start-time 18:00 --end-time 21:00
+python3 jcom_router.py preview-setting delete_managed_service --router 192.168.1.1 --rule-id 4
+python3 jcom_router.py preview-setting trust_managed_site --router 192.168.1.1 --target 192.168.1.20 --active off
+```
 
 ### 実験的な既存設定の変更（実機書込未検証）
 
@@ -216,7 +241,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | SSID・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPの有効・無効を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | 許可リスト、制限、VPNなどの変更は未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | サイト・サービス・端末制限の時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。新規登録、モード変更、VPN変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

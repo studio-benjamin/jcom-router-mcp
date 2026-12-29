@@ -6,6 +6,7 @@ import time
 
 from change_contract import _mac, _same
 from inventory import CATALOG
+from parental import ACTIONS, TRUST_ACTIONS, managed_payload
 from rule_preview import METHODS, preview_rule
 from setting_preview import READS, preview_setting
 
@@ -60,6 +61,16 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind in TRUST_ACTIONS:
+        # The frontend PUTs the original table, changing just one trust entry.
+        expected = deepcopy(data["table"])
+        target = next(t for t in expected["trust"] if t["deviceId"] == data["device_id"])
+        target["active"] = change["active"]
+        return Plan(path, "PUT", deepcopy(expected), path, data["table"], expected,
+                    [data["device_id"], data["mac"]])
+    if kind in ACTIONS:
+        method, body, expected = managed_payload(change, data)
+        return Plan(f"{path}/{change['rule_id']}", method, body, path, data, expected, [])
     if kind == "initial_frequency":
         value = change["frequency_mhz"]
         if isinstance(data["initialFrequency"], str):

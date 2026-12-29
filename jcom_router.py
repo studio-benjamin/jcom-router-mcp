@@ -17,6 +17,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
+from parental import DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
@@ -239,12 +240,21 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
+                        "lan_ipv4": {"type": "string", "description": "除外対象の端末IPv4。active=trueで除外"},
+                        "rule_id": {"type": "integer", "minimum": 0},
+                        "days": {"type": "array", "items": {"enum": list(DAYS)},
+                                 "minItems": 1, "maxItems": 7, "uniqueItems": True},
+                        "end_time": {"type": "string", "description": "終了時刻 HH:00。24:00まで"},
                         "frequency_mhz": {"type": "integer", "minimum": FREQUENCY_MIN, "maximum": FREQUENCY_MAX},
                         "day": {"enum": list(DAYS)}, "start_time": {"type": "string", "description": "毎正時 HH:00"}},
                        ["kind"])
 SETTING_PREVIEW["inputSchema"]["oneOf"] = [
+    {"properties": {"kind": {"enum": list(TRUST_ACTIONS)}}, "required": ["active", "lan_ipv4"], "maxProperties": 3},
+    {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "days", "start_time", "end_time"],
+     "maxProperties": 5},
+    {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
     {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
@@ -426,10 +436,14 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
+    sp.add_argument("--target", dest="lan_ipv4", help="除外対象の端末IPv4。--active onで除外")
+    sp.add_argument("--rule-id", type=int)
+    sp.add_argument("--days", nargs="+", choices=DAYS)
+    sp.add_argument("--end-time")
     sp.add_argument("--frequency-mhz", type=int)
     sp.add_argument("--active", choices=("on", "off"))
     sp.add_argument("--day", choices=DAYS)
@@ -577,7 +591,7 @@ def main():
                 setting = {"kind": args.kind}
                 if args.active is not None:
                     setting["active"] = args.active == "on"
-                for key in ("day", "start_time", "frequency_mhz"):
+                for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4"):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

@@ -266,3 +266,101 @@ class Tests(unittest.TestCase):
                 self.assertEqual(cli["lines"], {"1": None, "2": "off_hook"})
                 self.assertIsNone(cli["procedure"]["callServer"])
         self.assertFalse(self.writes)
+
+    def test_managed_rule_http_contracts(self):
+        for category, endpoint, fields in (
+            ("site", "managedSite", {"type": "keyword"}),
+            ("service", "managedServices", {"protocol": "TCP", "startPort": 1234, "endPort": 1240}),
+            ("device", "managedDevices", {"type": "block", "macAddress": MAC, "services": []}),
+        ):
+            path = "/security/" + endpoint
+            key = "devices" if category == "device" else "rules"
+            row = dict(id=5, active=True, name="private-label", schedule={"always": True}, **fields)
+            other = dict(row, id=7, name="other")
+            table = {"active": True, key: [row, other]}
+            if category == "device":
+                table["type"] = "allow"
+                other["macAddress"] = "02:00:00:00:00:02"
+            else:
+                table["trust"] = [{"deviceId": 4, "active": True}]
+            self.data[path] = table
+            for action in ("schedule", "delete"):
+                with self.subTest(category=category, action=action):
+                    self.calls.clear()
+                    self.writes.clear()
+                    change = {"kind": action + "_managed_" + category, "rule_id": 5}
+                    if action == "schedule":
+                        change.update(days=["mon", "wed"], start_time="08:00", end_time="24:00")
+                        updated = dict(row, schedule={"always": False, "day": ["mon", "wed"],
+                                                      "time": {"start": "08:00", "end": "24:00"}})
+                        expected = ("PUT", path + "/5", {k: v for k, v in updated.items() if k != "id"})
+                        self.after[path] = dict(table, **{key: [updated, other]})
+                    else:
+                        expected = ("DELETE", path + "/5", {})
+                        self.after[path] = dict(table, **{key: [other]})
+                    read, first, last = self.launch(MCP + [ENABLE],
+                        call("read_router_screen", {"screen": "MANAGED_" + category.upper() + "S"}),
+                        call("preview_router_setting", change), approval())
+                    self.assertIn('"rule_id": 5', read["content"][0]["text"])
+                    self.assertEqual(json.loads(first["content"][0]["text"])["preview_id"], TICKET)
+                    self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+                    self.assertEqual(self.writes, [expected])
+                    self.assertEqual(self.calls[-2], ("GET", path))
+
+    def test_managed_cli_preview_and_apply(self):
+        path = "/security/managedSite"
+        row = dict(id=3, active=True, type="keyword", name="private-label", schedule={"always": True})
+        self.data[path] = {"rules": [row], "active": True}
+        args = ["apply-setting", "schedule_managed_site", *ROUTER, "--rule-id", "3",
+                "--days", "tue", "fri", "--start-time", "12:00", "--end-time", "15:00"]
+        code, result = self.launch(args)
+        self.assertEqual((code, result["status"]), (0, "preview_only"))
+        self.assertFalse(self.writes)
+        self.after[path] = {"rules": [dict(row, schedule=result["after_proposed"]["schedule"])], "active": True}
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_managed_stale_target_and_readback(self):
+        path = "/security/managedSite"
+        row = dict(id=3, active=True, type="keyword", name="private-label", schedule={"always": True})
+        self.data[path] = {"rules": [row], "active": True}
+        self.stale[path] = {"rules": [dict(row, name="unrelated")], "active": True}
+        msg = call("preview_router_setting", {"kind": "delete_managed_site", "rule_id": 3})
+        _, result = self.launch(MCP + [ENABLE], msg, approval())
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[path] = {"rules": [], "active": False}
+        _, result = self.launch(MCP + [ENABLE], msg, approval())
+        self.assertEqual(json.loads(result["content"][0]["text"])["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_trust_change_preserves_other_rows(self):
+        for category, endpoint in (("site", "managedSite"), ("service", "managedServices")):
+            path = "/security/" + endpoint
+            self.calls.clear()
+            self.writes.clear()
+            trust = [{"deviceId": DEV["id"], "active": False}, {"deviceId": 33, "active": True}]
+            self.data[path] = {"active": True, "rules": [], "trust": trust}
+            self.after[path] = dict(self.data[path], trust=[dict(trust[0], active=True), trust[1]])
+            change = {"kind": "trust_managed_" + category, "lan_ipv4": IP, "active": True}
+            self.verify(change, "PUT", path, self.after[path], path, self.after[path])
+            self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 2)
+
+    def test_trust_reassigned_ip(self):
+        path = "/security/managedSite"
+        self.data[path] = {"active": True, "rules": [], "trust": [{"deviceId": DEV["id"], "active": False}]}
+        self.stale["/gateway/devices"] = [dict(DEV, macAddress="02:00:00:00:00:02")]
+        change = {"kind": "trust_managed_site", "lan_ipv4": IP, "active": True}
+        self.assertTrue(self.apply(change)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_trust_duplicate_device_or_unknown_row(self):
+        path = "/security/managedSite"
+        entry = {"deviceId": DEV["id"], "active": False}
+        for rows in ([], [entry, entry], [dict(entry, active=0)], [dict(entry, macAddress="invalid")]):
+            self.data[path] = {"active": True, "rules": [], "trust": rows}
+            code, _ = self.launch(["apply-setting", "trust_managed_site", *ROUTER, "--target", IP,
+                                    "--active", "on", ENABLE, "--confirm"])
+            self.assertEqual(code, 1)
+            self.assertFalse(self.writes)

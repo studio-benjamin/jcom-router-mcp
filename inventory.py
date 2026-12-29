@@ -4,6 +4,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from parental import TABLES, summarize_table
+
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
 PRIVATE=re.compile(r"password|passwd|passphrase|secret|token|credential|macaddress|username|pre.?shared|\bpin\b|wifikey|privatekey|publickey|psk|ssid(?:name)?$|host(?:name)?$|url|linklocal|e.?mail|serial|phone",re.I)
@@ -33,6 +35,19 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in TABLES:
+        try:
+            settings = summarize_table(operation, data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+            if isinstance(data, dict):
+                if type(data.get("active")) is bool:
+                    settings["active"] = data["active"]
+                if isinstance(data.get(TABLES[operation]), list):
+                    settings["count"] = len(data[TABLES[operation]])
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": settings, "changes_applied": False,
+                "note": "制限の対象名・MAC・URLは非表示。ルールIDと適用時間を管理画面で照合してください。"}
     return {"operation":operation,"category":CATALOG[operation]["category"],
             "settings":summarize_value(data),"changes_applied":False,
             "note":"自由入力の文字列・数値は伏せ、真偽値・既知の状態・配列件数のみ表示。設定変更は行いません。"}
@@ -68,6 +83,11 @@ def coverage(section=None, screen=None):
                     status = "experimental_create"
                 elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"),
                                        ("network", "frequency_update")):
+                    status = "experimental_change"
+                elif group == "security" and name in ("managed_sites_set", "managed_services_set"):
+                    status = "experimental_change"
+                elif group == "security" and name in {
+                        op[:-3] + action for op in TABLES for action in ("update", "delete")}:
                     status = "experimental_change"
                 elif group == "service" and name in (
                         "portforwarding_patch", "portforwarding_delete_one",

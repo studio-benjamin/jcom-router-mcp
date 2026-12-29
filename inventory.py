@@ -8,6 +8,7 @@ import wireless
 import alg
 import screen_queries
 import network_options
+import ipv6_settings
 import dhcp
 import link_diagnostics
 import system_settings
@@ -175,7 +176,7 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("service", "networkOption_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
-                                       ("network", "lan_update"), ("network", "frequency_update")):
+                                       ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"
@@ -218,11 +219,22 @@ def read_screen(request, screen, *, firmware=None, username=None, **options):
         return network_options.checklist(request, CATALOG, page, firmware, username)
     panels = {}
     unavailable = []
+    ipv6_data = {}
     for operation in page["related_reads"]:
         try:
-            panels[operation] = read_panel(request, operation)["settings"]
+            if screen == "IPV6":
+                data = request(CATALOG[operation]["path"], auth=True)
+                ipv6_data[operation.split("_")[0]] = data
+                panels[operation] = summarize_value(data)
+            else:
+                panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
             unavailable.append(operation)
+    if screen == "IPV6" and not unavailable:
+        try:
+            panels["ipv6_summary"] = ipv6_settings.describe(ipv6_data)
+        except ValueError:
+            unavailable.append("ipv6_summary")
     if screen in wireless.SCREENS:
         bands = panels.get("interface_get", {}).get("bands")
         operation = wireless.SCREENS[screen]

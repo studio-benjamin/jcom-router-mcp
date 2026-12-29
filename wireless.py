@@ -1,7 +1,7 @@
 """Fixed Wi-Fi routes used by the HGJ310V4 2.1.5 administration screens."""
 from copy import deepcopy
-import hashlib
-import json
+
+from state_snapshot import snapshot
 
 SCREENS = {"PRIMARYWIRELESS": "ssid_get", "GUESTWIRELESS": "ssid_list_all", "ADVANCED_SETTING": "radio_get"}
 BANDS = ("2.4g", "5g", "5gl", "5gh", "6g")
@@ -90,12 +90,6 @@ def read_details(request, screen, bands, unavailable):
         except (ValueError, RuntimeError):
             unavailable.append(f"{SCREENS[screen]}[{index}]")
     return details
-
-
-def snapshot(rows):
-    # Keep a comparison value only. Never retain SSID names or credentials in a pending plan.
-    payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
-    return {"digest": hashlib.sha256(payload).hexdigest()}
 
 
 def preview(request, path, change, capture):

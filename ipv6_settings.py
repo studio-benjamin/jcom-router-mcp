@@ -37,12 +37,38 @@ def _suffix(pool, key):
     return value.zfill(4)
 
 
+def _address_state(value):
+    if value == "":
+        return "empty"
+    if not isinstance(value, str) or "%" in value:
+        return "invalid"
+    try:
+        address = IPv6Address(value)
+    except ValueError:
+        return "invalid"
+    if address.is_unspecified:
+        return "unspecified"
+    if address.is_link_local:
+        return "link_local"
+    if address.is_multicast:
+        return "multicast"
+    if address.is_loopback:
+        return "loopback"
+    if address in IPv6Network("fc00::/7"):
+        return "unique_local"
+    return "other_ipv6"
+
+
 def describe(data):
     lan, wan = _parts(data)
     if (type(wan.get("active")) is not bool or lan.get("mode") not in (*MODES[:3], "", "pass-through")
             or wan.get("mode") not in ("dhcpv6", "static", "pass-through", "")):
         raise ValueError("IPv6の動作モードが不明です。")
     result = {"wan_active": wan["active"], "wan_mode": wan["mode"], "lan_mode": lan["mode"] or "off"}
+    for side, keys, name in (
+            (wan, ("address", "gateway", "dnsServer1", "dnsServer2"), "wan_address_states"),
+            (lan, ("ipAddress", "linkLocalAddress", "prefix"), "lan_address_states")):
+        result[name] = {key: _address_state(side[key]) for key in keys if key in side}
     for key, name in (("dnsAuto", "automatic_dns"), ("requestPD", "request_pd")):
         if type(wan.get(key)) is bool:
             result[name] = wan[key]
@@ -116,7 +142,7 @@ def _read_for_change(request, catalog):
     return original, before
 
 
-def _check_new_pool(lan):
+def _check_pool_prefix(lan):
     # The UI keeps the upper byte of each 16-bit suffix. Require room for both bytes.
     try:
         prefix = lan["prefix"]
@@ -161,8 +187,9 @@ def preview(request, catalog, change, capture):
     after = describe(expected)
     body = _form(expected)
     warnings = ["WAN・LAN両方のIPv6設定を送信します。再起動や接続断が発生する可能性があります。"]
+    if after["lan_mode"] == "dhcpv6":
+        _check_pool_prefix(body["lan"])
     if before["lan_mode"] != "dhcpv6" and after["lan_mode"] == "dhcpv6":
-        _check_new_pool(body["lan"])
         warnings.append("LAN側をDHCPv6に切り替え、プレビューの範囲で配布を開始します。他のDHCPv6サーバーや固定アドレスとの競合は確認できません。")
     if capture is not None:
         capture.update(endpoint="/network/ipv6", body=body, original=snapshot(original), expected=snapshot(expected))

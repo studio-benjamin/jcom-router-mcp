@@ -840,6 +840,8 @@ CLIでの比較例は `python3 jcom_router.py preview-setting set_ipv6_active --
 
 `read_router_screen` の `IPV6` で `panels.ipv6_summary` にWAN側とLAN側の方式を表示します。CLIでは `screen IPV6` を使用します。取得できた場合はDNS自動取得（`automatic_dns`）、プレフィックス委任の要求（`request_pd`）、WAN・LANのプレフィックス長（`wan_prefix_length`、`lan_prefix_length`）も表示します。項目の省略は無効を意味しません。DHCPv6の場合は配布範囲の末尾1バイトとアドレス数も確認できます。完全なアドレスは表示しません。
 
+`wan_address_states` はWANアドレス、ゲートウェイ、DNSサーバー2件、`lan_address_states` はLANアドレス、リンクローカルアドレス、プレフィックスの取得できた項目を示します。空欄は `empty`、未指定アドレスは `unspecified`、形式不明は `invalid` です。ほかは `link_local`、`unique_local`、`loopback`、`multicast`、`other_ipv6` に分類します。設定値の分類だけで、到達性やDNS応答は検査しません。
+
 | `preview_router_setting` の kind | 引数と条件 |
 |---|---|
 | `set_ipv6_lan_mode` | `lan_mode` は dhcpv6、slaac、stateless、off。offはLAN側だけを無効化します |
@@ -853,7 +855,7 @@ python3 jcom_router.py preview-setting enable_dhcpv6_with_pool --router 192.168.
 python3 jcom_router.py preview-setting set_dhcpv6_pool --router 192.168.1.1 --start-byte 10 --end-byte fe
 ```
 
-MCPで切替と配布範囲をまとめて比較するときは `preview_router_setting` に `{"kind":"enable_dhcpv6_with_pool","start_byte":"10","end_byte":"fe"}` を渡します。既定はdry-runです。管理画面と同じく開始・終了それぞれの上位1バイトを保持します。保存済みの範囲が読めない場合は推測しません。DHCPv6への切替時はプレフィックスがグローバルユニキャスト（2000::/3）またはULA（fc00::/7）の範囲内で、長さが112以下、ルーター自身が同じネットワーク内かつ配布範囲外であることを確認します。他のDHCPv6サーバーや固定アドレスとの競合は検出できません。
+MCPで切替と配布範囲をまとめて比較するときは `preview_router_setting` に `{"kind":"enable_dhcpv6_with_pool","start_byte":"10","end_byte":"fe"}` を渡します。既定はdry-runです。管理画面と同じく開始・終了それぞれの上位1バイトを保持します。保存済みの範囲が読めない場合は推測しません。DHCPv6への切替時と既存の配布範囲の編集時はプレフィックスがグローバルユニキャスト（2000::/3）またはULA（fc00::/7）の範囲内で、長さが112以下、ルーター自身が同じネットワーク内かつ配布範囲外であることを確認します。他のDHCPv6サーバーや固定アドレスとの競合は検出できません。
 
 **適用時に再起動や通信断が発生する可能性があります。実機書き込みは未検証です。** 単一のWAN 0でIPv6が有効で設定形式を確認できる場合に限ります。パススルー中は変更しません。管理画面はWANとLANのIPv6設定をまとめて送信します。承認後は両方を再照合し、PUTは1回のみです。送信応答が失われた場合は読み戻しが一致しても結果不明です。読み戻しで他の項目や表記が変わった場合も結果不明とし、自動再送や再起動要求は行いません。
 

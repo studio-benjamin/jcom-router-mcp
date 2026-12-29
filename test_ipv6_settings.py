@@ -61,6 +61,38 @@ class Tests(MockRouterCase):
             self.assertEqual(summary["lan_prefix_length"], 64)
         self.assertFalse(self.writes)
 
+    def test_address_states_offline_cli_mcp(self):
+        wan = self.data[WAN]["interfaces"][0]["ipv6"]
+        wan.update(address="::", dnsServer1="fd00::99", dnsServer2="private-label")
+        self.data[LAN]["ipv6"].update(linkLocalAddress="fe80::123", ipAddress="")
+        code, cli = self.launch(["screen", "IPV6", *ROUTER])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "IPV6"}))
+        for output in (cli, json.loads(reply["content"][0]["text"])):
+            summary = output["panels"]["ipv6_summary"]
+            self.assertEqual(summary["wan_address_states"], {
+                "address": "unspecified", "gateway": "link_local",
+                "dnsServer1": "unique_local", "dnsServer2": "invalid"})
+            self.assertEqual(summary["lan_address_states"], {
+                "ipAddress": "empty", "linkLocalAddress": "link_local", "prefix": "other_ipv6"})
+            for private in ("fe80:", "2001:", "fd00:", "private-label"):
+                self.assertNotIn(private, json.dumps(output))
+        self.assertFalse(self.writes)
+
+    def test_address_states_missing_or_malformed(self):
+        wan = dict(UPSTREAM, address="::1", gateway="ff02::1", dnsServer1="fe80::2%private")
+        del wan["dnsServer2"]
+        data = dict(lan=dict(ipv6=LOCAL), wan=dict(interfaces=[dict(id=0, ipv6=wan)]))
+        self.assertEqual(ipv6_settings.describe(data)["wan_address_states"],
+                         {"address": "loopback", "gateway": "multicast", "dnsServer1": "invalid"})
+
+    def test_edit_pool_checks_existing_network(self):
+        for override in (dict(prefixLength=120), dict(prefix="2001:db8:2::"),
+                         dict(prefix=""), dict(ipAddress="2001:db8::")):
+            self.data[LAN]["ipv6"] = dict(LOCAL, **override)
+            self.assertTrue(self.perform(POOL)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_summary_optional_fields(self):
         summary = ipv6_settings.describe(dict(lan=self.data[LAN], wan=self.data[WAN]))
         self.assertIs(summary["automatic_dns"], True)

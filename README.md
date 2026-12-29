@@ -559,12 +559,16 @@ CLI の `get log_get` と MCP の `read_router_configuration`（`operation=log_g
 | `add_ntp_server` | `ntp_host` は32文字以内のホスト名かIPv4。最大3件 |
 | `edit_ntp_server` | `server_number`（1始まり）と `ntp_host` |
 | `delete_ntp_server` | `server_number`。最後の1件は削除不可 |
-| `set_log_filter` | `facility` は system、event、firewall、cable_modem。 `period` は today、yesterday、last_week、last_month、last_90_days。抽出を有効化し、種類と期間を変更 |
+| `set_log_filter` | `facility`（event、firewall）と `period`（today、yesterday、last_week、last_month、last_90_days）の片方または両方を指定。抽出を有効化 |
 
 ```sh
 python3 jcom_router.py preview-setting set_time_zone --router 192.168.1.1 --zone-index 122
 python3 jcom_router.py preview-setting set_log_filter --router 192.168.1.1 --facility event --period today
 ```
+
+ログの期間だけを変える場合は CLI の `python3 jcom_router.py preview-setting set_log_filter --router 192.168.1.1 --period yesterday`、MCP の `preview_router_setting` では `{"kind":"set_log_filter","period":"yesterday"}` を使います。種類だけを変える例は `{"kind":"set_log_filter","facility":"firewall"}` です。省略した条件は維持し、保存済みの種類が空の場合だけ管理画面と同じ初期値 `event` を補います。プレビューの `facility_defaulted` と `changed_fields` で補完と変更箇所を確認できます。無効だった抽出も有効になります。ログ本文は表示・保存・消去しません。
+
+`LOG_ANALYSIS` の `log_get` で、保存済みの `facility`、画面の初期値 `initial_facility`、管理者向け候補 `admin_facility_options`、期間候補 `period_options` を確認できます。2.1.5の管理者画面では `system` と `cable_modem` は選択肢から除外されます。この2種類を使う部分変更は拒否します。従来の両項目指定には対応していますが、権限と実機での利用可否は未確認です。
 
 地域番号は CLI の `python3 jcom_router.py time-zones --query Tokyo` または MCP の `list_router_time_zones` に `{"query":"Tokyo"}` を渡して検索できます。数字のみなら地域番号の完全一致、それ以外は代表都市・GMT表記の部分一致です。検索語を省くと全162件を返します。表示は機器の選択肢で、現在の時差や夏時間制度は確認していません。
 

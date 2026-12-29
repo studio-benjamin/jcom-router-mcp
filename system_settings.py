@@ -18,6 +18,7 @@ FIELDS = {
 }
 READS = {kind: "log_get" if kind == "set_log_filter" else "datetime_get" for kind in FIELDS}
 FACILITIES = {"system": 5, "event": 1, "firewall": 4, "cable_modem": 6}
+ADMIN_FACILITIES = ("event", "firewall")
 PERIODS = {"today": 0, "yesterday": 1, "last_week": 2, "last_month": 3, "last_90_days": 4}
 # Firmware selector positions, not UTC offsets or current civil time rules.
 ZONES = json.loads(Path(__file__).with_name("time_zones.json").read_text(encoding="utf-8"))
@@ -117,18 +118,35 @@ def summary(config):
 
 def preview(request, path, change, capture):
     kind = change["kind"]
-    if set(change) != {"kind", *FIELDS[kind]}:
+    fields = set(change) - {"kind"}
+    if kind == "set_log_filter":
+        if not fields or not fields <= set(FIELDS[kind]):
+            raise ValueError("ログ種別と期間のうち1項目以上を指定してください。")
+    elif fields != set(FIELDS[kind]):
         raise ValueError("設定項目に対応した引数を指定してください。")
     original = settings(READS[kind], request(path, auth=True))
     expected = deepcopy(original)
     number = change.get("server_number")
+    details = {}
     warning = "時刻の変更はログや時間帯制限、再起動予定に影響します。"
     if kind == "set_log_filter":
-        facility, period = change["facility"], change["period"]
+        current = summary(original)
+        # LogAnalysis.initData selects event only when the saved list is empty.
+        defaulted = "facility" not in change and current["facility"] is None
+        facility = change.get("facility", current["facility"] or "event")
+        period = change.get("period", current["period"])
         if not isinstance(facility, str) or facility not in FACILITIES or not isinstance(period, str) or period not in PERIODS:
             raise ValueError("ログ種別と期間を確認してください。")
+        if facility not in ADMIN_FACILITIES and len(fields) < 2:
+            raise ValueError("管理者画面の選択肢にないログ種別は部分変更できません。")
         expected.update(active=True, facility=[FACILITIES[facility]], period=PERIODS[period])
         warning = "ログの抽出を有効にして表示条件を変更します。保存や消去は行いません。"
+        if defaulted:
+            warning += "保存済みの種別が空のため、管理画面の初期値 event を使用します。"
+        if facility not in ADMIN_FACILITIES:
+            warning += "この種別は管理者画面の選択肢に含まれません。利用権限と機種対応は未確認です。"
+        details = {"facility_defaulted": defaulted,
+                   "changed_fields": [key for key in expected if expected[key] != original[key]]}
     elif kind in ("set_time_zone", "set_time_zone_and_dst"):
         zone = change["zone_index"]
         if type(zone) is not int or not 0 <= zone < ZONE_COUNT:
@@ -170,7 +188,7 @@ def preview(request, path, change, capture):
         warning += "同期先は非表示です。管理画面の番号と信頼できる同期先を照合してください。"
     if capture is not None:
         capture.update(original=original, expected=expected)
-    return {"kind": kind, "before": summary(original), "after_proposed": summary(expected),
+    return {"kind": kind, **details, "before": summary(original), "after_proposed": summary(expected),
             **({"server_number": number, "server_changed": original != expected} if number is not None else {}),
             "status": "already_configured" if original == expected else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,

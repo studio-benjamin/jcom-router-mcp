@@ -103,7 +103,12 @@ class Tests(MockRouterCase):
         for kind, fields in FIELDS.items():
             schema, = [s for s in SETTING_PREVIEW["inputSchema"]["oneOf"]
                        if s["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(schema["required"]), set(fields))
+            if kind == "set_log_filter":
+                self.assertEqual(schema["required"], ["kind"])
+                self.assertEqual(schema["minProperties"], 2)
+                self.assertEqual(set(schema["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(schema["required"]), set(fields))
 
     def test_mask(self):
         for operation, path in (("datetime_get", TIME), ("log_get", LOG)):
@@ -136,6 +141,51 @@ class Tests(MockRouterCase):
     def test_delete(self):
         self.data[TIME] = dict(DATA, ntp=dict(active=True, server=["other.test", HOST]))
         self.check_change(dict(kind="delete_ntp_server", server_number=1), TIME, DATA)
+
+    def test_period_only_defaults_empty_facility(self):
+        self.data[LOG] = dict(FILTER, facility=[])
+        _, cli = self.launch(["get", "log_get", *ROUTER])
+        settings = cli["settings"]
+        self.assertIsNone(settings["facility"])
+        self.assertEqual(settings["initial_facility"], "event")
+        self.assertEqual(settings["admin_facility_options"], ["event", "firewall"])
+        self.assertIn("last_week", settings["period_options"])
+        expected = dict(active=True, facility=[1], period=2)
+        self.after[LOG] = dict(expected, log=[{"msg": "private-label"}])
+        args = ["apply-setting", "set_log_filter", *ROUTER, "--period", "last_week"]
+        for flags in ([], [ENABLE], ["--confirm"]):
+            _, report = self.launch(args + flags)
+            self.assertTrue(report["facility_defaulted"])
+            self.assertEqual(set(report["changed_fields"]), {"active", "period", "facility"})
+            self.assertIn("event", report["warnings"][0])
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", LOG, expected)])
+
+    def test_mcp_partial_filters(self):
+        for fields, facility, period in ((dict(facility="firewall"), 4, 0), (dict(period="yesterday"), 1, 1)):
+            self.writes.clear()
+            expected = dict(active=True, facility=[facility], period=period)
+            self.after[LOG] = expected
+            first, last, replay = self.launch(MCP + [ENABLE], call("preview_router_setting",
+                                              dict(kind="set_log_filter", **fields)), approval(), approval())
+            report = json.loads(first["content"][0]["text"])
+            self.assertFalse(report["facility_defaulted"])
+            self.assertEqual(set(report["changed_fields"]), {"active", *fields})
+            self.assertIn("applied_readback_verified", str(last))
+            self.assertTrue(replay["isError"])
+            self.assertEqual(self.writes, [("PUT", LOG, expected)])
+
+    def test_partial_filter_stale_and_hidden(self):
+        self.stale[LOG] = dict(FILTER, facility=[4])
+        first, last = self.perform(dict(kind="set_log_filter", period="yesterday"))
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.stale.clear()
+        self.data[LOG] = dict(FILTER, facility=[5])
+        for fields in ({}, dict(facility=None), dict(period="yesterday"), dict(facility="cable_modem")):
+            self.assertTrue(self.perform(dict(kind="set_log_filter", **fields))[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_filter_log_churn(self):
         self.stale[LOG] = dict(FILTER, log=[])

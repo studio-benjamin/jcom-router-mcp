@@ -191,6 +191,10 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
             settings = system_settings.summary(system_settings.settings(operation, data))
         except ValueError:
             settings = {"format_unavailable": True}
+        if operation == "log_get" and "facility" in settings:
+            settings["admin_facility_options"] = list(system_settings.ADMIN_FACILITIES)
+            settings["period_options"] = list(system_settings.PERIODS)
+            settings["initial_facility"] = settings["facility"] or "event"
         if (operation == "log_get" and isinstance(data, dict) and isinstance(data.get("log"), list)
                 and data.get("success", True) is True
                 and not {"error", "errors", "errorCode", "failure"}.intersection(data)):

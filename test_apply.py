@@ -82,6 +82,29 @@ class Entrypoints(unittest.TestCase):
             self.assertEqual(err.exception.code, 2)
             self.assertFalse(self.calls)
 
+    def test_new_rule_readback_fields(self):
+        reservation = dict(DATA["reservation"]["rules"][0], active=True, deviceName=DEV["name"])
+        for reserve, table, row in ((True, "reservation", reservation), (False, "forwarded", FWD)):
+            for extra in ({}, {"unexpected": "private-value"}):
+                after = dict(DATA[table], rules=[dict(row, id=1, **extra)])
+                for interface in ("cli", "mcp"):
+                    with self.subTest(table=table, interface=interface, unknown=bool(extra)):
+                        if interface == "cli":
+                            args = ["apply", "reserve_ip", *ROUTER, "--target", IP] if reserve else CLI
+                            code, result = self.launch(args + [ENABLE, "--confirm"], reserve=reserve, after=after)
+                            self.assertEqual(code, 1 if extra else 0)
+                        else:
+                            args = RESERVE if reserve else dict(FORWARD, rule_label="example")
+                            reply = self.call(dict(args, confirm=True), reserve=reserve, after=after)
+                            result = json.loads(reply["content"][0]["text"])
+                        self.assertEqual(len(self.writes), 1)
+                        self.assertNotIn("private-value", str(result))
+                        self.assertIs(result["settings_match"], not extra)
+                        self.assertIs(result["changes_applied"], None if extra else True)
+                        if extra:
+                            self.assertEqual(result["status"], "write_outcome_uncertain")
+                            self.assertEqual(self.calls[-2], ("GET", self.writes[0][1], None))
+
     def test_cli_forward(self):
         code, result = self.launch(CLI + [ENABLE, "--confirm"])
         self.assertEqual((code, result["status"]), (0, "applied_readback_verified"))

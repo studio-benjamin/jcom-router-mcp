@@ -229,6 +229,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         body = {"rule": {"macAddress": device["macAddress"], "ipAddress": result["request_body_preview"]["rule"]["ipAddress"],
                          "deviceId": device["id"], "deviceName": device["name"]}}
         table = "reservation"
+        allowed_fields = body["rule"].keys() | {"id", "active"}
         def matches(row):
             r = body["rule"]
             return (response_ok(row) and row.get("active", True) is True
@@ -239,6 +240,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
     else:
         body = dict(result["request_body_preview"], serviceType=rule_label)
         table = "forwarded"
+        allowed_fields = body.keys() | {"id"}
         def matches(row):
             return response_ok(row) and all(_same(row.get(k), v) for k, v in body.items())
     path = CONTRACTS[kind]["path"]
@@ -261,7 +263,8 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         verified = (_valid_rule_ids(rows) and
                     _same({k: v for k, v in after.items() if k != "rules"},
                           {k: v for k, v in snapshot[table].items() if k != "rules"}) and
-                    len(remaining) == 1 and matches(remaining[0]) and
+                    len(remaining) == 1 and remaining[0].keys() <= allowed_fields and
+                    matches(remaining[0]) and
                     sum(matches(row) for row in rows) == 1)
     except (RuntimeError, ValueError, KeyError, TypeError, StopIteration, RecursionError):
         verified = False

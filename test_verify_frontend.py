@@ -45,6 +45,17 @@ class UIEvidenceTests(unittest.TestCase):
               'Object(y["b"])({EDIT:x["a"],OTHER:x["b"]});this.EDIT({});e.EDIT({})}')
     fields = {"edit": ["interfaceId", "postData"]}
 
+    def test_direct_dispatch_separate_from_mapped_calls(self):
+        from verify_frontend import inspect_ui_calls
+        src = self.store + self.screen + (',cc03:function(e,t,a){var d=a("7921");'
+                                        's.dispatch(d["a"]);s.dispatch(d["a"],{});s.dispatch(d["b"])}')
+        self.assertEqual(inspect_ui_calls(src, self.fields), {"edit": 2})
+        self.assertEqual(inspect_ui_calls(src, self.fields, direct=True), {"edit": 2})
+        self.assertEqual(inspect_ui_calls(src, {}, direct=True, catalog=CATALOG), {"wifi": {"edit": 2}})
+        for invalid in (src.replace('d=a("7921")', 'd=a("abcd")'), src.replace('d["a"]', 'dynamicKey')):
+            with self.assertRaises(ValueError):
+                inspect_ui_calls(invalid, self.fields, direct=True)
+
     def test_isolated_imports_and_calls(self):
         from verify_frontend import inspect_ui_calls
         source = self.store + self.screen + ',cc03:function(e,t,a){this.EDIT({})}'

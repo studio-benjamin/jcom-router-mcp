@@ -1,0 +1,8 @@
+{
+  "total_sites": 26,
+  "api_sites": {
+    "gateway": {
+      "logout": 4
+    }
+  }
+}

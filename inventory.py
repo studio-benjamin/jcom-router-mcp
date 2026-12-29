@@ -280,6 +280,7 @@ SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(e
 
 
 FRONTEND_BINDINGS = json.loads(Path(__file__).with_name("frontend_bindings.json").read_text(encoding="utf-8"))
+FRONTEND_DISPATCH = json.loads(Path(__file__).with_name("frontend_dispatch.json").read_text(encoding="utf-8"))["api_sites"]
 FRONTEND_UI_CALLS = json.loads(Path(__file__).with_name("frontend_ui_calls.json").read_text(encoding="utf-8"))
 FRONTEND_ARGUMENTS = json.loads(Path(__file__).with_name("frontend_arguments.json").read_text(encoding="utf-8"))
 UNVERIFIED = json.loads(Path(__file__).with_name("unverified.json").read_text(encoding="utf-8"))
@@ -383,10 +384,26 @@ def coverage(section=None, screen=None, *, unverified_only=False):
                 elif unverified_only:
                     continue
                 entry["mapped_ui_call_sites"] = FRONTEND_UI_CALLS[group][name]
+                entry["direct_dispatch_sites"] = FRONTEND_DISPATCH.get(group, {}).get(name, 0)
                 operations.append(entry)
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,
+            **({"evidence_counts": _pending_evidence(operations)} if unverified_only else {}),
             "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
+
+
+def _pending_evidence(operations):
+    counts = dict(call_site=0, mapped_only=0, store_only=0, wrapper_only=0)
+    for row in operations:
+        if row["mapped_ui_call_sites"] or row["direct_dispatch_sites"]:
+            counts["call_site"] += 1
+        elif row["mapped_ui_call_sites"] == 0:
+            counts["mapped_only"] += 1
+        elif row["frontend_arguments"] is not None:
+            counts["store_only"] += 1
+        else:
+            counts["wrapper_only"] += 1
+    return counts
 
 
 def _screen_gaps(screen):
@@ -403,6 +420,7 @@ def _screen_gaps(screen):
             "screens": {page: {"title": details["title"], "remaining": details["remaining"]}
                         for page, details in pages.items()},
             "operations": operations, "counts": {"unverified": len(operations)},
+            "evidence_counts": _pending_evidence(operations),
             "without_screen": sum(not row["candidate_screens"] for row in operations),
             "note": "機能別の関連候補です。画面からの呼び出しや実機対応は保証しません。"
                     "候補が0件でも未対応の操作や実機検証が残る場合があります。"

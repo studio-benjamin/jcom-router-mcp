@@ -256,7 +256,18 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 | 0 | `privacy_policy_get`、`privacy_policy_set`、`restartIfList`、`firewall_ipv4_rule_delete`、`ftp_get` は割り当てのみ確認 |
 | `null` | 126件で画面メソッドへの割り当てを特定できません。未確認APIでは内部処理の有無を `frontend_arguments` で区別 |
 
-この照合は保存したJSのVuexマッピングとメソッド呼び出しの記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
+[`direct_dispatch_sites`](frontend_dispatch.json) はVuexの `dispatch` にアクション定数を直接渡す箇所のうち、対象のAPI関数まで対応付けられた数です。保存済みのJS全体で26か所を調べ、4か所が `gateway.logout` に対応しました。残りの22か所は今回の照合方法ではAPI関数に結び付きませんでした。
+
+`coverage --unverified-only` と `get_router_coverage` の `unverified_only: true` では、`evidence_counts` で未確認APIの調査状況を確認できます。分類や画面を絞ると集計も連動します。各定義を下表の上から最初に該当する行に1回だけ数えます。
+
+| 項目 | 全体の件数 | 保存済みコードで確認できた範囲 |
+|---|---:|---|
+| `call_site` | 2 | 画面メソッドの呼び出しまたは直接のdispatch。本人確認と管理パスワード変更が該当 |
+| `mapped_only` | 2 | 画面メソッドへの割り当てまで。プライバシーポリシーの設定と複数の無線帯域を指定する再起動が該当 |
+| `store_only` | 58 | Vuexの内部処理からAPI関数への呼び出しまで |
+| `wrapper_only` | 2 | API関数の定義まで。サービス制限の除外端末の追加と削除が該当 |
+
+この照合は保存したJSの特定の記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
 
 開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
 

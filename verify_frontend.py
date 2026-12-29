@@ -50,8 +50,11 @@ MAP = re.compile(r'Object\(([\w$]+)\["b"\]\)\(\{([^{}]*)\}\)')
 BIND = re.compile(r'(?:^|,)([A-Z][A-Z0-9_]+):([\w$]+)\["(\w+)"\](?=,|$)')
 
 
-def inspect_ui_calls(source, fields, *, catalog=None):
-    """Count direct mapped method call sites only, never execute or emit JS."""
+DISPATCH = re.compile(r'\.dispatch\(([\w$]+)\["(\w+)"\](?=[,)])')
+
+
+def inspect_ui_calls(source, fields, *, catalog=None, direct=False):
+    """Count mapped methods or explicit Vuex dispatches, without executing the bundle."""
     keys = {}
     sections = {}
     if catalog is not None:
@@ -87,6 +90,16 @@ def inspect_ui_calls(source, fields, *, catalog=None):
 
     evidence = {}
     for module in modules:
+        if direct:
+            imports = dict(IMPORT.findall(module))
+            sites = DISPATCH.findall(module)
+            if len(sites) != module.count(".dispatch(") or any(imports.get(alias) != "7921" for alias, _ in sites):
+                raise ValueError("直接呼び出しの形式または内部処理の参照元を確認できません。")
+            for _, key in sites:
+                if key in keys:
+                    name = keys[key]
+                    evidence[name] = evidence.get(name, 0) + 1
+            continue
         if 'a("7921")' not in module:
             continue
         imports = {alias: key for alias, key in IMPORT.findall(module)}
@@ -105,6 +118,11 @@ def inspect_ui_calls(source, fields, *, catalog=None):
                 name = keys[key]
                 sites = len(re.findall(r'\.' + re.escape(method) + r'\(', module))
                 evidence[name] = evidence.get(name, 0) + sites
+    if direct and catalog is not None:
+        groups = {}
+        for (section, name), count in evidence.items():
+            groups.setdefault(section, {})[name] = count
+        return groups
     if catalog is not None:
         return {group: {name: evidence.get((group, name)) for names in verbs.values() for name in names}
                 for group, verbs in catalog.items()}
@@ -192,6 +210,10 @@ def main():
         if inspect_bindings(source, fields) != load("frontend_bindings.json"):
             raise ValueError("HTTP引数の記録が一致しません。")
         all_calls = inspect_ui_calls(source, {}, catalog=catalog)
+        direct = inspect_ui_calls(source, {}, catalog=catalog, direct=True)
+        dispatch = {"total_sites": source.count(".dispatch("), "api_sites": direct}
+        if dispatch != load("frontend_dispatch.json"):
+            raise ValueError("Vuex直接呼び出しの記録が一致しません。")
         counts = [n for section in all_calls.values() for n in section.values()]
         if all_calls != load("frontend_ui_calls.json"):
             raise ValueError("画面メソッドの呼び出し記録が一致しません。")
@@ -200,6 +222,8 @@ def main():
     except (OSError, ValueError):
         parser.error("管理画面JSとAPI定義または引数の記録を照合できません。版とファイルを確認してください。")
     print(json.dumps({"definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+                      "dispatch_sites": dispatch["total_sites"],
+                      "dispatch_api_sites": sum(sum(group.values()) for group in direct.values()),
                       "with_ui_call": sum(bool(n) for n in counts),
                       "mapped_without_ui_call": counts.count(0),
                       "without_ui_mapping": counts.count(None),

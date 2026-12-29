@@ -14,6 +14,16 @@ class Tests(MockRouterCase):
         self.assertEqual((sum(bool(n) for n in counts), counts.count(0), counts.count(None)), (147, 5, 126))
         self.assertFalse(self.calls)
 
+    def test_pending_evidence_by_scope(self):
+        expected = dict(call_site=2, mapped_only=2, store_only=58, wrapper_only=2)
+        self.assertEqual(coverage(unverified_only=True)["evidence_counts"], expected)
+        self.assertEqual(coverage(screen="all", unverified_only=True)["evidence_counts"], expected)
+        self.assertEqual(coverage(screen="ADVANCED_SETTING", unverified_only=True)["evidence_counts"],
+                         dict(call_site=0, mapped_only=1, store_only=0, wrapper_only=0))
+        operations = coverage()["operations"]
+        self.assertEqual([(r["section"], r["name"], r["direct_dispatch_sites"])
+                          for r in operations if r["direct_dispatch_sites"]], [("gateway", "logout", 4)])
+
     def test_exact_reason_index(self):
         all_rows = coverage()["operations"]
         pending = [row for row in all_rows if row["status"] == "unverified"]
@@ -39,6 +49,7 @@ class Tests(MockRouterCase):
             self.assertEqual(json.loads(reply["content"][0]["text"]), data)
             rows = [row for row in coverage(section)["operations"] if row["status"] == "unverified"]
             self.assertEqual(data["operations"], rows)
+            self.assertEqual(sum(data["evidence_counts"].values()), len(rows))
             self.assertEqual(data["counts"].get("unverified", 0), len(rows))
             self.assertFalse(data["changes_applied"])
         self.assertFalse(self.calls or self.writes)

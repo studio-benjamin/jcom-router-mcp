@@ -1,5 +1,6 @@
 """WAN 0 connection and switch-mode requests, separate from gateway operation mode."""
 import operation_mode
+from audit import response_ok
 from state_snapshot import snapshot
 
 CONNECT = "connect_wan"
@@ -17,10 +18,16 @@ def _single(data):
         raise ValueError("単一のWANを確認できません。")
     row = rows[0]
     if (type(row.get("id")) is not int or row["id"] != 0
-            or any("error" in item or item.get("errors") or item.get("success", True) is not True
-                   for item in (data, row))):
+            or not response_ok(data) or not response_ok(row)):
         raise ValueError("WAN 0の応答を確認できません。")
     return row
+
+
+def switch_mode(data):
+    mode = _single(data).get("switchMode")
+    if mode not in MODES.values():
+        raise ValueError("WAN 0の切替モードを確認できません。")
+    return mode
 
 
 def state(data):
@@ -44,11 +51,8 @@ def _switch_state(request, catalog):
     if not operation_mode.standalone_router(gateway):
         raise ValueError("本体が単体ルーターモードの場合だけWANを切り替えられます。")
     data = request(catalog["wan_get"]["path"], auth=True)
-    row = _single(data)
-    current = row.get("switchMode")
-    if current not in MODES.values():
-        raise ValueError("WAN 0の切替モードを確認できません。")
-    other = {key: value for key, value in row.items() if key != "switchMode"}
+    current = switch_mode(data)
+    other = {key: value for key, value in data["interfaces"][0].items() if key != "switchMode"}
     return {"interface_id": 0, "switch_mode": current}, snapshot([gateway, dict(data, interfaces=[other])])
 
 
@@ -81,16 +85,23 @@ def preview(request, catalog, kind, capture):
                           "現地で復旧できる環境でのみ操作してください。"])
 
 
-def execute(request, catalog, plan, result):
+def execute(request, catalog, plan, result, same_device):
     result.update(status="wan_connection_uncertain", write_attempted=True, changes_applied=None,
-                  write_response_received=False, other_fields_match=None)
+                  write_response_received=False, same_device=None, other_fields_match=None)
     accepted = False
     try:
         reply = request(plan.path, {}, auth=True, method="POST")
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = response_ok(reply)
     except RuntimeError:
         pass
+    try:
+        result["same_device"] = same_device(request(catalog["about"]["path"], auth=True))
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if not result["same_device"]:
+        result["warnings"].append("同一機器と確認できないためWANの読み戻しを中止しました。再送せず現地で確認してください。")
+        return result
     try:
         if result["kind"] in MODES:
             after, config = _switch_state(request, catalog)

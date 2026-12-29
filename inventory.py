@@ -171,7 +171,9 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation == "wan_get":
         settings = summarize_value(data) if isinstance(data, dict) else {}
         settings.pop("wan0_connectivity", None)
+        settings.pop("wan0_switch_mode", None)
         try:
+            settings["wan0_switch_mode"] = wan_connection.switch_mode(data)
             status, _ = wan_connection.state(data)
             settings["wan0_connectivity"] = status
         except ValueError:

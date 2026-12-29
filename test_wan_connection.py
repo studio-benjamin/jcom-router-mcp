@@ -1,3 +1,4 @@
+import io
 import json
 
 from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
@@ -27,6 +28,61 @@ class Tests(MockRouterCase):
     def run_mcp(self, kind=CONNECT, **extra):
         return self.launch(MCP + [ENABLE, FLAG, kind],
                            call("preview_router_setting", dict(kind=kind, **extra)), approval(), approval())
+
+    def test_switch_mode_read_cli_mcp(self):
+        for mode in ("bridge", "router"):
+            self.data[WAN] = data(switchMode=mode)
+            code, cli = self.launch(["get", "wan_get", *ROUTER])
+            reply, = self.launch(MCP, call("read_router_configuration", {"operation": "wan_get"}))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+            self.assertEqual(cli["settings"]["wan0_switch_mode"], mode)
+            self.assertEqual("wan0_connectivity" in cli["settings"], mode == "router")
+            self.assertNotIn("private-label", str(cli))
+        self.assertFalse(self.writes)
+
+    def test_invalid_wan_markers_block_preview_and_display(self):
+        for table in (data(errorCode=1), dict(data(), failure=True), data(errors=[])):
+            self.data[WAN] = dict(table, wan0_switch_mode=True, wan0_connectivity=True)
+            _, cli = self.launch(["get", "wan_get", *ROUTER])
+            self.assertNotIn("wan0_switch_mode", cli["settings"])
+            self.assertNotIn("wan0_connectivity", cli["settings"])
+            self.assertTrue(self.run_mcp()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_identity_mismatch_stops_readback(self):
+        for kind in (CONNECT, BRIDGE):
+            for about, expected in ((None, None), (dict(self.data["/gateway/about"], serialNo="different"), False)):
+                self.calls.clear()
+                self.writes.clear()
+                self.after["/gateway/about"] = about
+                _, reply, replay = self.run_mcp(kind)
+                result = json.loads(reply["content"][0]["text"])
+                self.assertEqual(result["status"], "wan_connection_uncertain")
+                self.assertIs(result["same_device"], expected)
+                self.assertIsNone(result["changes_applied"])
+                self.assertNotIn("after", result)
+                self.assertEqual(self.calls.count(("GET", WAN)), 2)
+                self.assertEqual(len(self.writes), 1)
+                self.assertTrue(replay["isError"])
+
+    def test_failed_post_does_not_confirm_matching_wan_state(self):
+        transport = self.transport
+
+        def mixed_reply(req, timeout):
+            reply = transport(req, timeout)
+            if req.full_url.endswith("/wan/0/connect"):
+                return io.BytesIO(b'{"success":true,"errorCode":1}')
+            return reply
+
+        self.transport = mixed_reply
+        code, result = self.launch(["apply-setting", CONNECT, *ROUTER, ENABLE, FLAG, CONNECT, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertTrue(result["same_device"])
+        self.assertEqual(result["after"]["ipv4"], "connected")
+        self.assertEqual(result["status"], "wan_connection_uncertain")
+        self.assertFalse(result["action_verified"])
+        self.assertEqual(len(self.writes), 1)
 
     def test_connect_once(self):
         first, second, replay = self.run_mcp()

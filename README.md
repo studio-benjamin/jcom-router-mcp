@@ -966,7 +966,7 @@ CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_
 
 既定はdry-runです。CLIは `preview-setting`、MCPは `preview_router_setting` に操作名だけを指定します。送信にはHTTPS、`--enable-experimental-changes`、起動時に操作名を指定する `--enable-device-action` が必要です。CLIは `apply-setting` で `--confirm` と対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
 
-承認後に機器・利用者・本体モード・WAN一覧を再照合し、POSTを1回だけ送ります。本体モードとWAN一覧を読み戻し、対象のモードだけが変わった場合は `wan_connection_state_observed` を返します。回線の疎通や保護状態は未確認です。応答不明、IPの変化、接続状態の変化などは `wan_connection_uncertain` です。再送・追加の再起動は行いません。
+承認後に機器・利用者・本体モード・WAN一覧を再照合し、POSTを1回だけ送ります。送信後に同一機器と確認できた場合だけ本体モードとWAN一覧を読み戻し、正常応答があり対象のモードだけが変わった場合は `wan_connection_state_observed` を返します。回線の疎通や保護状態は未確認です。応答不明、IPの変化、接続状態の変化などは `wan_connection_uncertain` です。再送・追加の再起動は行いません。
 
 ### WAN 0の接続・切断（実験機能・実機書込未検証）
 
@@ -974,7 +974,7 @@ CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_
 
 `preview-setting` または `preview_router_setting` に操作名だけを指定します。既定はdry-runです。送信には `--enable-experimental-changes` と `--enable-device-action` による該当操作の指定が必要です。CLIは `apply-setting` で `--confirm` と対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。
 
-同一機器・利用者とWAN一覧を再照合し、POSTを1回、WAN一覧の読み戻しを1回行います。`wan_connection_state_observed` は接続表示が指定状態になり、他の項目が一致したことを表します。外部への到達性は確認しません。IPの再取得、処理中、応答不明などは `wan_connection_uncertain` です。再送せず現地で状態を確認してください。
+同一機器・利用者とWAN一覧を再照合し、POSTを1回送信します。WANの接続・切断・モード切替では送信後に機種・ファームウェア・機器識別情報を照合し、同じ機器ならWAN一覧を1回読み戻します。`same_device` が false（別機器）または null（確認不能）なら読み戻しを中止し、結果不明とします。`wan_connection_state_observed` は接続表示が指定状態になり、他の項目が一致したことを表します。外部への到達性は確認しません。IPの再取得、処理中、応答不明などは `wan_connection_uncertain` です。再送せず現地で状態を確認してください。
 
 ### 本体の再起動・初期化（実験機能・実機書込未検証）
 
@@ -1141,7 +1141,7 @@ python3 jcom_router.py preview-setting add_ip_filter --router 192.168.1.1 --rule
 
 ### WAN側のIPv4、DNS、MACクローン
 
-CLI の `screen INTERNET_SETTING` と MCP の `read_router_screen` では、ルーターモードの単一WANで接続状態を確認できる場合に `panels.wan_get.wan0_connectivity` を表示します。IPv6の接続情報がない場合は `ipv6` が `null` になります。外部への疎通は検査しません。
+CLI の `screen INTERNET_SETTING` と MCP の `read_router_screen` では、単一のWAN 0を識別できる場合に `panels.wan_get.wan0_switch_mode` で `router` または `bridge` を確認できます。不明な場合は省略します。本体の動作モードとは別の設定です。ルーターモードの単一WANで接続状態を確認できる場合に `panels.wan_get.wan0_connectivity` を表示します。IPv6の接続情報がない場合は `ipv6` が `null` になります。外部への疎通は検査しません。
 
 `read_router_screen` の `INTERNET_SETTING` で `panels.wan_summary` にWAN 0の接続方式、IPv4の有効状態、DNS自動取得とMACクローンの有効状態を表示します。ルーターモードのみが対象です。プレビューではIPやMACの値を伏せ、変更項目を `changed_fields` に表示します。
 

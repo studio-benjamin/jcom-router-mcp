@@ -38,8 +38,13 @@ def identity(about):
 def preview(request, catalog, change, about, username, capture, selected_file=None, selected_account=None):
     kind = change["kind"]
     fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
-    if kind in wifi_schedule.FIELDS:
-        fields = {"kind", *wifi_schedule.FIELDS[kind]}
+    if kind == wifi_schedule.ADD:
+        fields = {"kind", *wifi_schedule.COMMON}
+    if kind == wifi_schedule.EDIT:
+        selected = set(change).intersection(wifi_schedule.COMMON)
+        if not selected:
+            raise ValueError("変更する停止予定の項目を指定してください。")
+        fields = {"kind", "rule_id", *selected}
     if kind == guest_delete.KIND:
         fields = {"kind", "interface_id", "ssid_index"}
     if kind == usb_eject.KIND:

@@ -824,7 +824,11 @@ python3 jcom_router.py preview-setting set_radio_dtim --router 192.168.1.1 --int
 | 操作 | 指定内容 |
 |---|---|
 | `add_wifi_deactivation` | `active`、`days`、`start_time`、`end_time` で1件追加 |
-| `edit_wifi_deactivation` | 上記4項目と既存の `rule_id` で1件編集 |
+| `edit_wifi_deactivation` | 既存の `rule_id` と上記4項目のうち変更する項目を1つ以上指定 |
+
+例えば、予定番号3の曜日と時間帯を保ったままその予定だけを無効にする場合は、CLI では `preview-setting edit_wifi_deactivation --rule-id 3 --active off` に接続先を指定します。MCP の `preview_router_setting` には `{"kind":"edit_wifi_deactivation","rule_id":3,"active":false}` を渡します。終了時刻だけを変える場合は `active` の代わりに `end_time` を指定します。
+
+省略した項目は読み取った予定から補い、`changed_fields` と `after_proposed` に実際の差分と送信予定の全項目を表示します。承認後に省略した項目や他の行が変わっていた場合も送信を中止します。
 
 MCPの `preview_router_setting` に渡す例です。月曜と火曜の午前1時から3時の予定を無効な状態で追加する差分だけを確認します。
 

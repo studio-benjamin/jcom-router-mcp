@@ -52,6 +52,58 @@ class Tests(MockRouterCase):
         self.assertEqual(self.launch(args + [ENABLE, FLAG, ADD, "--confirm"])[0], 0)
         self.assertEqual(self.writes, [("POST", PATH, BODY)])
 
+    def test_partial_edits_preserve_all_omitted_fields(self):
+        for fields, expected in (
+                (dict(active=False), dict(ROW, active=False)),
+                (dict(days=["wed", "fri"]), dict(ROW, day=["wed", "fri"])),
+                (dict(start_time="02:00"), dict(ROW, startTime="02:00")),
+                (dict(end_time="06:00"), dict(ROW, endTime="06:00")),
+                (dict(active=False, days=["mon"]), dict(ROW, active=False, day=["mon"]))):
+            with self.subTest(fields=fields):
+                self.writes.clear()
+                self.after[PATH] = dict(TABLE, rules=[expected])
+                first, reply, replay = self.perform(dict(kind=EDIT, rule_id=3, **fields))
+                info = json.loads(first["content"][0]["text"])
+                self.assertEqual(set(info["changed_fields"]), set(fields))
+                self.assertEqual(info["expires_in_seconds"], 30)
+                self.assertEqual(info["before"]["rule"], ROW)
+                body = {k: v for k, v in expected.items() if k != "id"}
+                self.assertEqual(info["after_proposed"], body)
+                self.assertEqual(self.writes, [("PUT", PATH + "/3", body)])
+                self.assertTrue(json.loads(reply["content"][0]["text"])["changes_applied"])
+                self.assertTrue(replay["isError"])
+
+    def test_partial_cli_requires_opt_in(self):
+        args = ["apply-setting", EDIT, *ROUTER, "--rule-id", "3", "--active", "off"]
+        for flags in ([], [ENABLE, FLAG, EDIT], [FLAG, EDIT, "--confirm"]):
+            self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, active=False)])
+        code, result = self.launch(args + [ENABLE, FLAG, EDIT, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["changed_fields"], ["active"])
+        self.assertEqual(self.writes, [("PUT", PATH + "/3", dict(active=False, day=["tue"],
+                                                                 startTime="03:00", endTime="05:00"))])
+
+    def test_partial_rejects_conflicts_and_unknown_keys(self):
+        other = dict(ROW, id=7, active=False, startTime="05:00", endTime="07:00")
+        self.data[PATH] = dict(TABLE, rules=[ROW, other])
+        for fields in ({}, dict(active=True), dict(active=None), dict(active=False, day="mon"),
+                       dict(start_time="05:00"), dict(end_time="06:00"), dict(days=[])):
+            self.assertTrue(self.perform(dict(kind=EDIT, rule_id=3, **fields))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_rechecks_omitted_fields(self):
+        change = dict(kind=EDIT, rule_id=3, active=False)
+        self.stale[PATH] = dict(TABLE, rules=[dict(ROW, endTime="06:00")])
+        self.assertTrue(self.perform(change)[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[PATH] = dict(TABLE, rules=[dict(ROW, active=False, endTime="06:00")])
+        result = json.loads(self.perform(change)[1]["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
     def test_reject_conflicts(self):
         for change in (dict(CREATE, end_time="04:00"), dict(CREATE, days=["mon", "mon"]),
                        dict(CREATE, start_time="22:00"), dict(CREATE, rule_id=3), dict(UPDATE, rule_id=8),

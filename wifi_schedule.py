@@ -6,7 +6,8 @@ from state_snapshot import snapshot
 READ = "deactivation_get"
 ADD = "add_wifi_deactivation"
 EDIT = "edit_wifi_deactivation"
-COMMON = ("active", "days", "start_time", "end_time")
+WIRE_FIELDS = {"active": "active", "days": "day", "start_time": "startTime", "end_time": "endTime"}
+COMMON = tuple(WIRE_FIELDS)
 FIELDS = {ADD: COMMON, EDIT: ("rule_id", *COMMON)}
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -21,7 +22,7 @@ def _validate(row):
 
 
 def _rows(data):
-    if (not isinstance(data, dict) or "error" in data or data.get("errors")
+    if (not isinstance(data, dict) or {"error", "failure", "errorCode"}.intersection(data) or data.get("errors")
             or data.get("success", True) is not True or "list" in data
             or type(data.get("active")) is not bool or not isinstance(data.get("rules"), list)
             or not data["rules"]):
@@ -48,13 +49,19 @@ def preview(request, path, change, capture):
     key = change.get("rule_id")
     if kind == EDIT and (type(key) is not int or key < 0):
         raise ValueError("編集する停止予定の番号が必要です。")
-    body = dict(active=change["active"], day=change["days"],
-                startTime=change["start_time"], endTime=change["end_time"])
-    _validate(body)
+    supplied = {wire: change[field] for field, wire in WIRE_FIELDS.items() if field in change}
+    if kind == ADD:
+        _validate(supplied)
     data = request(path, auth=True)
     rows = _rows(data)
     if kind == EDIT and key not in rows:
         raise ValueError("指定された停止予定がありません。")
+    # The endpoint accepts a complete PUT. Never fill missing fields with defaults.
+    body = supplied
+    if kind == EDIT:
+        body = {wire: rows[key][wire] for wire in WIRE_FIELDS.values()}
+        body.update(supplied)
+        _validate(body)
     if kind == ADD and "maxRules" in data:
         if type(data["maxRules"]) is not int or len(rows) >= data["maxRules"]:
             raise ValueError("停止予定の空き枠を確認できません。")
@@ -72,6 +79,8 @@ def preview(request, path, change, capture):
                 can_apply=False, write_verified_on_device=False,
                 before={"schedule_enabled": data["active"], "rule_count": len(rows), "rule": rows.get(key)},
                 after_proposed=body,
+                changed_fields=[field for field, wire in WIRE_FIELDS.items()
+                                if kind == ADD or rows[key][wire] != body[wire]],
                 warnings=["予定時刻にWi-Fiが切断される可能性があります。機器の日時と有線復旧手段を確認してください。"
                           "停止予定全体の有効状態は変更しません。実機書込未検証です。"])
 
@@ -83,7 +92,8 @@ def execute(request, plan, result, original):
     try:
         reply = request(plan.path, plan.body, auth=True, method=plan.method)
         result["write_response_received"] = True
-        accepted = "error" not in reply and not reply.get("errors") and reply.get("success", True) is True
+        accepted = (isinstance(reply, dict) and not {"error", "errorCode", "failure"}.intersection(reply)
+                    and not reply.get("errors") and reply.get("success", True) is True)
     except RuntimeError:
         pass
     try:

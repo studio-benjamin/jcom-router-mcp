@@ -54,6 +54,29 @@ class Tests(MockRouterCase):
         self.assertTrue(second["isError"] and replay["isError"])
         self.assertFalse(self.writes)
 
+    def test_approval_detects_same_count_client_replacement(self):
+        client = dict(id=42, macAddress="02:00:00:00:00:ab", interface="5g", connected=True, networkType="guest")
+        self.data["/gateway/devices"] = [client]
+        for change in (dict(id=43), dict(macAddress="02:00:00:00:00:cd")):
+            self.calls.clear()
+            self.stale["/gateway/devices"] = [dict(client, **change)]
+            first, second, replay = self.run_action()
+            self.assertIn("preview_id", first["content"][0]["text"])
+            self.assertTrue(second["isError"] and replay["isError"])
+            self.assertNotIn(client["macAddress"], str((first, second, replay)))
+            self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 2)
+            self.assertFalse(self.writes)
+
+    def test_membership_ignores_order_case_and_unselected_clients(self):
+        client = dict(id=42, macAddress="02:00:00:00:00:ab", interface="5g", connected=True)
+        other = dict(client, id=43, macAddress="02:00:00:00:00:cd")
+        self.data["/gateway/devices"] = [client, other, dict(connected=True, interface="2.4g", id=44)]
+        self.stale["/gateway/devices"] = [other, dict(client, macAddress=client["macAddress"].upper()),
+                                          dict(connected=True, interface="2.4g", id=45)]
+        _, second, _ = self.run_action()
+        self.assertEqual(json.loads(second["content"][0]["text"])["status"], "wifi_restart_response_received")
+        self.assertEqual(self.writes, [("POST", "/wifi/1/restart", {})])
+
     def test_missing_client_counts_are_not_zero_in_preview(self):
         self.data["/gateway/devices"] = None
         report = self.launch(["preview-setting", ALL["kind"], *ROUTER])[1]
@@ -242,10 +265,11 @@ class Tests(MockRouterCase):
 
     def test_approval_redaction(self):
         request = Mock(side_effect=[BANDS, MODE, WPS, RADIO, SSIDS, RADIO, SSIDS,
-                                    [dict(connected=True, name="private-client", interface="5g")]])
+                                    [dict(connected=True, name="private-client", interface="5g",
+                                          id=123456, macAddress="02:00:00:00:00:ab")]])
         session = ChangeSession()
         result = session.evaluate(request, ALL, "2.1.5")
-        for private in ("private-label", "private-client"):
+        for private in ("private-label", "private-client", "02:00:00:00:00:ab", "'id': 123456"):
             self.assertNotIn(private, repr((result, vars(session.pending[3]))))
 
     def test_coverage(self):

@@ -1,5 +1,5 @@
 """Standalone radio restart requests, never chained to a configuration change."""
-from connected_devices import summarize_connections
+from connected_devices import connection_snapshot, summarize_connections
 import operation_mode
 from state_snapshot import snapshot
 from wireless import air_mode_summary, interfaces, guests, valid_record
@@ -57,7 +57,7 @@ def ssid_impact(overview, lists, indices):
     return targets
 
 
-def _connected_rows(request, catalog, overview, targets):
+def _connected_rows(request, catalog, overview, targets, capture=None):
     try:
         rows = request(catalog["devices_list"]["path"], auth=True, allow_list=True)
     except (RuntimeError, ValueError):
@@ -65,6 +65,8 @@ def _connected_rows(request, catalog, overview, targets):
     summary = summarize_connections(rows)
     if summary.get("format_unavailable"):
         return None
+    if capture is not None:
+        capture["members"] = connection_snapshot(rows, [target["band"] for target in targets])
     groups = summary["connected_by_network"]
     by_band = {}
     for radio in overview:
@@ -101,10 +103,11 @@ def preview(request, catalog, change, capture):
     targets = ssid_impact(overview, lists, [index] if single else range(len(overview)))
     if not any(row["active"] for row in targets):
         raise ValueError("対象の有効な無線インターフェースを確認できません。")
-    connected = _connected_rows(request, catalog, overview, targets)
+    clients = {}
+    connected = _connected_rows(request, catalog, overview, targets, clients)
     if capture is not None:
         capture.update(endpoint=f"/wifi/{index}/restart" if single else "/wifi/all/restart",
-                       original=original, connection_summary=snapshot(connected))
+                       original=original, connection_summary=snapshot([connected, clients]))
     return {"kind": change["kind"], "before": {"interfaces": overview, "connected_rows": connected},
             "after_proposed": {"restart_interfaces": targets}, "status": "preview_only",
             "write_attempted": False, "changes_applied": False, "can_apply": False,

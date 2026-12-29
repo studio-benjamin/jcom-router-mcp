@@ -45,6 +45,19 @@ def summarize_connections(rows):
             "unknown_status": unknown, "connected_by_network": groups}
 
 
+def connection_snapshot(rows, bands):
+    """Bind approval to selected clients without retaining names or addresses."""
+    members = []
+    for row in rows:
+        if (not _valid_device(row) or row.get("connected") is not True
+                or row.get("interface") not in bands):
+            continue
+        identifier = row.get("id")
+        members.append((_connection(row), identifier if type(identifier) is int and identifier >= 0 else -1,
+                        _mac(row.get("macAddress")) or ""))
+    return snapshot(sorted(members))
+
+
 def resolve(devices, ip):
     if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
         raise RuntimeError("接続端末一覧の形式が不明です。")

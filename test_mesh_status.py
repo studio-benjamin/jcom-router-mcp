@@ -73,3 +73,47 @@ class MeshTests(MockRouterCase):
         for bad in ([], {}, dict(self.mesh, success=False), dict(self.mesh, station=[{"error": True}])):
             self.assertEqual(mesh_status.describe(bad), {"format_unavailable": True})
         self.assertEqual(mesh_status.describe(dict(slave=[], station=[]))["station_rows"], 0)
+
+    def test_backhaul_cli_and_mcp(self):
+        relay = "02:00:00:00:00:ee"
+        self.mesh["slave"][0].update(palmac=relay.upper(), uplink_rate="123", dnlink_rate=345)
+        self.mesh["slave"].append(dict(almac=relay, palmac=ROOT, interface="5g", name="private-label"))
+        code, result = self.launch(["screen", "HOMEPAGE", *ROUTER, "--target", HOME["lan_ipv4"]])
+        reply, = self.launch(MCP, call("read_router_screen", HOME))
+        self.assertEqual(code, 0)
+        self.assertEqual(result, json.loads(reply["content"][0]["text"]))
+        panel = result["panels"][mesh_status.READ]
+        self.assertEqual(panel["selected_path"], [0, 2, 1])
+        self.assertEqual(panel["unresolved_agents"], 0)
+        _, child, parent = panel["nodes"]
+        self.assertEqual((child["parent_node"], child["hops_to_router"]), (2, 2))
+        self.assertEqual((parent["parent_node"], parent["hops_to_router"]), (0, 1))
+        self.assertEqual((child["uplink_rate"], child["dnlink_rate"]), (123, 345))
+        for secret in (relay, ROOT, AGENT, HOME["lan_ipv4"], ROW["macAddress"]):
+            self.assertNotIn(secret.lower(), str(reply).lower())
+        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertFalse(self.writes)
+
+    def test_broken_backhaul_keeps_direct_association(self):
+        relay = "02:00:00:00:00:ee"
+        for upstream in (None, AGENT, relay, "private-label"):
+            agents = [dict(almac=AGENT, palmac=upstream, uplink_rate=True, dnlink_rate="private-label"),
+                      dict(almac=relay, palmac=AGENT)]
+            result = mesh_status.describe(dict(self.mesh, slave=agents), ROW["macAddress"].lower())
+            self.assertEqual(result["unresolved_agents"], 2)
+            self.assertIsNone(result["selected_path"])
+            self.assertTrue(result["nodes"][1]["stations"][0]["selected"])
+            for agent in result["nodes"][1:]:
+                self.assertIsNone(agent["parent_node"])
+                self.assertIsNone(agent["hops_to_router"])
+            self.assertIsNone(result["nodes"][1]["uplink_rate"])
+            self.assertIsNone(result["nodes"][1]["dnlink_rate"])
+            self.assertNotIn("private-label", str(result))
+
+    def test_duplicate_agent_and_direct_router(self):
+        agent = dict(almac=AGENT, palmac=ROOT)
+        data = dict(self.mesh, slave=[agent, dict(agent, almac=AGENT.upper())])
+        result = mesh_status.describe(data, self.client["macAddress"].lower())
+        self.assertEqual(result["unresolved_agents"], 2)
+        self.assertNotIn("selected_path", result)
+        self.assertEqual(mesh_status.describe(data, data["station"][1]["macAddress"])["selected_path"], [0])

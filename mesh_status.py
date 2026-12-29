@@ -1,5 +1,5 @@
 """Redacted mesh station associations from the HGJ310V4 home screen."""
-from collections import Counter
+from collections import Counter, defaultdict, deque
 import re
 
 from change_contract import _mac
@@ -40,6 +40,30 @@ def _link(row):
     return result
 
 
+def _backhaul(nodes, agents, index):
+    # Only traverse from the root. Cycles, duplicate IDs and disconnected
+    # branches cannot acquire an apparent path to the router.
+    children = defaultdict(list)
+    for number, agent in enumerate(agents, 1):
+        node = nodes[number]
+        node.update(parent_node=None, hops_to_router=None)
+        for field in ("uplink_rate", "dnlink_rate"):
+            if field in agent:
+                node[field] = _number(agent[field], 1, 65535)
+        parent = index.get(_key(agent.get("palmac")))
+        if parent is not None and index.get(_key(agent.get("almac"))) == number:
+            children[parent].append(number)
+    pending = deque([(0, 0)])
+    unresolved = len(agents)
+    while pending:
+        parent, depth = pending.popleft()
+        for child in children[parent]:
+            nodes[child].update(parent_node=parent, hops_to_router=depth + 1)
+            pending.append((child, depth + 1))
+            unresolved -= 1
+    return unresolved
+
+
 def describe(data, target=None):
     if not _valid(data):
         return {"format_unavailable": True}
@@ -52,6 +76,8 @@ def describe(data, target=None):
     nodes = [{"node": 0, "role": "router", "stations": []}]
     nodes.extend(dict(node=i, role="agent", stations=[], **_link(agent))
                  for i, agent in enumerate(agents, 1))
+    unresolved_agents = _backhaul(nodes, agents, index)
+    selection = {}
     ids = Counter(_key(row.get("macAddress")) for row in stations)
     unknown = 0
     for row in stations:
@@ -63,5 +89,14 @@ def describe(data, target=None):
         link = _link(row)
         if key == target:
             link["selected"] = True
+            selection["selected_path"] = None
+            if parent == 0 or nodes[parent]["parent_node"] is not None:
+                selected_path = [parent]
+                while selected_path[-1] != 0:
+                    selected_path.append(nodes[selected_path[-1]]["parent_node"])
+                selection["selected_path"] = selected_path[::-1]
         nodes[parent]["stations"].append(link)
-    return {"nodes": nodes, "station_rows": len(stations), "unresolved_rows": unknown}
+    result = {"nodes": nodes, "station_rows": len(stations), "unresolved_rows": unknown,
+              "unresolved_agents": unresolved_agents}
+    result.update(selection)
+    return result

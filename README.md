@@ -325,8 +325,11 @@ CLI の `get devices_list` と MCP の `read_router_configuration`（`operation=
 CLI の `get mesh_devices_list` と MCP の `read_router_configuration`（`operation=mesh_devices_list`）では `settings`、ホーム画面では `panels.mesh_devices_list` を確認します。端末名、IP、MACアドレスは返しません。
 
 - `nodes` の番号0は親機、1以降は中継機です。番号は今回の応答内だけで有効です。`stations` は接続先を一意に確認できた端末です。ホーム画面で指定端末の一覧と詳細が一致し、メッシュ側でも特定できたときだけ `selected: true` を付けます。
+- 中継機の `parent_node` は上流の機器番号、`hops_to_router` は親機までの区間数です。識別情報の重複、接続先の欠落、循環などで親機までたどれない中継機は両方を `null` とし、`unresolved_agents` に数えます。
+- 指定端末を一意に照合できた場合、`selected_path` は親機から接続先までの番号を順に示します。`[0]` は親機に直接接続、`[0, 2, 1]` は中継機2を経由した中継機1への接続です。端末の接続先だけ分かり上流が不明なら `null`、端末を照合できなければ項目を省きます。
+- 中継機に `uplink_rate` と `dnlink_rate` があれば、1〜65535の整数を元の単位で表示し、形式不明や0は `null` とします。単位と実機での表示は未照合です。通信速度の測定は行いません。
 - `station_rows` はメッシュの端末行数で、全接続端末数とは異なる場合があります。重複や接続先不明の行は `unresolved_rows` に数えます。`format_unavailable` は一覧の形式を確認できなかったことを示します。
-- 2.4GHzと5GHzは `rssi` が −55〜0 なら `very_good`、−75〜−56 なら `good`、−100〜−76 なら `weak` と表示します。`link_mbps` はリンク速度で、実効速度は測定しません。不明な値は `null` とし、有線では電波強度と速度を省きます。
+- 2.4GHzと5GHzは `rssi` が −55〜0 なら `very_good`、−75〜−56 なら `good`、−100〜−76 なら `weak` と表示します。`link_mbps` はリンク速度で、実効速度は測定しません。不明な値は `null` とし、有線では電波強度と `link_mbps` を省きます。
 
 ## 接続端末の照合と表示名（実験機能・実機未検証）
 

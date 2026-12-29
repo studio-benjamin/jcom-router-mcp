@@ -38,7 +38,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 端末ごとの保護者制限は `read_router_screen` に `lan_ipv4` を指定する。`MANAGED_DEVICES` は全体モードと例外・予定、`MANAGED_SITES` と `MANAGED_SERVICES` は除外登録の有無と有効状態を照合する。`feature_active` と個別設定を区別し、`unavailable` を登録なしと扱わない。通信可否は断定しない。
 - `PORT_FORWARDING`、`UPNP`、`RESERVED_IP` は `lan_ipv4` で対象を絞り、`panels.target_summary` を確認する。該当件数と有効状態を区別し、`unavailable` を0件と扱わない。転送設定から外部到達性を断定しない。
 - `RESERVED_IP` では予約IPから現在のIPを照合する場合は `reserved_device_location`、現在のIPから予約先を照合する場合は `connected_device_reservation` を読む。`same_ip` は一致、`different_ip` は別IP、`null` は判定不能。指定IPの予約が0件でも別IPに予約があり得る。照合結果だけで予約の有効性を断定したり、変更を実行したりしない。
-- メッシュの接続先は `HOMEPAGE` の `mesh_devices_list.nodes` で確認する。番号0は親機、1以降は中継機。番号を別の照会で再利用しない。`selected` がなければ指定端末の接続先を推測しない。リンク速度から実効速度を断定しない。
+- メッシュの接続先は `HOMEPAGE` の `mesh_devices_list.nodes` で確認する。番号0は親機、1以降は中継機。番号を別の照会で再利用しない。`selected_path` は親機から指定端末の接続先までの順。`null` は上流不明で、直結は `[0]`。`unresolved_agents` は親機までたどれない中継機数。`selected` がなければ指定端末の接続先を推測しない。リンク速度から実効速度を断定しない。
 - `HOMEPAGE` の `devices_list.connected_by_network` は有線・メイン・ゲストの接続中の行数。重複を含み得る。`unknown_status` を切断済みに含めず、`devices_getOne.network` が不明なら接続先を推測しない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
 - `FIRMWARE_UPDATE` は現在の版、取得できたビルド日、WAN 0の接続状態、自動更新設定と進捗を照会する。承認後の新版確認で `available_version` が省略されても更新なしとは判断せず、`update_available` と応答状態を確認する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。これらの操作に更新開始や再起動は含めない。

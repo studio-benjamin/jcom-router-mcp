@@ -11,6 +11,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `CABLEMODEM` の `docsis_get` で接続段階・BPI状態・証明書表示を確認する。運用状態だけで疎通を断定しない。`read_docsis_signal` で信号値と接続手順、`read_mta_status` で電話回線の受話器状態と起動手順を確認する。欠損値をゼロと扱わず、件数だけで障害原因を断定しない。
 - `preview_existing_rule` の `change_external_forward` は単一転送の外部ポートのみ、`change_protocol_forward` はTCP・UDP・両方（`TCP/UDP`）の切替、`rename_forward` はカスタム名のみを変更する。範囲は終了番号も指定する。新名に機密情報を使わず、公開条件の変更は変更後の競合と公開範囲を確認し、1操作ごとに承認を得る。
 - 常設転送・IP予約・UPnPの `entries` は `destination_group` で同じ一覧内の宛先を比較する。別の一覧との照合や変更対象の指定には使わない。予約の `duplicate_ip` と `duplicate_mac` が不明なら重複なしと判断しない。
+- 常設転送の編集・再開では、プレビューから承認までにIP予約一覧が変わると送信を中止します。送信応答と転送一覧が正常な場合も、予約一覧と変更後の転送先端末を再照合します。予約一覧の順序変更や端末の切断、取得失敗は結果不明として再送しません。停止・削除には転送先の接続や予約を求めません。
+
 - 常設転送の個別停止は `disable_forward`、再開は `enable_forward`。HTTPSで `preview_existing_rule` に対象IPv4・外部ポート・プロトコル・範囲なら終了ポートも指定する。再開は外部公開、停止は通信断の可能性を説明し、対象と範囲の明示承認を得る。実機書込未検証。再送せず、設定の一致と到達性を区別する。
 - 旧予約IPと同じ端末の現在IPが異なるとき、予約を現在IPに合わせるには `preview_existing_rule` の `align_reservation_to_current_ip` で `lan_ipv4` に旧予約、`new_lan_ipv4` に現在IPを指定する。HTTPSで端末ID・MACの一致と旧予約先の空きを確認し、再割り当ての可能性を説明する。別端末への付け替えには使わない。実機書込未検証。個別承認後に1回だけ適用し、予約・DMZ・接続端末の照合に失敗しても再送しない。
 - IP予約の移動元・移動先・削除対象が有効なDMZの転送先に当たる場合は変更しない。DMZを自動解除しない。送信後は予約一覧とDMZの照合結果を確認し、結果不明なら再送しない。

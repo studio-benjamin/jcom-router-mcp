@@ -5,7 +5,7 @@ import secrets
 import time
 from typing import Optional, Union
 
-from change_contract import _mac, _same, response_ok
+from change_contract import _mac, _same, response_ok, verify_forward_destination
 from inventory import CATALOG
 from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
@@ -34,7 +34,7 @@ import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
 from parental import EDIT_READS, TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
-from rule_preview import ALIGN, METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
+from rule_preview import ALIGN, FORWARD_EDITS, METHODS, RESERVATION_EDITS, TOGGLES, preview_rule
 from setting_preview import READS, preview_setting
 
 
@@ -94,8 +94,6 @@ def _rule_plan(snapshot, change, row):
             identity.append(state_snapshot([
                 [d.get("id"), d.get("macAddress")] for d in snapshot["devices"]
                 if d.get("ipAddress") == destination and d.get("connected") is True]))
-            identity.append(state_snapshot([r for r in snapshot["reservation"]["rules"]
-                                            if r.get("ipAddress") == destination]))
         else:
             target["localPort"] = dict.fromkeys(("start", "end"), change["new_internal_port"])
         body = deepcopy(target)
@@ -116,6 +114,9 @@ def _rule_plan(snapshot, change, row):
         body = {"ipAddress": change["new_lan_ipv4"], "macAddress": row["macAddress"],
                 "deviceId": device["id"], "deviceName": device["name"]}
         target.update({k: v for k, v in body.items() if k in target})
+    if kind in FORWARD_EDITS:
+        # Only the plan digest is retained between preview and approval.
+        identity.append(snapshot["reservation"])
     return Plan(f"{path}/{row['id']}", METHODS[kind], body, path, table, expected, identity)
 
 
@@ -379,6 +380,8 @@ class ChangeSession:
             if verified and change["kind"] in port_trigger.OPERATIONS and plan.identity:
                 verified = _same(plan.identity, port_trigger.external_state(
                     request, CATALOG, result["after_proposed"]["forward"]))
+            if verified and change["kind"] in FORWARD_EDITS and response_ok(reply):
+                verified = verify_forward_destination(request, snapshot["reservation"], plan.body["ipAddress"])
         except (RuntimeError, RecursionError, ValueError):
             verified = False
         result["settings_match"] = verified

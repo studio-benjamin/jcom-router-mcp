@@ -102,7 +102,9 @@ class MockRouterCase(unittest.TestCase):
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertFalse(result["write_verified_on_device"])
         self.assertEqual(self.writes, [(method, path, body)])
-        if read_path == R and change["kind"] in ("edit_reservation", "delete_reservation"):
+        if read_path == F and change["kind"] not in ("disable_forward", "delete_forward"):
+            self.assertEqual(self.calls[-4:-1], [("GET", F), ("GET", R), ("GET", "/gateway/devices")])
+        elif read_path == R and change["kind"] in ("edit_reservation", "delete_reservation"):
             self.assertEqual(self.calls[-3:-1], [("GET", R), ("GET", "/service/dmz")])
         else:
             self.assertEqual(self.calls[-2], ("GET", read_path))

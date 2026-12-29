@@ -31,7 +31,16 @@ class Tests(MockRouterCase):
         self.assertEqual(self.writes, [("PUT", F + "/4", dict(active=True, serviceType="example",
             protocol="udp", ipAddress=IP, externalPort=dict(start="50000", end="50000"),
             localPort=dict(start="50001", end="50001")))])
-        self.assertEqual(self.calls[-2], ("GET", F))
+        self.assertEqual(self.calls[-4:-1], [("GET", F), ("GET", R), ("GET", "/gateway/devices")])
+
+    def test_enable_readback_lost_reservation(self):
+        self.after[F] = dict(self.data[F], rules=[FORWARD])
+        self.after[R] = None
+        result = json.loads(self.apply(ON)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-3:-1], [("GET", F), ("GET", R)])
 
     def test_mcp_disable_range_without_reservation(self):
         self.data[F]["rules"] = [GROUP]

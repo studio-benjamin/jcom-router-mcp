@@ -161,6 +161,13 @@ def prepare(res, change, firmware):
     return result
 
 
+def verify_forward_destination(request, original, ip):
+    """Check the approved reservation table and the live client at the final IP."""
+    reservations = request(CONTRACTS["reserve_ip"]["path"], auth=True)
+    devices = request("/gateway/devices", auth=True, allow_list=True)
+    return _same(reservations, original) and forward_binding(devices, reservations, ip) == "matched"
+
+
 def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_label=None):
     """One POST only after a fresh validated snapshot, then read back that table.
 
@@ -231,10 +238,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         result["destination_verified"] = None
         if accepted:
             try:
-                reservations = request(CONTRACTS["reserve_ip"]["path"], auth=True)
-                devices = request("/gateway/devices", auth=True, allow_list=True)
-                accepted = (_same(reservations, snapshot["reservation"])
-                            and forward_binding(devices, reservations, ip) == "matched")
+                accepted = verify_forward_destination(request, snapshot["reservation"], ip)
                 result["destination_verified"] = accepted
             except (RuntimeError, ValueError, RecursionError):
                 accepted = False

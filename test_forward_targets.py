@@ -27,6 +27,28 @@ class Tests(MockRouterCase):
         self.verify(CHANGE, "PUT", F + "/4", self.updated, F, self.after[F])
         self.assertEqual(self.calls.count(("GET", PATH)), 2)
 
+    def test_retarget_checks_new_client_after_write(self):
+        self.after[DEVICES] = [DEV, dict(DEVICE, connected=False)]
+        result = json.loads(self.apply(CHANGE)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertFalse(result["settings_match"])
+        self.assertNotIn(DEVICE["macAddress"], str(result))
+        self.assertEqual(self.writes, [("PUT", F + "/4", self.updated)])
+
+    def test_retarget_changed_reservation_metadata_before_write(self):
+        self.stale[R] = dict(self.data[R], maxRules=999)
+        self.assertTrue(self.apply(CHANGE)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_retarget_reassigned_client_and_reservation_after_write(self):
+        self.after[DEVICES] = [DEV, dict(DEVICE, id=11)]
+        self.after[R] = dict(self.data[R], rules=[RESERVATION, dict(RESERVED, deviceId=11)])
+        result = json.loads(self.apply(CHANGE)["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
     def test_refuse_stale_device_even_with_matching_reservation(self):
         self.stale[DEVICES] = [DEV, dict(DEVICE, id=11)]
         self.stale[R] = dict(self.data[R], rules=[RESERVATION, dict(RESERVED, deviceId=11)])

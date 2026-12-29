@@ -36,7 +36,7 @@ def preview(change):
     return call("preview_router_setting" if "active" in change else "preview_existing_rule", change)
 
 
-class Tests(unittest.TestCase):
+class MockRouterCase(unittest.TestCase):
     def setUp(self):
         self.data = {
             "/gateway/users/login/auth": {"web_key": "dummy"},
@@ -103,6 +103,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.writes, [(method, path, body)])
         self.assertEqual(self.calls[-2], ("GET", read_path))
 
+
+class Tests(MockRouterCase):
     def test_edit_forward(self):
         old = dict(FORWARD, serviceType="private-label")
         self.data[F]["rules"] = [old]

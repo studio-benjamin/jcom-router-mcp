@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from parental import TABLES, summarize_table
+from device_rules import DEVICE_READS, DEVICE_STATUS, describe
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
@@ -35,6 +36,16 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation in DEVICE_READS.values():
+        try:
+            settings = describe(operation, data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+            if isinstance(data, dict) and isinstance(data.get("rules"), list):
+                settings["count"] = len(data["rules"])
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": settings, "changes_applied": False,
+                "note": "端末名とMACは非表示。対象を特定できない場合は操作しないでください。"}
     if operation in TABLES:
         try:
             settings = summarize_table(operation, data)
@@ -79,6 +90,8 @@ def coverage(section=None, screen=None):
                     status = "read"
                 elif group == "gateway" and name in ("get_auth", "login", "logout"):
                     status = "session"
+                elif group == "service" and name in DEVICE_STATUS:
+                    status = DEVICE_STATUS[name]
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create"):
                     status = "experimental_create"
                 elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"),

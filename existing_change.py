@@ -6,6 +6,7 @@ import time
 
 from change_contract import _mac, _same
 from inventory import CATALOG
+from device_rules import DEVICE_READS, connection
 from parental import ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
 from rule_preview import METHODS, preview_rule
 from setting_preview import READS, preview_setting
@@ -61,6 +62,10 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind in DEVICE_READS:
+        read_path = CATALOG["devices_list"]["path"] if kind == "wake_device" else path
+        return Plan(data["endpoint"], data["method"], data["body"], read_path, data["original"],
+                    data["expected"], data["identity"])
     if kind in CREATIONS:
         return Plan(path, "POST", data["body"], path, data["table"], {}, data["identity"])
     if kind in TRUST_ACTIONS:
@@ -99,7 +104,8 @@ def _verify(expected, actual):
         if any(not isinstance(r, dict) or type(r.get("id")) is not int for r in rows):
             return None
         return dict(table, rules=sorted(rows, key=lambda r: r["id"]))
-    return _same(ordered(expected), ordered(actual))
+    wanted = ordered(expected)
+    return wanted is not None and _same(wanted, ordered(actual))
 
 
 class ChangeSession:
@@ -141,9 +147,23 @@ class ChangeSession:
             result["write_response_received"] = True
         except RuntimeError:
             result["write_response_received"] = False
+        if change["kind"] == "wake_device":
+            try:
+                devices = request(plan.read_path, auth=True, allow_list=True)
+                connected = connection(devices, plan.body["macAddress"])
+            except RuntimeError:
+                connected = None
+            result.update(connected_after_request=connected, wake_verified=False)
+            if result["write_response_received"]:
+                result["status"] = "wake_response_received"
+            else:
+                result["warnings"].append("送信結果は不明です。再送せず端末の状態を確認してください。")
+            return result
         try:
             actual = request(plan.read_path, auth=True)
-            if change["kind"] in CREATIONS:
+            if change["kind"] in DEVICE_READS and change["kind"].startswith("add_"):
+                verified = verify_add(plan.original, actual, "rules", plan.body)
+            elif change["kind"] in CREATIONS:
                 key = TABLES[CREATIONS[change["kind"]]]
                 verified = verify_add(plan.original, actual, key, plan.body)
             else:

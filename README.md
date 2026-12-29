@@ -10,7 +10,7 @@
 | `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
 | `read_docsis_signal` | 上下りチャネルの信号レベル、下りSNR・エラー件数、接続手順、初期周波数 |
 | `read_mta_status` | 電話回線ごとの受話器状態と起動手順 |
-| `preview_router_setting` | 保護者制限・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
+| `preview_router_setting` | 保護者制限・端末ルール・起動要求・初期周波数・再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加5、実験的な既存設定変更15、未確認195です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加8、実験的な既存設定変更20、実験的な端末起動要求1、未確認186です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -102,7 +102,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の7操作と下記の保護者制限11操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の7操作と下記の保護者制限11操作、端末関連9操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -170,7 +170,36 @@ python3 jcom_router.py preview-setting add_managed_service --router 192.168.1.1 
 python3 jcom_router.py preview-setting add_managed_device --router 192.168.1.1 --target 192.168.1.20 --effect block --days mon --start-time 20:00 --end-time 22:00
 ```
 
-### 実験的な既存設定の変更と保護者制限の追加（実機書込未検証）
+### Wake-on-LAN・MACフィルター・MACパススルー
+
+`read_router_screen` で `WOL`、`MAC_FILTERING`、`MAC_PASSTHROUGH` のいずれかを選び、`entries` で登録済みのルールIDを確認します。端末名とMACアドレスは非表示です。所有者が対象を特定できない場合は送信しないでください。
+
+| `preview_router_setting` の kind | 必須引数 | 内容 |
+|---|---|---|
+| `add_wol` | lan_ipv4 | 接続中の端末を起動対象として登録 |
+| `delete_wol` | rule_id | 起動対象から1件削除 |
+| `wake_device` | rule_id | 登録済みで切断中と確認できた端末に起動を要求 |
+| `add_mac_filter` | lan_ipv4, filter_mode | 接続中の端末を有効なルールとして追加 |
+| `set_mac_filter` | rule_id, filter_mode, active | 1件の有効・無効を変更 |
+| `delete_mac_filter` | rule_id, filter_mode | 1件削除 |
+| `add_mac_passthrough` | lan_ipv4 | 接続中の端末をパススルー対象に登録 |
+| `replace_mac_passthrough` | rule_id, lan_ipv4 | 有効状態を保ったまま対象端末を差し替え |
+| `delete_mac_passthrough` | rule_id | 1件削除 |
+
+`filter_mode` は現在の `blacklist`（拒否）または `whitelist`（許可）と一致する必要があります。全体モードは変更しません。操作中の端末が接続できなくなる危険や、パススルーによって端末の外部公開範囲が変わる危険があります。
+
+以下は登録内容と変更案の確認だけを行います。
+
+```sh
+python3 jcom_router.py screen WOL --router 192.168.1.1
+python3 jcom_router.py preview-setting wake_device --router 192.168.1.1 --rule-id 3
+python3 jcom_router.py preview-setting set_mac_filter --router 192.168.1.1 --rule-id 4 --filter-mode blacklist --active off
+python3 jcom_router.py preview-setting add_mac_passthrough --router 192.168.1.1 --target 192.168.1.20
+```
+
+起動要求の場合、`wake_response_received` はルーターが応答したことだけを示します。`connected_after_request` は送信直後に1回照会した接続状態で、不明なら `null` です。起動成功を示すものではありません。応答断の場合も自動再送しません。
+
+### 実験的な設定変更・端末起動要求（実機書込未検証）
 
 既定はdry-runです。所有者の検証環境でのみ使用してください。常設転送の変更でサービスの公開範囲が変わり、削除すると通信が途切れる場合があります。予約の変更は次回のIP取得に影響します。UPnPを有効にするとLAN端末が自動でポート転送を要求できます。再起動予定を有効にすると、指定した曜日・時刻に通信が切断される可能性があります。即時再起動は実装していません。
 
@@ -260,7 +289,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | network（9） | 接続端末、メッシュ、LAN・WAN、ポート、物理回線、Dual WAN、Qモード、モバイル | LAN・WAN設定、DHCP配布範囲、端末・メッシュ設定の変更は未実装 |
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | SSID・パスワード変更、WPS操作など未実装 |
-| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPの有効・無効を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
+| rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPの有効・無効、Wake-on-LAN、MACフィルター・パススルーの個別操作を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。全体モード変更、VPN変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 

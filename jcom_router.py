@@ -17,6 +17,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
+from device_rules import OPERATIONS as DEVICE_OPERATIONS
 from parental import ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
@@ -240,7 +241,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
@@ -249,6 +250,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "保護者制限・初期周波
                         "site_type": {"enum": ["site", "keyword"]},
                         "protocol": {"enum": ["TCP", "UDP", "TCP/UDP"]},
                         "start_port": PORT, "end_port": PORT,
+                        "filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "rule_id": {"type": "integer", "minimum": 0},
                         "days": {"type": "array", "items": {"enum": list(DAYS)},
                                  "minItems": 1, "maxItems": 7, "uniqueItems": True},
@@ -265,6 +267,10 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
     {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
 ]
+for _kind, (_, _, _fields) in DEVICE_OPERATIONS.items():
+    SETTING_PREVIEW["inputSchema"]["oneOf"].append({
+        "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
+    })
 for _kind, _fields in ADD_FIELDS.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}},
@@ -341,7 +347,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、保護者制限の新規登録または既存設定変更1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
@@ -452,7 +458,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -464,6 +470,7 @@ def main():
     sp.add_argument("--protocol", choices=("TCP", "UDP", "TCP/UDP"))
     sp.add_argument("--start-port", type=int)
     sp.add_argument("--end-port", type=int)
+    sp.add_argument("--filter-mode", choices=("blacklist", "whitelist"))
     sp.add_argument("--rule-id", type=int)
     sp.add_argument("--days", nargs="+", choices=DAYS)
     sp.add_argument("--end-time")
@@ -514,7 +521,7 @@ def main():
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
-                            help="保護者制限の新規登録と既存設定の実験的変更を許可。プレビューコマンドは常に読み取りのみ")
+                            help="端末起動要求・登録・設定変更の実験機能を許可。プレビューコマンドは常に読み取りのみ")
     for parser in (sp, rp):
         parser.add_argument("--confirm", action="store_true", help="apply-* のみ。差分表示後に端末で再確認")
     m.add_argument("--enable-experimental-creation", action="store_true",
@@ -615,7 +622,7 @@ def main():
                 if args.active is not None:
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
-                            "always", "effect", "rule_name", "site_type", "protocol", "start_port", "end_port"):
+                            "filter_mode", "always", "effect", "rule_name", "site_type", "protocol", "start_port", "end_port"):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

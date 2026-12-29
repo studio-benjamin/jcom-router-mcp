@@ -78,6 +78,10 @@ class Tests(MockRouterCase):
             self.assertEqual(result["before"]["rule"], SLOT)
             self.assertEqual(result["weekly_hours"]["before"]["scheduled_total"], 7)
             self.assertEqual(result["weekly_hours"]["after"]["scheduled_total"], 3)
+            self.assertEqual(result["weekly_hours"]["scheduled_added"], [])
+            self.assertEqual(result["weekly_hours"]["scheduled_removed"], [
+                dict(day="mon", start_time="01:00", end_time="02:00"),
+                dict(day="tue", start_time="01:00", end_time="04:00")])
             self.assertNotIn("private-label", str(result))
         self.assertFalse(self.writes)
 

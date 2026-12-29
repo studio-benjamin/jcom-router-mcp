@@ -971,6 +971,10 @@ CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_
 
 一覧が空の場合、最初の1件は比較専用です。既存の行と形式を照合できないため、`status: review` を返し、承認IDの発行や送信は行いません。承認時に一覧が空になった場合も送信しません。
 
+1件だけ照合する場合はCLIで `python3 jcom_router.py get deactivation_get --rule-id 3 --router 192.168.1.1`、MCPで `read_router_configuration` に `{"operation":"deactivation_get","rule_id":3}` を指定します。`settings.schedule` は該当する予定、`exclusive_windows` はその予定だけが停止を指定している時間帯です。他の有効な予定と重なる時間を除き、全体または対象が無効なら空配列を返します。該当なしは `found=false`、一覧の形式や番号を確認できないときは `unavailable` です。
+
+追加・編集・削除のプレビューで `weekly_hours.scheduled_added` は新たに停止する時間帯、`scheduled_removed` は停止予定から外れる時間帯です。例えば火曜の3時〜5時を4時〜6時に移すと、5時〜6時が追加され、3時〜4時が外れます。終了時刻は含みません。全体が無効なら両方とも空配列です。機器の設定上の比較で、実際の接続状態は確認しません。
+
 `settings.weekly_hours` は有効な予定の曜日別の時間数（`configured_by_day`）と週合計（`configured_total`）を示します。重なる時間は1回だけ数えます。`scheduled_total` は停止予定全体が無効なら0、有効なら週合計と同じです。追加・編集・削除の比較では `weekly_hours.before` と `weekly_hours.after` を確認できます。例えば月曜と火曜の午前1時から3時までの予定だけが有効なら週4時間です。実際の通信断の長さは未確認です。
 
 | 操作 | 指定内容 |

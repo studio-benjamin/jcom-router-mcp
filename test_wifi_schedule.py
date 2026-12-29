@@ -146,6 +146,46 @@ class Tests(MockRouterCase):
         self.assertEqual(hours["scheduled_total"], 0)
         self.assertFalse(self.writes)
 
+    def test_lookup_excludes_shared_hours(self):
+        wide = dict(ROW, startTime="00:00", endTime="07:00")
+        self.data[PATH] = dict(TABLE, rules=[wide, dict(ROW, id=4), dict(ROW, id=5, active=False)])
+        code, cli = self.launch(["get", READ, "--rule-id", "3", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_configuration", dict(operation=READ, rule_id=3)))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        self.assertEqual(cli["settings"], dict(rule_id=3, found=True, active=True, table_active=True,
+                         schedule=wide, exclusive_windows=[
+                             dict(day="tue", start_time="00:00", end_time="03:00"),
+                             dict(day="tue", start_time="05:00", end_time="07:00")]))
+        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertFalse(self.writes)
+
+    def test_lookup_unknown_and_disabled(self):
+        def lookup(data):
+            return read_panel(Mock(return_value=data), READ, firmware="2.1.5", rule_id=3)
+        for data in (dict(TABLE, rules=[ROW, ROW]), dict(TABLE, rules=[dict(ROW, name="private-label")]),
+                     dict(TABLE, rules=[dict(ROW, startTime="03:30")]), dict(TABLE, errorCode=1)):
+            self.assertEqual(lookup(data)["unavailable"], [READ])
+        self.assertFalse(lookup(dict(TABLE, rules=[]))["settings"]["found"])
+        for data in (dict(TABLE, active=False), dict(TABLE, rules=[dict(ROW, active=False)])):
+            self.assertEqual(lookup(data)["settings"]["exclusive_windows"], [])
+
+    def test_shift_without_weekly_total_change(self):
+        first, = self.launch(MCP, call("preview_router_setting", dict(kind=EDIT, rule_id=3,
+                                                                     start_time="04:00", end_time="06:00")))
+        hours = json.loads(first["content"][0]["text"])["weekly_hours"]
+        self.assertEqual(hours["before"], hours["after"])
+        self.assertEqual(hours["scheduled_added"], [dict(day="tue", start_time="05:00", end_time="06:00")])
+        self.assertEqual(hours["scheduled_removed"], [dict(day="tue", start_time="03:00", end_time="04:00")])
+        self.assertFalse(self.writes)
+
+    def test_disabled_table_no_effective_change(self):
+        self.data[PATH] = dict(TABLE, active=False)
+        _, plan = self.launch(["preview-setting", EDIT, *ROUTER, "--rule-id", "3", "--days", "mon"])
+        for key in ("scheduled_added", "scheduled_removed"):
+            self.assertEqual(plan["weekly_hours"][key], [])
+        self.assertFalse(self.writes)
+
     def test_initial_read_and_partial_edit_hours(self):
         empty = read_panel(Mock(return_value=dict(TABLE, rules=[])), READ, firmware="2.1.5")
         self.assertEqual(empty["settings"]["schedules"], [])

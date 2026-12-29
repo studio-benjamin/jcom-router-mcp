@@ -37,25 +37,61 @@ def _rows(data, *, allow_empty=False):
     return rows
 
 
-def _weekly_hours(rows, enabled):
+def _slots(rows):
     """Count distinct configured hours, independent of router clock and timezone."""
     slots = {day: set() for day in DAYS}
     for row in rows:
         if row["active"]:
             for day in row["day"]:
                 slots[day].update(range(int(row["startTime"][:2]), int(row["endTime"][:2])))
+    return slots
+
+
+def _weekly_hours(slots, enabled):
     daily = {day: len(hours) for day, hours in slots.items()}
     total = sum(daily.values())
     return {"configured_by_day": daily, "configured_total": total,
             "scheduled_total": total if enabled else 0}
 
 
+def _windows(slots, excluded):
+    """Coalesce consecutive hours within each day, keeping end times exclusive."""
+    windows = []
+    for day in DAYS:
+        hours = slots[day] - excluded[day]
+        for start in sorted(hours):
+            if start - 1 in hours:
+                continue
+            end = start + 1
+            while end in hours:
+                end += 1
+            windows.append(dict(day=day, start_time=f"{start:02d}:00", end_time=f"{end:02d}:00"))
+    return windows
+
+
+def _impact(before, after, enabled):
+    old, new = _slots(before), _slots(after)
+    return {"before": _weekly_hours(old, enabled), "after": _weekly_hours(new, enabled),
+            "scheduled_added": _windows(new, old) if enabled else [],
+            "scheduled_removed": _windows(old, new) if enabled else []}
+
+
 def describe(data):
     try:
         rows = list(_rows(data, allow_empty=True).values())
-        return {"schedules": rows, "weekly_hours": _weekly_hours(rows, data["active"])}
+        return {"schedules": rows, "weekly_hours": _weekly_hours(_slots(rows), data["active"])}
     except ValueError:
         return {}
+
+
+def lookup(data, rule_id):
+    rows = _rows(data, allow_empty=True)
+    selected = rows.pop(rule_id, None)
+    result = dict(rule_id=rule_id, found=selected is not None, table_active=data["active"])
+    if selected is not None:
+        unique = _windows(_slots([selected]), _slots(rows.values())) if data["active"] else []
+        result.update(active=selected["active"], schedule=selected, exclusive_windows=unique)
+    return result
 
 
 def deletion_impact(data, rule_id):
@@ -63,10 +99,9 @@ def deletion_impact(data, rule_id):
     rows = _rows(data)
     if rule_id not in rows:
         raise ValueError("指定された停止予定がありません。")
-    before = _weekly_hours(rows.values(), data["active"])
+    before = list(rows.values())
     selected = rows.pop(rule_id)
-    after = _weekly_hours(rows.values(), data["active"])
-    return selected, {"before": before, "after": after}
+    return selected, _impact(before, rows.values(), data["active"])
 
 
 def preview(request, path, change, capture):
@@ -103,8 +138,7 @@ def preview(request, path, change, capture):
                        original=snapshot(data), schedule_table=data)
     proposed = [row for i, row in rows.items() if i != key] + [body]
     result = dict(kind=kind, status="preview_only", write_attempted=False, changes_applied=False,
-                  weekly_hours={"before": _weekly_hours(rows.values(), data["active"]),
-                                "after": _weekly_hours(proposed, data["active"])},
+                  weekly_hours=_impact(rows.values(), proposed, data["active"]),
                   can_apply=False, write_verified_on_device=False,
                   before={"schedule_enabled": data["active"], "rule_count": len(rows), "rule": rows.get(key)},
                   after_proposed=body,

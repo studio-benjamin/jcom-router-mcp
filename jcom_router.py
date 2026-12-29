@@ -1140,7 +1140,7 @@ def main():
     rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
     g.add_argument("operation",choices=OPERATION_NAMES)
-    g.add_argument("--rule-id", type=int, dest="lookup_rule_id", help="静的経路・アクセス制御のルール番号")
+    g.add_argument("--rule-id", type=int, dest="lookup_rule_id", help="静的経路・アクセス制御・Wi-Fi停止予定のルール番号")
     g.add_argument("--account-type", choices=tuple(supplemental_reads.ACCOUNT_PATHS), help="user_listの利用者種別")
     g.add_argument("--router",required=True)
     g.add_argument("--http",action="store_true")

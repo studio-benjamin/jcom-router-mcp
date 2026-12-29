@@ -191,12 +191,12 @@ def preview_delete(request, change, capture, catalog):
             "warnings": [warning, "実機未検証です。削除前に管理画面で番号と対象を照合してください。"]}
 
 
-LOOKUP_TABLES = ROUTES | set(FAMILIES)
+LOOKUP_TABLES = ROUTES | set(FAMILIES) | {wifi_schedule.READ}
 
 
 def validate_lookup(operation, rule_id):
     if rule_id is not None and (type(rule_id) is not int or rule_id < 0 or operation not in LOOKUP_TABLES):
-        raise ValueError("静的経路・アクセス制御の照会には0以上の整数でルール番号を指定してください。")
+        raise ValueError("静的経路・アクセス制御・Wi-Fi停止予定の照会には0以上の整数でルール番号を指定してください。")
 
 
 def read(request, operation, firmware, *, rule_id=None):
@@ -213,6 +213,9 @@ def read(request, operation, firmware, *, rule_id=None):
         result["note"] += "activeの値から同意の有無は判断できません。"
     try:
         data = request(path, auth=True, allow_list=operation in TABLES or operation == "gpon_gem_get")
+        if operation == wifi_schedule.READ and rule_id is not None:
+            result["settings"] = wifi_schedule.lookup(data, rule_id)
+            return result
         summary = _summary(operation, data, strict=rule_id is not None)
         if rule_id is None:
             result["settings"] = summary

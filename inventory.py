@@ -39,6 +39,9 @@ def list_reads(category=None):
     operations = [{"name": n, "category": x["category"], "status": "read"} for n, x in CATALOG.items()]
     operations.extend({"name": n, "category": group, "status": "experimental_read"}
                       for n, (group, _) in supplemental_reads.READS.items())
+    for entry in operations:
+        if entry["name"] in supplemental_reads.DELETE_KINDS:
+            entry["experimental_delete_kind"] = supplemental_reads.DELETE_KINDS[entry["name"]]
     return {"categories": dict(Counter(x["category"] for x in operations)),
             "operations": [x for x in operations if category is None or x["category"] == category]}
 
@@ -185,7 +188,9 @@ def coverage(section=None, screen=None):
         for method, names in methods.items():
             for name in names:
                 status = "unverified"
-                if method == "GET" and name in supplemental_reads.READS:
+                if method == "DELETE" and name in supplemental_reads.DELETE_APIS:
+                    status = "experimental_change"
+                elif method == "GET" and name in supplemental_reads.READS:
                     status = "experimental_read"
                 elif method == "GET" and name in CATALOG:
                     status = "read"

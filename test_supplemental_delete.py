@@ -1,0 +1,117 @@
+import json
+from unittest.mock import Mock
+
+from existing_change import ChangeSession
+from inventory import coverage, list_reads, read_panel
+from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, approval, call
+
+V4 = "/service/staticRoute"
+CASES = {
+    "delete_static_route_ipv4": (V4, V4 + "/7", None, "list"),
+    "delete_static_route_ipv6": ("/service/staticRouteIpv6", "/service/staticRouteIpv6/7", None, "list"),
+    "delete_access_control_ipv4": ("/security/accessControl?filter=ipv4", "/security/accessControl/ipv4/7", "ipv4", "rules"),
+    "delete_access_control_ipv6": ("/security/accessControl?filter=ipv6", "/security/accessControl/ipv6/7", "ipv6", "rules"),
+    "delete_wifi_deactivation": ("/wifi/deactivation", "/wifi/deactivation/7", None, "rules"),
+}
+FIRST = {"id": 7, "active": True, "name": "private-label"}
+OTHER = {"id": 3, "active": False, "target": "private-label"}
+DELETE = {"kind": "delete_static_route_ipv4", "rule_id": 7}
+
+
+def table(family, key, *rows):
+    group = {key: list(rows), "active": True}
+    return {family: group} if family else group
+
+
+class Tests(MockRouterCase):
+    def run_delete(self, change=DELETE):
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval(), approval())
+
+    def test_all_paths_mcp(self):
+        for kind, (path, endpoint, family, key) in CASES.items():
+            with self.subTest(kind=kind):
+                self.calls.clear()
+                self.writes.clear()
+                self.data[path] = table(family, key, FIRST, OTHER)
+                self.after[path] = table(family, key, OTHER)
+                first, result, replay = self.run_delete(dict(DELETE, kind=kind))
+                preview = json.loads(first["content"][0]["text"])
+                self.assertEqual(preview["before"]["rule_ids"], [7, 3])
+                self.assertEqual(preview["after_proposed"]["rule_ids"], [3])
+                self.assertEqual(json.loads(result["content"][0]["text"])["status"], "applied_readback_verified")
+                self.assertTrue(replay["isError"])
+                self.assertEqual(self.writes, [("DELETE", endpoint, {})])
+                self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli_paths_and_opt_in(self):
+        for kind, (path, endpoint, family, key) in CASES.items():
+            with self.subTest(kind=kind):
+                self.writes.clear()
+                self.data[path] = table(family, key, FIRST)
+                self.after[path] = table(family, key)
+                args = ["apply-setting", kind, *ROUTER, "--rule-id", "7"]
+                for flags in ([], [ENABLE], ["--confirm"]):
+                    self.assertEqual(self.launch(args + flags)[1]["status"], "preview_only")
+                self.assertFalse(self.writes)
+                code, result = self.launch(args + [ENABLE, "--confirm"])
+                self.assertEqual(code, 0)
+                self.assertFalse(result["write_verified_on_device"])
+                self.assertEqual(self.writes, [("DELETE", endpoint, {})])
+
+    def test_catalog_links_reads_to_deletes(self):
+        mapped = {o["experimental_delete_kind"]: o["name"] for o in list_reads()["operations"]
+                  if "experimental_delete_kind" in o}
+        self.assertEqual(set(mapped), set(CASES))
+        for kind, (path, _, family, key) in CASES.items():
+            request = Mock(return_value=table(family, key, FIRST, OTHER))
+            info = read_panel(request, mapped[kind], firmware="2.1.5")
+            request.assert_called_once_with(path, auth=True, allow_list=True)
+            self.assertEqual(info["settings"]["rule_ids"], [7, 3])
+            self.assertEqual(info["settings"]["active_rule_count"], 1)
+            self.assertNotIn("private-label", json.dumps(info))
+        ops = {o["name"]: o["status"] for o in coverage()["operations"]}
+        for name in ("staticroute_delete_one", "staticroute_ipv6_delete_one", "access_control_ipv4_delete_one",
+                     "access_control_ipv6_delete_one", "deactivation_delete_one"):
+            self.assertEqual(ops[name], "experimental_change")
+
+    def test_no_guessing_table_or_id(self):
+        for data in ([FIRST], {"rules": [FIRST]}, {"list": [FIRST], "rules": []}, {"list": [FIRST, FIRST]},
+                     {"list": [FIRST, {"id": True}]}, {"list": [OTHER]}, {"list": [FIRST], "error": True}):
+            self.data[V4] = data
+            self.assertTrue(self.run_delete()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_bad_selector_and_wrong_firmware(self):
+        for params in (dict(DELETE, rule_id=True), dict(DELETE, rule_id=-1),
+                       dict(DELETE, rule_id="7"), dict(DELETE, path=V4)):
+            self.assertTrue(self.run_delete(params)[0]["isError"])
+        self.data["/gateway/about"]["software"]["version"] = "2.1.6"
+        self.assertTrue(self.run_delete()[0]["isError"])
+        self.assertNotIn(("GET", V4), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_changed_private_target_blocks_send(self):
+        self.data[V4] = {"list": [FIRST, OTHER]}
+        self.stale[V4] = {"list": [dict(FIRST, name="replacement"), OTHER]}
+        self.assertTrue(self.run_delete()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_changed_other_row_after_write(self):
+        self.data[V4] = {"list": [FIRST, OTHER]}
+        self.after[V4] = {"list": [dict(OTHER, active=True)]}
+        result = json.loads(self.run_delete()[1]["content"][0]["text"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout_never_retried(self):
+        self.data[V4] = {"list": [FIRST]}
+        self.fail_write = True
+        result = json.loads(self.run_delete()[1]["content"][0]["text"])
+        self.assertFalse(result["write_response_received"])
+        self.assertEqual(self.writes, [("DELETE", V4 + "/7", {})])
+        self.assertEqual(self.calls.count(("GET", V4)), 3)
+
+    def test_ticket_only_holds_digests(self):
+        session = ChangeSession()
+        session.evaluate(Mock(return_value={"list": [FIRST, OTHER]}), DELETE, "2.1.5")
+        self.assertNotIn("private-label", repr(vars(session.pending[3])))

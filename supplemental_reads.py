@@ -1,4 +1,6 @@
-"""Explicit single-operation GETs from the 2.1.5 shared frontend, not device-verified."""
+"""Shared frontend GETs and single-row deletion contracts. Not device-verified."""
+from copy import deepcopy
+from state_snapshot import snapshot
 
 # These wrappers exist in the shared code. Firmware support and menu visibility vary.
 # Never include them in automatic diagnostic or screen reads.
@@ -29,31 +31,85 @@ def _check(data):
         raise ValueError("照会結果が不明です。")
 
 
-def _summary(operation, data):
-    # Project only known scalar types and derived counts. Never return arbitrary
-    # property names, usernames, paths, IPs, device IDs or configuration values.
+ROUTES = {"staticroute_list", "staticroute_ipv6_list"}
+# Read operation, DELETE prefix, frontend function and impact.
+ROUTE_WARNING = "静的経路を削除すると対象ネットワークへの通信が切れる場合があります。"
+ACCESS_WARNING = "アクセス制御の削除で通信が遮断されたり、許可範囲が広がったりする場合があります。"
+DELETIONS = {
+    "delete_static_route_ipv4": ("staticroute_list", "/service/staticRoute/", "staticroute_delete_one", ROUTE_WARNING),
+    "delete_static_route_ipv6": ("staticroute_ipv6_list", "/service/staticRouteIpv6/", "staticroute_ipv6_delete_one", ROUTE_WARNING),
+    "delete_access_control_ipv4": ("access_control_ipv4_get", "/security/accessControl/ipv4/", "access_control_ipv4_delete_one", ACCESS_WARNING),
+    "delete_access_control_ipv6": ("access_control_ipv6_get", "/security/accessControl/ipv6/", "access_control_ipv6_delete_one", ACCESS_WARNING),
+    "delete_wifi_deactivation": ("deactivation_get", "/wifi/deactivation/", "deactivation_delete_one",
+                                 "停止予定を削除すると予定時刻にWi-Fiが停止しない場合があります。"),
+}
+DELETE_KINDS = {spec[0]: kind for kind, spec in DELETIONS.items()}
+DELETE_APIS = {spec[2] for spec in DELETIONS.values()}
+
+
+def _table(operation, data):
+    _check(data)
     if operation in FAMILIES:
-        _check(data)
         data = data.get(FAMILIES[operation])
         _check(data)
-    if isinstance(data, list) and operation in TABLES:
+    return data
+
+
+def _summary(operation, data, *, strict=False):
+    # Only the frontend's native table shape can authorize deletion.
+    if not strict and isinstance(data, list) and operation in TABLES - FAMILIES.keys():
         data = {"rules": data}
-    _check(data)
+    data = _table(operation, data)
     result = {}
     if "active" in data:
         if type(data["active"]) is not bool:
-            raise ValueError
+            raise ValueError("一覧の有効状態が不明です。")
         result["active"] = data["active"]
-    if operation in TABLES and ("rules" in data or operation in FAMILIES):
-        rows = data.get("rules")
+    key = "list" if operation in ROUTES else "rules"
+    if operation in ROUTES and "rules" in data:
+        if strict or "list" in data:
+            raise ValueError("経路一覧の形式が不明です。")
+        key = "rules"
+    if operation in TABLES and (key in data or strict or operation in FAMILIES):
+        rows = data.get(key)
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-            raise ValueError
+            raise ValueError("ルール一覧の形式が不明です。")
         result["rule_count"] = len(rows)
+        ids = [row.get("id") for row in rows]
+        if all(type(i) is int and i >= 0 for i in ids) and len(ids) == len(set(ids)):
+            result["rule_ids"] = ids
+        elif strict:
+            raise ValueError("ルール番号が不明または重複しています。")
         if rows and all(type(row.get("active")) is bool for row in rows):
             result["active_rule_count"] = sum(row["active"] for row in rows)
     if not result:
-        raise ValueError
+        raise ValueError("対応する設定がありません。")
     return result
+
+
+def preview_delete(request, change, capture):
+    kind = change["kind"]
+    rule_id = change.get("rule_id")
+    if set(change) != {"kind", "rule_id"} or type(rule_id) is not int or rule_id < 0:
+        raise ValueError("削除するルール番号を1件だけ指定してください。")
+    operation, prefix, _, warning = DELETIONS[kind]
+    path = READS[operation][1]
+    data = request(path, auth=True)
+    before = _summary(operation, data, strict=True)
+    if rule_id not in before["rule_ids"]:
+        raise ValueError("指定したルール番号がありません。")
+    expected = deepcopy(data)
+    table = _table(operation, expected)
+    key = "list" if operation in ROUTES else "rules"
+    del table[key][before["rule_ids"].index(rule_id)]
+    after = _summary(operation, expected, strict=True)
+    if capture is not None:
+        capture.update(endpoint=prefix + str(rule_id), read_path=path,
+                       original=snapshot(data), expected=snapshot(expected))
+    return {"kind": kind, "rule_id": rule_id, "before": before, "after_proposed": after,
+            "status": "preview_only", "changes_applied": False, "write_attempted": False,
+            "can_apply": False, "write_verified_on_device": False,
+            "warnings": [warning, "実機未検証です。削除前に管理画面で番号と対象を照合してください。"]}
 
 
 def read(request, operation, firmware):

@@ -12,6 +12,7 @@ import ipv6_settings
 import wan_settings
 import wireless
 import remote_rules
+import supplemental_reads
 import ssid_access
 import wps
 import channel_usage
@@ -93,6 +94,8 @@ def _setting_plan(change, data):
     if kind == screen_queries.CAPTCHA_CHANGE:
         return Plan(screen_queries.CAPTCHA_PATH, "PUT", {"captcha_use": change["active"]},
                     screen_queries.CAPTCHA_PATH, data["original"], data["expected"], [])
+    if kind in supplemental_reads.DELETIONS:
+        return Plan(data["endpoint"], "DELETE", {}, data["read_path"], data["original"], data["expected"], [])
     path = CATALOG[READS[kind]]["path"]
     if kind == connected_devices.RENAME:
         return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])
@@ -257,7 +260,8 @@ class ChangeSession:
                 verified = remote_rules.verify(actual, change["kind"], plan)
             elif change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
-            elif change["kind"] in ("set_guest_wifi", *ssid_access.FIELDS, connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
+            elif change["kind"] in ("set_guest_wifi", *supplemental_reads.DELETIONS, *ssid_access.FIELDS,
+                                   connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:

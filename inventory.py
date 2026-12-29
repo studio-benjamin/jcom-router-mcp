@@ -6,6 +6,7 @@ from pathlib import Path
 
 import gateway_usage
 import wireless
+import wps
 import channel_usage
 import connected_devices
 import firmware_settings
@@ -52,6 +53,12 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "wps_get":
+        try:
+            settings = wps.describe(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "wifi", "settings": settings, "changes_applied": False}
     if operation == "firmware_get":
         try:
             settings = firmware_settings.preference(data)
@@ -178,7 +185,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif group == "service" and name in link_diagnostics.ACTIONS:
                     status = "experimental_action"
-                elif group == "wifi" and name == "scan":
+                elif group == "wifi" and name in ("scan", "wps_activate", "wps_cancel"):
                     status = "experimental_action"
                 elif group == "wifi" and method == "GET" and name in (*wireless.SCREENS.values(), "scan_result"):
                     status = "experimental_read"

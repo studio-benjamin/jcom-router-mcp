@@ -11,6 +11,7 @@ from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
 import wan_settings
 import wireless
+import wps
 import channel_usage
 import connected_devices
 import firmware_settings
@@ -75,6 +76,8 @@ def _rule_plan(snapshot, change, row):
 
 def _setting_plan(change, data):
     kind = change["kind"]
+    if kind in wps.ACTIONS:
+        return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])
     if kind == channel_usage.ACTION:
         return Plan(data["endpoint"], "POST", {}, CATALOG["interface_get"]["path"], data["original"], {}, [])
     if kind in link_diagnostics.ACTIONS:
@@ -179,11 +182,16 @@ class ChangeSession:
                 else _rule_plan(snapshot, change, captured))
         if approved is None:
             ticket = secrets.token_hex(16)
-            self.pending = (ticket, time.monotonic() + 300, deepcopy(change), deepcopy(plan))
-            return dict(result, preview_id=ticket, expires_in_seconds=300)
+            ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
+            self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(plan))
+            return dict(result, preview_id=ticket, expires_in_seconds=ttl)
         old, deadline = approved
         if time.monotonic() >= deadline or not _same(vars(old), vars(plan)):
             raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
+        if change["kind"] in wps.ACTIONS:
+            if change["kind"] == wps.CANCEL and abs(deadline - time.monotonic() - result["before"]["seconds_remaining"]) > 2:
+                raise ValueError("WPS受付の残り時間が一致しません。")
+            return wps.execute(request, plan, result)
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
         if change["kind"] == channel_usage.ACTION:

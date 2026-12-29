@@ -11,6 +11,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
 - `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。更新開始や再起動は行わない。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
+- WPSは `PRIMARYWIRELESS` の `wps_get` を確認する。`start_wps_button` は周辺の意図しない端末が接続するリスク、`cancel_wps_button` は他の受付への影響を伝え、個別に明示承認を得る。取消の承認期限は残り時間まで。PINは求めない。受付状態から目的の端末の接続成功を断定しない。実機未検証。
 - 無線チャネルの既存結果は `read_router_screen` の `ADVANCED_SETTING` に `interface_id` を指定して確認する。件数から混雑度を断定しない。新規測定の `measure_wifi_channels` は通信への影響を説明し、明示承認後だけ要求する。共有結果の鮮度は不明。拒否・結果不明時は再送しない。
 - 無線詳細は `ADVANCED_SETTING` で帯域と番号を照合する。`set_radio_active`、`set_radio_wmm`、`set_radio_beamforming`、`set_radio_mumimo` は有効切替、`set_radio_beacon` と `set_radio_dtim` は間隔変更。帯域内の全SSIDへの影響と切断リスクを伝える。実機書き込みは未検証。再起動要求は送らず、設定の読み戻しだけで電波への反映を断定しない。
 - 無線の基本設定は `set_radio_channel`、`set_radio_bandwidth`、`set_radio_output_power`、`set_radio_wireless_mode`、`set_radio_sideband`、`set_radio_protection`。固定チャネルを `available_channels` と照合する。チャネルと帯域幅は文字列で指定し、連動する帯域幅・拡張方向・802.11n保護の変化も承認前に提示する。

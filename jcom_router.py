@@ -308,9 +308,8 @@ class Router:
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
                     if isinstance(change, dict) and change.get("kind") in ("add_static_forward", *FORWARD_EDITS):
                         snapshot["triggers"] = self._request(CATALOG[port_trigger.READ]["path"], auth=True)
-                    explicit_reservation = (isinstance(change, dict) and change.get("kind") == "reserve_ip"
-                                            and "reserved_ipv4" in change)
-                    if explicit_reservation or (rule_preview and change.get("kind") in RESERVATION_EDITS):
+                    reservation = isinstance(change, dict) and change.get("kind") == "reserve_ip"
+                    if reservation or (rule_preview and change.get("kind") in RESERVATION_EDITS):
                         snapshot["dmz"] = self._request(CATALOG["dmz_get"]["path"], auth=True)
                     if prepare_change or apply_change or rule_preview or change.get("kind") == "reserve_ip":
                         snapshot["lan"]=self._request("/network/lan",auth=True)

@@ -47,6 +47,12 @@ def _reservation_target(res, current, target, devices):
     for row in rows(res["devices"]) + rows(res["reservation"]):
         if not response_ok(row):
             return "端末または予約の取得結果にエラーがあります。"
+    for table in (res.get("reservation"), res.get("forwarded"), res.get("dmz")):
+        if not response_ok(table) or type(table.get("active")) is not bool:
+            return "予約・転送・DMZの設定を確認できません。"
+    for entries in (res["reservation"].get("rules"), res["forwarded"].get("rules"), res["devices"], res["upnp"]):
+        if not isinstance(entries, list) or not all(response_ok(entry) for entry in entries):
+            return "既存予約・転送・端末の一覧を確認できません。"
     if current == target:
         # A reservation at the existing address does not move any traffic.
         entries = rows(res["devices"])
@@ -61,12 +67,6 @@ def _reservation_target(res, current, target, devices):
                         or ("deviceId" in entry and _binding_key(entry, "deviceId") != key)):
                     return "現在の端末と既存予約の識別情報が一致しません。"
         return None
-    for table in (res.get("reservation"), res.get("forwarded"), res.get("dmz")):
-        if not response_ok(table) or type(table.get("active")) is not bool:
-            return "予約・転送・DMZの設定を確認できません。"
-    for entries in (res["reservation"].get("rules"), res["forwarded"].get("rules"), res["devices"], res["upnp"]):
-        if not isinstance(entries, list) or not all(response_ok(entry) for entry in entries):
-            return "既存予約・転送・端末の一覧を確認できません。"
     dmz = res["dmz"]
     if dmz["active"] and (not ip_address({"ipAddress": dmz.get("destination")})
                           or dmz["destination"] in (current, target)):

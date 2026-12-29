@@ -178,13 +178,12 @@ def _reservation_client_state(request, snapshot, device, target):
     lan = request("/network/lan", auth=True)
     if not active_dhcp(lan) or not _same(lan["ipv4"], snapshot["lan"]["ipv4"]):
         return "unconfirmed"
-    if current != target:
-        dmz = request("/service/dmz", auth=True)
-        forwards = request(CONTRACTS["add_static_forward"]["path"], auth=True)
-        mappings = request("/service/upnp/portmapping", auth=True, allow_list=True)
-        if (not _same(dmz, snapshot["dmz"]) or not _same(forwards, snapshot["forwarded"])
-                or not _same(mappings, snapshot["upnp"])):
-            return "unconfirmed"
+    dmz = request("/service/dmz", auth=True)
+    forwards = request(CONTRACTS["add_static_forward"]["path"], auth=True)
+    mappings = request("/service/upnp/portmapping", auth=True, allow_list=True)
+    if (not _same(dmz, snapshot["dmz"]) or not _same(forwards, snapshot["forwarded"])
+            or not _same(mappings, snapshot["upnp"])):
+        return "unconfirmed"
     devices = request("/gateway/devices", auth=True, allow_list=True)
     key = _binding_key(device, "id")
     if not key or not isinstance(devices, list) or not all(response_ok(row) for row in devices):

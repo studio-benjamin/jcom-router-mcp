@@ -32,8 +32,12 @@ class Entrypoints(unittest.TestCase):
                 value = {}
             elif path == "/service/portTriggering":
                 value = {"rules": []}
+            elif path == "/service/dmz":
+                value = DATA["dmz"]
             elif replies:
                 value = replies.pop(0)
+            elif reserve and path == "/service/portForwarding":
+                value = DATA["forwarded"]
             elif not reserve and path == "/service/reservedIP":
                 value = DATA["reservation"] if reservations is None else reservations
             elif path == "/service/upnp/portmapping":

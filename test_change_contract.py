@@ -13,7 +13,7 @@ DEV = {"id": 9, "name": "Example Device", "ipAddress": IP, "macAddress": MAC, "c
 RES = {"ipAddress": IP, "macAddress": MAC, "deviceId": 9}
 FWD = {"active": True, "serviceType": "example", "ipAddress": IP, "protocol": "UDP",
        "externalPort": {"start": 50000, "end": 50000}, "localPort": {"start": 50001, "end": 50001}}
-DATA = {"triggers": {"rules": []}, "devices": [DEV], "reservation": {"active": True, "maxRules": 32, "rules": [RES]},
+DATA = {"dmz": {"active": False}, "triggers": {"rules": []}, "devices": [DEV], "reservation": {"active": True, "maxRules": 32, "rules": [RES]},
         "forwarded": {"active": True, "maxRules": 32, "rules": []}, "upnp": [],
         "lan": {"ipv4": {"ipAddress": "192.168.1.1", "subnet": "255.255.255.0",
                          "dhcp": {"active": True, "startIP": "192.168.1.2", "endIP": "192.168.1.254"}}}}
@@ -188,7 +188,8 @@ class Tests(unittest.TestCase):
     def test_apply_reservation_resolves_target_locally(self):
         data = deepcopy(DATA)
         data["reservation"]["rules"] = []
-        post = Mock(side_effect=[{}, DATA["reservation"], DATA["lan"], DATA["devices"]])
+        post = Mock(side_effect=[{}, DATA["reservation"], DATA["lan"], DATA["dmz"],
+                                DATA["forwarded"], DATA["upnp"], DATA["devices"]])
         result = apply_creation(data, RESERVE, "2.1.5", post, confirm=True)
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertEqual(post.call_args_list[0].args, ("/service/reservedIP", {"rule":{

@@ -113,7 +113,23 @@ class Tests(MockRouterCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(result["reservation_client_state"], "unconfirmed")
         self.assertEqual(len(self.writes), 1)
-        self.assertNotIn(("GET", DMZ), self.calls)
+        self.assertEqual(self.calls.count(("GET", DMZ)), 2)
+
+    def test_current_ip_dependency_change_or_timeout_after_post(self):
+        self.after[R]["rules"] = [dict(BODY, ipAddress=IP, id=7)]
+        for path, value in ((DMZ, dict(active=True, destination=NEW)),
+                            (F, dict(self.data[F], rules=[FORWARD])), (UPNP, [dict(ipAddress=NEW)])):
+            for after in (value, None):
+                for extra in ({}, {"reserved_ipv4": IP}):
+                    with self.subTest(path=path, lost=after is None, explicit=bool(extra)):
+                        self.writes.clear()
+                        self.after[path] = after
+                        result = self.current(**extra)
+                        self.assertEqual(result["status"], "write_outcome_uncertain")
+                        self.assertTrue(result["settings_match"])
+                        self.assertIsNone(result["changes_applied"])
+                        self.assertEqual(len(self.writes), 1)
+                        del self.after[path]
 
     def test_cli_opt_in(self):
         args = ["apply", "reserve_ip", *ROUTER, "--target", IP, "--reserved-ipv4", NEW]
@@ -158,7 +174,8 @@ class Tests(MockRouterCase):
                     try:
                         _, cli = self.launch(args)
                         mcp = json.loads(self.submit()["content"][0]["text"])
-                        for result in (cli, mcp):
+                        _, current_cli = self.launch(["apply", "reserve_ip", *ROUTER, "--target", IP, OPT, "--confirm"])
+                        for result in (cli, mcp, current_cli, self.current()):
                             self.assertEqual(result["status"], "review")
                             self.assertFalse(result["write_attempted"])
                             self.assertIsNone(result["request_body_preview"])

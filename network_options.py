@@ -2,12 +2,15 @@
 from copy import deepcopy
 from urllib.parse import urlencode
 
+import port_trigger
 import remote_rules
 from state_snapshot import snapshot
 import wireless
 
 READ = "networkOption_get"
 DISABLE = "disable_remote_management"
+PORT_ACTIONS = {"set_remote_management_port": "remoteAccess", "set_secure_management_port": "secureAccess"}
+MIN_PORT, MAX_PORT = 1025, 49151
 VPN = {"ipsec": "ipsecPassthrough", "pptp": "pptpPassthrough", "l2tp": "l2tpPassthrough"}
 SWITCHES = {
     "set_wan_ping_blocking": ("wanBlocking", "WAN側からのPing応答と死活監視に影響します。"),
@@ -143,7 +146,7 @@ def account_status(request, firmware, username):
     return {"panels": panels, "unavailable": unavailable, "changes_applied": False}
 
 
-def _management_state(request, catalog):
+def _management_state(request, catalog, kind, port=None):
     data = request(catalog[READ]["path"], auth=True)
     if not isinstance(data, dict):
         raise ValueError("リモート管理の応答形式が不明です。")
@@ -161,30 +164,57 @@ def _management_state(request, catalog):
     else:
         _validate_options(data)
     allowed = request(catalog[remote_rules.READ]["path"], auth=True)
-    remote_rules.describe(allowed)
-    return data, snapshot(allowed)
+    access = remote_rules.describe(allowed)
+    if kind == DISABLE:
+        return data, snapshot(allowed)
+    key = PORT_ACTIONS[kind]
+    if key not in data or not data[key]["active"]:
+        raise ValueError("既に有効な管理接続だけポートを変更できます。")
+    if access["allow_any"] or not access["rules"]:
+        raise ValueError("有効な許可元の制限が必要です。")
+    if any(other != key and other in data and data[other]["port"] == port for other in PORT_ACTIONS.values()):
+        raise ValueError("もう一方の管理ポートと重複しています。")
+    target = {"start": port, "end": port, "protocol": "TCP"}
+    static, mappings = port_trigger.check_external(request, catalog, target)
+    triggers = request(catalog[port_trigger.READ]["path"], auth=True)
+    entries = port_trigger.describe(triggers)["entries"]
+    if ("error" in triggers or triggers.get("errors") or triggers.get("success", True) is not True
+            or any(port_trigger.overlaps(row["forward"], target) for row in entries)):
+        raise ValueError("ポートトリガーの着信範囲との競合を除外できません。")
+    return data, snapshot([allowed, static, mappings, triggers])
 
 
-def preview_disable(request, catalog, capture):
-    data, allowed = _management_state(request, catalog)
+def preview_management(request, catalog, change, capture):
+    kind, port = change["kind"], change.get("management_port")
+    if kind in PORT_ACTIONS and (type(port) is not int or not MIN_PORT <= port <= MAX_PORT):
+        raise ValueError("管理ポートは1025〜49151の整数で指定してください。")
+    data, dependencies = _management_state(request, catalog, kind, port)
     expected = deepcopy(data)
-    for key in ("remoteAccess", "secureAccess"):
-        if key in expected:
-            expected[key]["active"] = False
+    if kind == DISABLE:
+        for key in PORT_ACTIONS.values():
+            if key in expected:
+                expected[key]["active"] = False
+    else:
+        expected[PORT_ACTIONS[kind]]["port"] = port
     if capture is not None:
         capture.update(endpoint=catalog[READ]["path"], method="PUT", body=expected,
-                       original=snapshot([data, allowed]), expected=snapshot([expected, allowed]))
+                       original=snapshot([data, dependencies]), expected=snapshot([expected, dependencies]))
+
     def status(options):
         info = describe(options)
         return {key: info[key] for key in ("remote_access", "secure_access") if key in info}
-    return dict(kind=DISABLE, before=status(data), after_proposed=status(expected),
+    before, after = status(data), status(expected)
+    if kind in PORT_ACTIONS:
+        before["port_matches_request"] = data == expected
+        after["management_port"] = port
+    return dict(kind=kind, before=before, after_proposed=after,
                 status="already_configured" if expected == data else "preview_only",
                 changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
                 warnings=["WAN側の管理接続が切れます。LAN側から操作してください。管理画面には再起動の確認が出ます。"
                           "この操作から再起動要求は送信しません。"])
 
 
-def execute_disable(request, catalog, plan, result):
+def execute_management(request, catalog, plan, result):
     result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, settings_match=None, external_reachability_tested=False)
     accepted = False
@@ -196,7 +226,9 @@ def execute_disable(request, catalog, plan, result):
     except RuntimeError:
         pass
     try:
-        result["settings_match"] = snapshot(_management_state(request, catalog)) == plan.expected
+        kind = result["kind"]
+        port = plan.body[PORT_ACTIONS[kind]]["port"] if kind in PORT_ACTIONS else None
+        result["settings_match"] = snapshot(_management_state(request, catalog, kind, port)) == plan.expected
     except (RuntimeError, ValueError, RecursionError):
         pass
     if accepted and result["settings_match"]:

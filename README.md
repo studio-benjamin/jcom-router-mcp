@@ -800,6 +800,18 @@ MCPでは `preview_router_setting` に `kind=disable_remote_management` だけ�
 
 既定はdry-runです。HTTPS、`--enable-experimental-changes`、起動時の `--enable-device-action disable_remote_management` が必要です。CLIは `apply-setting` と `--confirm`、対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。設定と許可元を再確認し、PUTを1回送信して両方を読み戻します。外部からの到達性は検査しません。応答不明や想定外の差分があれば再送せずLAN側で確認してください。
 
+### 有効なリモート管理のポート変更（実験機能・実機書込未検証）
+
+管理画面の `remoteAccess` は `set_remote_management_port`、HTTPS用の `secureAccess` は `set_secure_management_port` で変更します。MCPは `preview_router_setting` に `kind` と `management_port`（1025〜49151の整数）を指定します。現在のポート番号や許可元IPは表示しません。変更先だけを表示します。
+
+```sh
+python3 jcom_router.py preview-setting set_secure_management_port --router 192.168.1.1 --management-port 10443
+```
+
+選んだ接続方式が既に有効で、全端末許可が無効かつ許可元が1件以上ある場合に限ります。もう一方の管理ポート、常設転送、UPnP、ポートトリガーのTCP着信範囲との競合を拒否します。管理の有効化や許可元の変更は行いません。変更後は従来のポートで接続できなくなる可能性があります。管理画面は再起動の確認を表示するため、LAN側から復旧できる環境で操作してください。再起動要求は送りません。
+
+既定はdry-runです。HTTPSで `--enable-experimental-changes` と `--enable-device-action` に対象操作名を指定します。CLIは `apply-setting`、`--confirm`、対話入力 `APPLY`、MCPは `apply_existing_change` に30秒以内の使い捨てIDと `confirm: true` が必要です。承認後に再照合してPUTを1回だけ送り、設定・許可元・転送関連の一覧を読み戻します。通信失敗や想定外の差分があれば再送しません。外部からの接続可否は確認できません。
+
 ### リモート管理の許可元（実験機能・実機書込未検証）
 
 `screen REMOTE_ACCESS` またはMCPの `read_router_screen` に `{"screen":"REMOTE_ACCESS"}` を指定すると、許可元ルールの番号・IPバージョン・範囲指定の有無と登録上限を確認できます。`allow_any=true` は管理画面の「すべての接続を許可」を表します。リモート管理自体の有効状態は `networkOption_get.remote_access` で別に確認します。
@@ -1097,7 +1109,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・SSID別アクセス制御・無線詳細の照会、チャネル測定と共有結果の集計、SSID別アクセス制御ルールの個別削除、Wi-Fi停止予定の追加・編集・個別削除、ゲストSSIDの個別削除・無効な認証なしゲストの名前変更・非表示・端末間分離、ゲストと無線の有効切替、Wi-Fiの単一帯域・全帯域再起動、単一帯域の設定復元・Wi-Fi全体の初期化・Wi-Fi復元要求、WPSボタンの受付開始と取消、WMM、ビームフォーミング、MU-MIMO、ビーコン・DTIM間隔、チャネル・帯域幅・出力・規格・拡張方向・802.11n保護の変更を実験対応。メインや認証付きゲストのSSID名変更、パスワード変更、WPSのPIN方式など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | IPv4・IPv6静的経路の個別削除、CLI・MCPで常設転送とIP予約の追加・限定編集・削除、既存DDNS・UPnP・ALG・VPNパススルー・WAN側Ping遮断・ICMPv6遮断・マルチキャストの切替、DMZの限定変更、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | OpenVPN設定保存、VPN用利用者の追加・個別削除、IPv4・IPv6アクセス制御の個別削除、リモート管理の停止・許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、IPv4詳細ルールと保護者設定の共通ルールの個別削除、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | OpenVPN設定保存、VPN用利用者の追加・個別削除、IPv4・IPv6アクセス制御の個別削除、リモート管理の停止・有効な管理接続のポート変更・許可元ルールの追加・編集・削除と全端末許可の解除、IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、IPv4詳細ルールと保護者設定の共通ルールの個別削除、サイト・サービス・端末制限の新規登録、対象変更、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有用利用者の追加・個別削除、USB取り外し、既存の匿名共有の切替、DLNAの有効化・無効化・再スキャンは共通コードに基づく実験対応。その他の共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

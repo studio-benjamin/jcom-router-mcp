@@ -59,10 +59,13 @@ def overlaps(a, b):
             and bool(set(a["protocol"].split("/")) & set(b["protocol"].split("/"))))
 
 
-def _check_external(request, catalog, forwarded):
+def check_external(request, catalog, forwarded):
     static = request(catalog["portforwarding_list"]["path"], auth=True)
     mappings = request(catalog["upnp_portmapping_get"]["path"], auth=True, allow_list=True)
-    for rows in (static.get("rules") if isinstance(static, dict) else None, mappings):
+    if (not isinstance(static, dict) or "error" in static or static.get("errors")
+            or static.get("success", True) is not True):
+        raise ValueError("常設転送を確認できません。")
+    for rows in (static.get("rules"), mappings):
         if not isinstance(rows, list):
             raise ValueError("既存転送の一覧を確認できません。")
         for row in rows:
@@ -73,6 +76,7 @@ def _check_external(request, catalog, forwarded):
             other = {"start": ext[0], "end": ext[1], "protocol": proto if proto in PROTOCOLS else "TCP/UDP"}
             if overlaps(forwarded, other):
                 raise ValueError("開放範囲が常設またはUPnP転送と重複しています。")
+    return static, mappings
 
 
 def preview_trigger(request, catalog, change, capture):
@@ -133,7 +137,7 @@ def preview_trigger(request, catalog, change, capture):
         for item in info["entries"]:
             if item["rule_id"] != change.get("rule_id") and any(overlaps(item[p], after[p]) for p in RANGES):
                 raise ValueError("既存のトリガーまたは開放範囲と重複しています。")
-        _check_external(request, catalog, after["forward"])
+        check_external(request, catalog, after["forward"])
     if capture is not None:
         capture.update(endpoint=endpoint, method=method, body=body, original=table, expected=expected, identity=[])
     return {"kind": kind, "rule_id": change.get("rule_id"), "before": before, "after_proposed": after,

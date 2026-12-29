@@ -322,13 +322,15 @@ RULE_PREVIEW["inputSchema"]["oneOf"] = [
     for kind, fields in [*RULE_FIELDS.items(),
                          *((k, (*RULE_FIELDS[k], "external_port_end")) for k in RANGE_OPTIONAL)]
 ]
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止と許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "device_name": {"type": "string", "minLength": 1, "maxLength": 32, "description": "新しい表示名。秘密情報を含めないでください"},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
+                        "management_port": {"type": "integer", "minimum": network_options.MIN_PORT,
+                                            "maximum": network_options.MAX_PORT},
                         "vpn": {"enum": list(network_options.VPN)},
                         **{k: {"type": "string", "format": "ipv4"} for k in wan_settings.PARAMS},
                         "lan_mode": {"enum": list(ipv6_settings.MODES)},
@@ -380,6 +382,8 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": list(wps.ACTIONS)}}, "maxProperties": 1},
     {"properties": {"kind": {"enum": [wifi_restart.ONE, wifi_defaults.ONE]}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"kind": {"const": private_export.REPORT}}, "required": ["report_type", "period"], "maxProperties": 3},
+    {"properties": {"kind": {"enum": list(network_options.PORT_ACTIONS)}},
+     "required": ["management_port"], "maxProperties": 2},
     {"properties": {"kind": {"enum": list(device_actions.NO_ARGUMENTS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": wifi_restart.ALL}}, "maxProperties": 1},
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
@@ -669,12 +673,13 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止と許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・ゲストWi-Fi切替・名前変更・非表示・端末間分離・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録・時間帯変更で常時適用")
+    sp.add_argument("--management-port", type=int, help="有効なリモート管理の変更先ポート（1025〜49151）")
     sp.add_argument("--vpn", choices=network_options.VPN)
     for field in wan_settings.PARAMS:
         sp.add_argument("--" + field.replace("_", "-"))
@@ -794,7 +799,7 @@ def main():
         parser.add_argument("--firmware-sha256", help="配布元が公表した更新ファイルのSHA-256")
         parser.add_argument("--restore-file", help="設定復元専用。所有者が選択したbinまたはconfファイル")
         parser.add_argument("--enable-device-action", choices=device_actions.ACTIONS,
-                            help="本体操作・リモート管理停止・動作モード切替・WAN接続操作・WANブリッジ切替・Wi-Fi停止予定の追加と編集・無線初期化・Wi-Fi復元要求・ゲストSSIDの名前変更・非表示・端末間分離・削除・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA操作・USB取り外し・IPv4ファイアウォールルール削除・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
+                            help="本体操作・リモート管理停止とポート変更・動作モード切替・WAN接続操作・WANブリッジ切替・Wi-Fi停止予定の追加と編集・無線初期化・Wi-Fi復元要求・ゲストSSIDの名前変更・非表示・端末間分離・削除・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA操作・USB取り外し・IPv4ファイアウォールルール削除・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
         parser.add_argument("--diagnostic-target", help="疎通診断専用。所有者が許可した単一のグローバルIP")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
@@ -933,7 +938,7 @@ def main():
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "language", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "device_name", "rule_name", "site_type", "protocol", "start_port", "end_port",
                             *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
-                            "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
+                            "management_port", "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
                             "interface_id", "ssid_index", *wireless.INTERVALS, *wireless.BASIC_OPTIONS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)

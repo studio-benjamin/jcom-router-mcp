@@ -33,6 +33,11 @@ def response_ok(reply):
             and reply.get("success", True) is True)
 
 
+def _valid_rule_ids(rows):
+    ids = [row["id"] for row in rows if "id" in row]
+    return all(type(i) is int and i >= 0 for i in ids) and len(set(ids)) == len(ids)
+
+
 def _table(data, name):
     value = data.get(name)
     if name in ("devices", "upnp"):
@@ -125,6 +130,8 @@ def prepare(res, change, firmware):
                     reasons.append("既存転送に未対応形式があり、衝突を除外できません。")
                     break
         target_table, count = res["forwarded"], len(forwards)
+    if not _valid_rule_ids(target_table["rules"]) or not all(response_ok(r) for r in target_table["rules"]):
+        reasons.append("既存ルールの識別子または取得結果を確認できません。")
     limit = target_table.get("maxRules")
     if result["status"] != "already_configured" and (type(limit) is not int or count >= limit):
         reasons.append("設定の登録上限を確認できないか、空きがありません。")
@@ -192,7 +199,7 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         body = dict(result["request_body_preview"], serviceType=rule_label)
         table = "forwarded"
         def matches(row):
-            return all(_same(row.get(k), v) for k, v in body.items())
+            return response_ok(row) and all(_same(row.get(k), v) for k, v in body.items())
     path = CONTRACTS[kind]["path"]
     result.update(write_attempted=True, network_write_enabled=True, can_apply=False,
                   request_body_preview=None, changes_applied=None)
@@ -210,7 +217,8 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         for row in before:
             index = next(i for i, candidate in enumerate(remaining) if _same(candidate, row))
             remaining.pop(index)
-        verified = (_same({k: v for k, v in after.items() if k != "rules"},
+        verified = (_valid_rule_ids(rows) and
+                    _same({k: v for k, v in after.items() if k != "rules"},
                           {k: v for k, v in snapshot[table].items() if k != "rules"}) and
                     len(remaining) == 1 and matches(remaining[0]) and
                     sum(matches(row) for row in rows) == 1)

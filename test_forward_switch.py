@@ -57,6 +57,14 @@ class Tests(MockRouterCase):
             self.data[path] = previous
         self.assertFalse(self.writes)
 
+    def test_new_duplicate_device_id_cancels_enable(self):
+        path = "/gateway/devices"
+        device, = self.data[path]
+        self.stale[path] = [device, dict(device, connected=False, ipAddress="192.168.1.22",
+                                         macAddress="02:00:00:00:00:09")]
+        self.assertTrue(self.apply(ON)["isError"])
+        self.assertFalse(self.writes)
+
     def test_range_enable_rechecks_trigger_before_send(self):
         self.data[F]["rules"] = [dict(GROUP, active=False)]
         self.stale[PATH] = {"rules": [ROW]}

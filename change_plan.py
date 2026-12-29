@@ -1,7 +1,7 @@
 """Read-before-write checks for static port forwarding and DHCP reservations."""
 from ipaddress import IPv4Address, IPv4Network
 
-from audit import _binding_key, _binding_mac, ip_address, rows, ports
+from audit import _binding_key, _binding_location, _binding_mac, ip_address, rows, ports
 import port_trigger
 import forward_presets
 
@@ -155,6 +155,14 @@ def preview(res, change):
         notes.append("ポートトリガーの着信範囲を確認できません。")
     if not reservation:
         notes.append("先に対象端末のIP予約が必要です。")
+    else:
+        devices, reservations = rows(res["devices"]), rows(res["reservation"])
+        if (_binding_location(devs, "id", devices, reservations) != "same_ip"
+                or len(reservation) != 1 or reservation[0].get("active", True) is not True
+                or any(row.get("success", True) is not True
+                       or {"error", "errors", "errorCode", "failure"}.intersection(row)
+                       for row in devices + reservations)):
+            notes.append("転送先のIP・端末ID・MACアドレスを接続端末と有効な予約で一意に照合できません。")
     if res["forwarded"].get("active") is False:
         notes.append("常設ポート転送全体が無効です。")
     conflicts=[]

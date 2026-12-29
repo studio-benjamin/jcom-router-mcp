@@ -16,6 +16,51 @@ class Tests(MockRouterCase):
         return self.launch(MCP + [OPT], call("apply_router_creation",
                            dict(CREATE, rule_label="example", confirm=True) | overrides))[0]
 
+    def test_ambiguous_binding_blocks_all_creation_stages(self):
+        device, = self.data[DEVICES]
+        reservation, = self.data[R]["rules"]
+        for path, value in (
+                (DEVICES, [device, dict(DEVICE, id=device["id"], connected=False)]),
+                (DEVICES, [device, dict(DEVICE, macAddress=device["macAddress"], connected=False)]),
+                (DEVICES, [device, dict(DEVICE, ipAddress=IP, connected=False)]),
+                (DEVICES, [dict(device, errorCode=1)]),
+                (R, dict(self.data[R], rules=[reservation, dict(RESERVED, deviceId=device["id"])])),
+                (R, dict(self.data[R], rules=[{k: v for k, v in reservation.items() if k != "deviceId"}])),
+                (R, dict(self.data[R], rules=[dict(reservation, failure=True)]))):
+            with self.subTest(path=path):
+                old, self.data[path] = self.data[path], value
+                for tool in ("preview_router_change", "prepare_router_change"):
+                    reply, = self.launch(MCP, call(tool, CREATE))
+                    self.assertEqual(json.loads(reply["content"][0]["text"])["status"], "review")
+                result = json.loads(self.create()["content"][0]["text"])
+                self.assertFalse(result["write_attempted"])
+                self.assertNotIn(device["macAddress"], str(result))
+                self.data[path] = old
+        self.assertFalse(self.writes)
+
+    def test_cli_ambiguous_reservation(self):
+        self.data[R]["rules"].append(dict(RESERVED, deviceId=self.data[DEVICES][0]["id"]))
+        args = ["apply", CREATE["kind"], *ROUTER, "--target", IP, "--external-port", "50000",
+                "--internal-port", "50000", "--protocol", "UDP", "--rule-label", "example", OPT, "--confirm"]
+        _, result = self.launch(args)
+        self.assertEqual(result["status"], "review")
+        self.assertFalse(self.writes)
+
+    def test_duplicate_rule_id_before_and_after_creation(self):
+        other = dict(FORWARD, externalPort=51000)
+        self.data[F]["rules"] = [other, dict(other, externalPort=51001)]
+        self.assertIn("review", str(self.create()))
+        self.assertFalse(self.writes)
+        self.data[F]["rules"] = [other]
+        self.after[F] = dict(self.data[F], rules=[other, GROUP])
+        self.assertIn("write_outcome_uncertain", str(self.create()))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_failed_rule_in_readback_is_not_success(self):
+        self.after[F] = dict(self.data[F], rules=[dict(GROUP, success=False)])
+        self.assertIn("write_outcome_uncertain", str(self.create()))
+        self.assertEqual(len(self.writes), 1)
+
     def test_mcp_add_once(self):
         self.after[F] = dict(self.data[F], rules=[GROUP])
         result = json.loads(self.create()["content"][0]["text"])

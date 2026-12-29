@@ -33,6 +33,24 @@ class InventoryTests(MockRouterCase):
         self.assertFalse(report["upnp"]["active"])
         self.assertEqual(report["firewall"], {"available": False})
 
+    def test_generic_panel_masks_dynamic_keys_at_every_depth(self):
+        self.data[U] = {"active": True, "private-label": True, "profiles": [
+            {"private-label": {"active": True}, "mode": "enabled", "password": "private-label"}]}
+        code, cli = self.launch(["get", "upnp_get", *ROUTER])
+        reply, = self.launch(MCP, call("read_router_configuration", {"operation": "upnp_get"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(cli, json.loads(reply["content"][0]["text"]))
+        self.assertEqual(cli["settings"], {"active": True, "omitted_field_count": 1,
+            "profiles": {"count": 1, "sample_shape": {"mode": "enabled", "omitted_field_count": 1}}})
+        self.assertFalse(self.writes)
+
+    def test_generic_panel_rejects_mixed_status(self):
+        for marker in (dict(errorCode=1), dict(failure=True), dict(errors=["private-label"]), dict(success=False)):
+            self.data[U] = dict(marker, active=True)
+            _, cli = self.launch(["get", "upnp_get", *ROUTER])
+            self.assertEqual(cli["settings"], {"format_unavailable": True})
+        self.assertFalse(self.writes)
+
     def test_upnp_global_state(self):
         for active in (False, True):
             self.data[U] = {"active": active}

@@ -178,7 +178,8 @@ class Tests(MockRouterCase):
                               ({"interfaces": ["5g"] * 50}, "2.1.5")):
             request = Mock(return_value=data)
             report = read_screen(request, "GUESTWIRELESS", firmware=version)
-            self.assertEqual(report["unavailable"], ["ssid_list_all"])
+            expected = ["ssid_list_all"] if data == BANDS else ["interface_get", "ssid_list_all"]
+            self.assertEqual(report["unavailable"], expected)
             self.assertEqual(request.call_count, 1)
 
     def test_enable(self):

@@ -44,7 +44,19 @@ CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encod
 OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS, *scoped_reads.READS, admin_language.READ, supplemental_reads.USER_LIST)
 CATEGORIES=tuple(dict.fromkeys(e["category"] for e in CATALOG.values()))
 PRIVATE=re.compile(r"password|passwd|passphrase|secret|token|credential|macaddress|username|pre.?shared|\bpin\b|wifikey|privatekey|publickey|psk|ssid(?:name)?$|host(?:name)?$|url|linklocal|e.?mail|serial|phone",re.I)
-SAFE_KEY=re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,45}$")
+# Response keys can themselves be user-defined device, account or share names.
+SUMMARY_FIELDS = frozenset("""
+    active enabled disabled status state mode type level protocol direction priority
+    account profiles threshold location interfaces devices rules list channels radios
+    ssids day days startTime endTime id deviceId connected connectivity ipv6Connectivity
+    switchMode connectionType networkType band security blocks advanced default
+    ipv4 ipv6 dhcp dns lan wan bridge router leaseTime subnet startIP endIP ipAddress
+    port ports startPort endPort externalPort internalPort serviceType services
+    usb printer printers folders shares clients servers groups filters categories
+    downstream upstream upload download bandwidth rate speed maxRules count
+    model modelName hardwareVersion softwareVersion firmwareVersion version uptime
+    wifi ethernet online available supported allowed blocked automatic success
+""".split())
 SAFE_ENUMS=frozenset("udp tcp both enabled disabled yes no connected disconnected auto manual always never high medium low bridge router up down on off ipv4 ipv6 allow block 2.4g 5g 6g".split())
 
 def list_reads(category=None):
@@ -76,8 +88,20 @@ def summarize_value(v,depth=0):
     if isinstance(v,list):
         return {"count":len(v),"sample_shape":summarize_value(v[0],depth+1) if v else None}
     if isinstance(v,dict):
-        return {k:summarize_value(x,depth+1) for k,x in list(v.items())[:80]
-                if isinstance(k,str) and SAFE_KEY.fullmatch(k) and not PRIVATE.search(k)}
+        if {"error", "failure", "errorCode"}.intersection(v) or v.get("errors") or v.get("success", True) is not True:
+            return {"format_unavailable": True}
+        summary = {}
+        omitted = 0
+        for key, value in v.items():
+            if not isinstance(key, str) or PRIVATE.search(key):
+                continue
+            if key not in SUMMARY_FIELDS:
+                omitted += 1
+                continue
+            summary[key] = summarize_value(value, depth + 1)
+        if omitted:
+            summary["omitted_field_count"] = omitted
+        return summary
     return {"type":"other"}
 
 def read_panel(request, operation, *, firmware=None, username=None, account_type=None, rule_id=None):
@@ -599,9 +623,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = summarize_value(data)
             else:
                 panels[operation] = read_panel(request, operation)["settings"]
-                check_format = operation in docsis.PANELS or operation in audit.RULE_TABLES or operation in (
-                    "open_sync_get", "physical_interfaces_get", "reboot_schedule_get", "firmware_get")
-                if check_format and panels[operation].get("format_unavailable"):
+                if panels[operation].get("format_unavailable"):
                     unavailable.append(operation)
         except RuntimeError:
             unavailable.append(operation)

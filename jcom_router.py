@@ -583,7 +583,7 @@ SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を�
           "port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
           "restart_interfaces": {"type": "array", "items": {"type": "integer", "enum": [0, 1, 2]},
                                  "minItems": 1, "maxItems": 3, "uniqueItems": True,
-                                 "description": "ADVANCED_SETTINGの選択帯域とSSIDの影響確認専用。再起動なし"},
+                                 "description": "ADVANCED_SETTINGの選択帯域・SSIDの設定と帯域別の接続行数を照会。再起動なし"},
           "remote_source": {"type": "string", "description": "REMOTE_ACCESSの許可元と照合する単一IPv4またはIPv6。外部接続なし"},
           "current_destination": {"type": "boolean", "const": True, "description": "DMZの現在の有効な転送先と接続端末・予約を照合"},
           "wps_readiness": {"type": "boolean", "const": True, "description": "PRIMARYWIRELESSでWPSボタン開始条件を帯域別に照合"},

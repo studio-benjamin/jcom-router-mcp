@@ -91,6 +91,12 @@ class Tests(MockRouterCase):
         self.data["/wifi/2/radio"] = dict(RADIO, active=False)
         self.data["/wifi/2/ssid"] = [*SSIDS, dict(type="guest", index=2, active=True, name="private-label"),
                                      dict(type="guest", index=3, active=False)]
+        device = dict(connected=True, interface="2.4g", networkType="PRIMARY", name="private-label")
+        self.data["/gateway/devices"] = [
+            device, dict(device, connected=False), dict(device, interface="eth"),
+            dict(device, interface="6g", networkType="guest"), dict(device, interface="5g"),
+            dict(device, networkType="private-label"), dict(device, interface="5gl"),
+            dict(device, connected=1), dict(device, errorCode=1)]
         args = ["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "0", "2"]
         code, report = self.launch(args)
         self.assertEqual(code, 0)
@@ -100,12 +106,30 @@ class Tests(MockRouterCase):
         self.assertTrue(rejected["isError"])
         impact = report["panels"]["restart_impact"]
         self.assertFalse(impact["all_selected"] or impact["can_apply"] or impact["write_attempted"])
+        self.assertEqual(impact["connected_rows"], {
+            "selected": [dict(interface_id=0, primary=1, guest=0, unknown=1),
+                         dict(interface_id=2, primary=0, guest=1, unknown=0)],
+            "unmatched_connected": 1, "unknown_status": 2})
+        self.assertEqual(self.calls.count(("GET", "/gateway/devices")), 2)
+        self.assertNotIn("private-label", str(report))
         self.assertEqual(impact["unselected_interface_ids"], [1])
         self.assertEqual([row["band"] for row in impact["targets"]], ["2.4g", "6g"])
         self.assertEqual(impact["targets"][1]["active_guest_indices"], [2])
         self.assertFalse(impact["targets"][1]["active"])
         self.assertTrue(impact["targets"][1]["primary_active"])
         self.assertNotIn("preview_id", str(report))
+        self.assertFalse(self.writes)
+
+    def test_client_list_unavailable_is_not_zero(self):
+        args = ["screen", "ADVANCED_SETTING", *ROUTER, "--restart-interfaces", "1"]
+        for invalid in ({"error": "private-label"}, None):
+            self.data["/gateway/devices"] = invalid
+            impact = self.launch(args)[1]["panels"]["restart_impact"]
+            self.assertIsNone(impact["connected_rows"])
+            self.assertEqual(impact["targets"][0]["band"], "5g")
+        self.data["/gateway/devices"] = []
+        rows = self.launch(args)[1]["panels"]["restart_impact"]["connected_rows"]
+        self.assertEqual(rows["selected"], [dict(interface_id=1, primary=0, guest=0, unknown=0)])
         self.assertFalse(self.writes)
 
     def test_impact_all_and_unavailable(self):

@@ -1051,9 +1051,11 @@ python3 jcom_router.py preview-setting restart_wifi_all --router 192.168.1.1
 
 複数帯域を選んで影響だけを調べる場合は、CLIで `python3 jcom_router.py screen ADVANCED_SETTING --router 192.168.1.1 --restart-interfaces 0 2`、MCPでは `read_router_screen` に `{"screen":"ADVANCED_SETTING","restart_interfaces":[0,2]}` を指定します。例は3帯域の機器で先頭と3番目を選択します。実際の帯域番号は機器の一覧で確認してください。
 
-`panels.restart_impact.targets` には各帯域の有効状態、メインSSIDの設定上の有効状態、有効なゲストSSID番号、その他のSSID件数を返します。SSID名やパスワードは表示しません。`unselected_interface_ids` は選択外の番号です。帯域自体が無効な場合もSSIDの保存設定を表示します。接続台数や復旧の可否は分かりません。WPS受付中、対象帯域がない場合、状態を確認できない場合は `unavailable` に `restart_impact` が入ります。
+`panels.restart_impact.targets` には各帯域の有効状態、メインSSIDの設定上の有効状態、有効なゲストSSID番号、その他のSSID件数を返します。SSID名やパスワードは表示しません。`unselected_interface_ids` は選択外の番号です。帯域自体が無効な場合もSSIDの保存設定を表示します。実際の切断や復旧は判定できません。WPS受付中、対象帯域がない場合、状態を確認できない場合は `unavailable` に `restart_impact` が入ります。
 
 この照会は再起動要求を送らず、承認用IDも発行しません。管理画面には選択された帯域ごとに要求を送る処理があります。`restartIfList` の一括送信形式は未確認です。
+
+この照会では端末一覧も1回取得します。`panels.restart_impact.connected_rows.selected` は選択した帯域ごとに接続中の行数をメイン（`primary`）、ゲスト（`guest`）、種別不明（`unknown`）に分けます。帯域名は完全一致で照合します。例えば `5gl` と `5gh` は `5g` に合算しません。一覧全体で有線と判定できず、どの帯域とも一致しない接続行は `unmatched_connected`、接続状態が不明な行は `unknown_status` に示します。端末一覧を取得できない場合は `connected_rows` が `null` になります。端末名・アドレスは返しません。
 
 単一帯域・全帯域のプレビューでも `after_proposed.restart_interfaces` に対象ごとの無線の有効状態（`active`）、メインSSIDの有効状態（`primary_active`）、有効なゲスト番号（`active_guest_indices`）、その他のSSID数（`other_ssid_count`）を表示します。これらは保存設定で、接続中の端末数や再接続の可否は分かりません。対象の番号0がメインSSIDであることと有効状態を確認できない場合は承認に進めません。
 

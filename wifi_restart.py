@@ -1,4 +1,5 @@
 """Standalone radio restart requests, never chained to a configuration change."""
+from connected_devices import summarize_connections
 import operation_mode
 from state_snapshot import snapshot
 from wireless import air_mode_summary, interfaces, guests, valid_record
@@ -56,6 +57,26 @@ def ssid_impact(overview, lists, indices):
     return targets
 
 
+def _connected_rows(request, catalog, overview, targets):
+    try:
+        rows = request(catalog["devices_list"]["path"], auth=True, allow_list=True)
+    except (RuntimeError, ValueError):
+        return None
+    summary = summarize_connections(rows)
+    if summary.get("format_unavailable"):
+        return None
+    groups = summary["connected_by_network"]
+    by_band = {}
+    for radio in overview:
+        band = radio["band"]
+        by_band[band] = {kind: groups.get(f"{kind}_{band}", 0) for kind in ("primary", "guest", "unknown")}
+    matched = sum(sum(counts.values()) for counts in by_band.values())
+    return {"selected": [{"interface_id": target["interface_id"], **by_band[target["band"]]}
+                         for target in targets],
+            "unmatched_connected": summary["connected"] - groups.get("wired", 0) - matched,
+            "unknown_status": summary["unknown_status"]}
+
+
 def selection_impact(request, catalog, indices):
     """Read-only projection of individually selected radios, never a batch action."""
     lists = []
@@ -63,9 +84,10 @@ def selection_impact(request, catalog, indices):
     targets = ssid_impact(overview, lists, indices)
     return {"targets": targets, "unselected_interface_ids": [
                 row["interface_id"] for row in overview if row["interface_id"] not in indices],
+            "connected_rows": _connected_rows(request, catalog, overview, targets),
             "all_selected": len(targets) == len(overview),
             "write_attempted": False, "can_apply": False,
-            "note": "選択帯域の設定上の有効状態です。接続台数や復旧は判定できません。再起動は行いません。"}
+            "note": "接続中の一覧行を帯域名の完全一致で集計します。実際の切断や復旧は判定できません。再起動は行いません。"}
 
 
 def preview(request, catalog, change, capture):

@@ -213,6 +213,26 @@ class TemporaryTests(MockRouterCase):
         self.assertFalse(self.calls)
         self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"] * 5)
 
+    def test_cli_gateway_change_stops_before_write(self):
+        original = ("192.168.1.2", SERVICES[0], "mock")
+        for changed in (("192.168.1.3", SERVICES[0], "mock"),
+                        ("192.168.1.2", SERVICES[1], "mock"),
+                        ("192.168.1.2", SERVICES[0], "other")):
+            for args, entry in ((ADD, Fault(714)), (REMOVE, own())):
+                self.discovery.side_effect = [original, changed]
+                self.send.side_effect = [entry]
+                self.assertEqual(self.launch(args + FLAGS)[0], 1)
+        self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"] * 6)
+
+    def test_cli_expiry_during_confirmation_and_recheck(self):
+        for times in ([0, 60], [0, 5, 60], [0, 5, 59, 60]):
+            for args, entries in ((ADD, [Fault(714), Fault(714)]), (REMOVE, [own(), own("220")])):
+                self.send.reset_mock()
+                self.send.side_effect = entries
+                with patch("jcom_router.time.monotonic", side_effect=times):
+                    self.assertEqual(self.launch(args + FLAGS)[0], 1)
+                self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"] * (2 if len(times) == 4 else 1))
+
     def test_mcp_gateway_changed(self):
         self.discovery.side_effect = [("192.168.1.2", SERVICES[0], "mock"),
                                       ("192.168.1.2", SERVICES[0], "other")]

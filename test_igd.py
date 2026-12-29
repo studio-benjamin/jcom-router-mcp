@@ -46,10 +46,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(x.add_mapping(55000,"UDP",55000,300)["remaining_seconds"],298)
         x.send.assert_called_once()
     def test_rollback_lease_zero(self):
-        x=router([None,mapping(0),None])
+        x=router([None,mapping(0),mapping(0),None])
         with self.assertRaisesRegex(RuntimeError,"取り消し"):
             x.add_mapping(55000,"UDP",55000,300)
         self.assertEqual([c.args[0] for c in x.send.call_args_list],["AddPortMapping","DeletePortMapping"])
+    def test_rollback_rechecks_target_and_deadline(self):
+        for replacement in (mapping(0, "other"), mapping(100), None, RuntimeError("timeout")):
+            x = router([None, mapping(0), replacement])
+            with self.assertRaisesRegex(RuntimeError, "無期限"):
+                x.add_mapping(55000, "UDP", 55000, 300)
+            self.assertEqual([c.args[0] for c in x.send.call_args_list], ["AddPortMapping"])
+        x = router([None, mapping(0), mapping(0)])
+        with unittest.mock.patch("igd.time.monotonic", side_effect=[59, 60]):
+            with self.assertRaisesRegex(RuntimeError, "無期限"):
+                x.add_mapping(55000, "UDP", 55000, 300, deadline=60)
+        x.send.assert_called_once()
+
     def test_no_overwrite_or_foreign_delete(self):
         x=router([mapping(300,"someone-else"),mapping(300,"someone-else")])
         with self.assertRaises(RuntimeError): x.add_mapping(55000,"UDP",55000,300)

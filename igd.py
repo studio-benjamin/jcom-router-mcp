@@ -166,7 +166,7 @@ class IGD:
                     reported_lease_seconds=int(lease), reports_permanent=int(lease) == 0)
 
     @staticmethod
-    def _check_deadline(deadline):
+    def check_deadline(deadline):
         if deadline is not None and time.monotonic() >= deadline:
             raise ValueError("期限付き転送の確認期限が切れました。")
 
@@ -178,14 +178,17 @@ class IGD:
         args = self.fields(port,protocol)
         args.update({"NewInternalPort":internal_port,"NewInternalClient":self.local,"NewEnabled":1,
                      "NewPortMappingDescription":f"jcom-router-mcp-{protocol}-{port}","NewLeaseDuration":seconds})
-        self._check_deadline(deadline)
+        self.check_deadline(deadline)
         current = self._send_and_read("AddPortMapping", args, port, protocol)
         if (not current["mapping_exists"] or not current["targets_this_host"]
                 or current["internal_port"] != internal_port or not current["matches_tool_label"]):
             raise RuntimeError("追加後のルールを確認できません。再実行せず設定をご確認ください。")
         lease = current["reported_lease_seconds"]
         if not 0 < lease <= seconds:
-            self._delete_and_check(port, protocol)
+            try:
+                self.remove_own_mapping(port, protocol, expected=current, deadline=deadline)
+            except (RuntimeError, ValueError):
+                raise RuntimeError("期限付き転送の取り消しを確認できません。無期限に残る可能性があります。再送せず管理画面で確認してください。") from None
             raise RuntimeError("この機器では期限付きポート転送を確認できないため、追加は取り消しました。")
         if not current["enabled"]:
             raise RuntimeError("追加後のルールが無効です。再送せず管理画面で確認してください。")
@@ -229,6 +232,6 @@ class IGD:
             lease = current["reported_lease_seconds"]
             if lease > expected["reported_lease_seconds"] or current != dict(expected, reported_lease_seconds=lease):
                 raise RuntimeError("確認後に転送内容が変わったため、削除しません。")
-        self._check_deadline(deadline)
+        self.check_deadline(deadline)
         self._delete_and_check(port, protocol)
         return {"changes_applied": True, "mapping_exists": False, "verified": True}

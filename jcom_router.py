@@ -8,6 +8,7 @@ import ipaddress
 import json
 import sys
 import subprocess
+import time
 import urllib.error
 import urllib.request
 import warnings
@@ -922,10 +923,17 @@ def temporary_preview(router, change):
     if adding:
         preview["after_proposed"].update(internal_port=internal, seconds=seconds,
                                          targets_this_host=True)
-        preview["warnings"] = ["実行端末のサービスを外部に公開します。期限が守られず無期限に残る可能性があります。"]
+        preview["warnings"] = ["実行端末のサービスを外部に公開します。期限が0または指定を超えた場合は対象を再照合して取り消します。確認できないと無期限に残る可能性があります。"]
     else:
         preview["warnings"] = ["転送先と識別名の一致だけでは作成者を証明できません。転送中の通信が切れる可能性があります。"]
     return preview, igd
+
+
+def recheck_igd(router, identity):
+    igd = IGD(router.gateway, router.opener)
+    if identity != (igd.local, igd.service, igd.control):
+        raise ValueError("UPnPの接続先が変わったため、変更を中止しました。")
+    return igd
 
 
 def apply_temporary(igd, change, before, deadline, *, confirm=False):
@@ -944,13 +952,18 @@ def temporary_cli(args):
     preview, igd = temporary_preview(router, change)
     if not (args.command == "apply-upnp" and args.enable_temporary_forwarding and args.confirm):
         return preview
+    deadline = time.monotonic() + 60
+    identity = (igd.local, igd.service, igd.control)
     username, password = prompt_credentials()
     router.diagnostics(username, password, temporary=True)
+    IGD.check_deadline(deadline)
+    print("初回照合から60秒以内に送信できない場合は中止します。", file=sys.stderr)
     print(json.dumps(preview, indent=2, ensure_ascii=False), file=sys.stderr)
     print("この差分を送信する場合のみ APPLY と入力してください。", file=sys.stderr)
     if input().strip() != "APPLY":
         raise ValueError("期限付き転送の変更を中止しました。")
-    return apply_temporary(igd, change, preview["before"], None, confirm=True)
+    IGD.check_deadline(deadline)
+    return apply_temporary(recheck_igd(router, identity), change, preview["before"], deadline, confirm=True)
 
 
 def main():
@@ -1242,10 +1255,7 @@ def main():
                     raise ValueError("期限付き転送の操作がプレビューと一致しません。")
                 router.diagnostics(args.keychain_account, keychain_password(args.keychain_account, args.keychain_service),
                                    temporary=True)
-                igd = IGD(router.gateway, router.opener)
-                if identity != (igd.local, igd.service, igd.control):
-                    raise ValueError("UPnPの接続先が変わったため、変更を中止しました。")
-                return apply_temporary(igd, change, before, deadline, confirm=True)
+                return apply_temporary(recheck_igd(router, identity), change, before, deadline, confirm=True)
 
             writers={}
             if temporary:

@@ -11,6 +11,7 @@ import ddns
 import ssid_access
 import wps
 import channel_usage
+import wifi_restart
 import connected_devices
 import dmz
 import screen_queries
@@ -43,6 +44,7 @@ READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))
 READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
+READS.update(dict.fromkeys(wifi_restart.ACTIONS, "interface_get"))
 READS[channel_usage.ACTION] = "interface_get"
 READS.update(dict.fromkeys(ssid_access.FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wireless.RADIO_FIELDS, "interface_get"))
@@ -89,6 +91,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         return connected_devices.preview(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in wps.ACTIONS:
         return wps.preview(request, CATALOG, change, capture)
+    if kind in wifi_restart.ACTIONS:
+        return wifi_restart.preview(request, CATALOG, change, capture)
     if kind == channel_usage.ACTION:
         return channel_usage.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in wireless.RADIO_FIELDS:

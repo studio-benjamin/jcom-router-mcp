@@ -18,6 +18,7 @@ import ddns
 import ssid_access
 import wps
 import channel_usage
+import wifi_restart
 import connected_devices
 import dmz
 import network_options
@@ -86,7 +87,7 @@ def _setting_plan(change, data):
     kind = change["kind"]
     if kind in wps.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["wps_get"]["path"], data["original"], {}, data["identity"])
-    if kind == channel_usage.ACTION:
+    if kind == channel_usage.ACTION or kind in wifi_restart.ACTIONS:
         return Plan(data["endpoint"], "POST", {}, CATALOG["interface_get"]["path"], data["original"], {}, [])
     if kind in link_diagnostics.ACTIONS:
         return Plan(data["endpoint"], "POST", data["body"], link_diagnostics.WAN, data["original"], {}, [])
@@ -209,7 +210,7 @@ class ChangeSession:
         if approved is None:
             ticket = secrets.token_hex(16)
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
-            if change["kind"] == link_diagnostics.STOP:
+            if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS):
                 ttl = 30
             self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(plan))
             return dict(result, preview_id=ticket, expires_in_seconds=ttl)
@@ -222,6 +223,8 @@ class ChangeSession:
             return wps.execute(request, plan, result)
         if change["kind"] == firmware_settings.CHECK:
             return firmware_settings.check(request, plan, result)
+        if change["kind"] in wifi_restart.ACTIONS:
+            return wifi_restart.execute(request, CATALOG, plan, result)
         if change["kind"] == channel_usage.ACTION:
             return channel_usage.execute(request, plan, result)
         if change["kind"] in link_diagnostics.ACTIONS:

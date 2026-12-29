@@ -14,6 +14,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - SSID別ルール削除は管理画面で対象を照合し、接続遮断や許可範囲拡大の影響を説明して個別承認を得る。単独削除は `delete_ssid_access_rule` に `rule_id`、全削除は `clear_ssid_access_rules` に `clear_rule_count` を指定し、どちらも `interface_id` と `ssid_index` が必要。有効な許可リストの最後の1件は削除不可。全削除はアクセス制御が既に無効で指定件数が一致する場合に限る。実機書込未検証。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - WPSは `PRIMARYWIRELESS` の `wps_get` を確認する。`start_wps_button` は周辺の意図しない端末が接続するリスク、`cancel_wps_button` は他の受付への影響を伝え、個別に明示承認を得る。取消の承認期限は残り時間まで。PINは求めない。受付状態から目的の端末の接続成功を断定しない。実機未検証。
+- Wi-Fi再起動は設定変更と別に扱う。単一帯域は `restart_wifi_interface` に `interface_id` を指定し、全帯域は `restart_wifi_all` を使う。切断の可能性と対象を示し、有線接続を推奨する。WPS受付中は実行せず、30秒以内の個別承認がある場合に限る。実機未検証。応答や設定の一致から復旧を断定せず、再送しない。
 - 無線チャネルの既存結果は `read_router_screen` の `ADVANCED_SETTING` に `interface_id` を指定して確認する。件数から混雑度を断定しない。新規測定の `measure_wifi_channels` は通信への影響を説明し、明示承認後だけ要求する。共有結果の鮮度は不明。拒否・結果不明時は再送しない。
 - 無線詳細は `ADVANCED_SETTING` で帯域と番号を照合する。`set_radio_active`、`set_radio_wmm`、`set_radio_beamforming`、`set_radio_mumimo` は有効切替、`set_radio_beacon` と `set_radio_dtim` は間隔変更。帯域内の全SSIDへの影響と切断リスクを伝える。実機書き込みは未検証。再起動要求は送らず、設定の読み戻しだけで電波への反映を断定しない。
 - 無線の基本設定は `set_radio_channel`、`set_radio_bandwidth`、`set_radio_output_power`、`set_radio_wireless_mode`、`set_radio_sideband`、`set_radio_protection`。固定チャネルを `available_channels` と照合する。チャネルと帯域幅は文字列で指定し、連動する帯域幅・拡張方向・802.11n保護の変化も承認前に提示する。

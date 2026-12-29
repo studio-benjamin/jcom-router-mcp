@@ -38,6 +38,77 @@ class Tests(MockRouterCase):
         self.assertNotIn("new-private", str((first, last)))
         return first, last
 
+    def live_setup(self, **flags):
+        row = dict(MAIN, active=True, **flags)
+        self.data.update({PATH: [row], TARGET: row, "/wifi/0/radio": {"active": True}})
+        return row
+
+    @patch.dict(os.environ, JCOM_PRIMARY_SSID="new-private")
+    def test_active_rename_no_restart(self):
+        self.live_setup()
+        expected = self.expect(active=True, name="new-private")
+        first, last = self.perform(dict(NAME, kind="rename_active_primary_wifi"))
+        self.assertNotIn(MAIN["name"], str((first, last)))
+        preview = json.loads(first["content"][0]["text"])
+        self.assertEqual(preview["after_proposed"], {"active": True, "name_changed": True})
+        self.assertEqual(preview["expires_in_seconds"], 30)
+        result = json.loads(last["content"][0]["text"])
+        self.assertTrue(result["changes_applied"])
+        self.assertFalse(result["restart_requested"])
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+
+    def test_active_visibility_cli_requires_separate_flag(self):
+        self.live_setup(hiddenSSID=True)
+        expected = self.expect(active=True)
+        kind = "set_active_primary_hidden"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", "--active", "off"]
+        code, preview = self.launch(args)
+        self.assertEqual(code, 0)
+        self.assertIn("第三者", str(preview["warnings"]))
+        for flags in ([FLAG, HIDDEN["kind"]], [FLAG, kind, "--http"], []):
+            self.assertNotEqual(self.launch(args + [ENABLE, "--confirm", *flags])[0], 0)
+        self.assertFalse(self.writes)
+        self.assertEqual(self.launch(args + [ENABLE, "--confirm", FLAG, kind])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+
+    def test_active_isolation(self):
+        self.live_setup()
+        expected = self.expect(active=True, APIsolate=True)
+        _, last = self.perform(dict(NAME, kind="isolate_active_primary"))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(expected, security={"type": "NONE"}))])
+
+    def test_active_internet_only_partial_readback(self):
+        self.live_setup()
+        self.expect(active=True, internetOnly=True)
+        first, last = self.perform(dict(NAME, kind="restrict_active_primary_to_internet"))
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"],
+                         dict(active=True, internetOnly=True, APIsolate=True))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, dict(MAIN, active=True, APIsolate=True,
+                                                             internetOnly=True, security={"type": "NONE"}))])
+
+    def test_active_settings_guards(self):
+        change = dict(NAME, kind="isolate_active_primary")
+        self.assertTrue(self.perform(change)[0]["isError"])
+        self.live_setup(security={"type": "WPA2-PSK"})
+        self.assertTrue(self.perform(change)[0]["isError"])
+        self.live_setup()
+        self.assertTrue(self.perform(dict(change, active=False))[0]["isError"])
+        for path, value in (("/wifi/0/radio", {"active": False}), (STEERING, {"active": True}),
+                            ("/wifi/wps", {"status": "In Progress"}), (TARGET + "/accessControl", dict(EMPTY, active=True))):
+            with patch.dict(self.data, {path: value}):
+                self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_active_radio_changed_before_approval(self):
+        self.live_setup()
+        self.stale["/wifi/0/radio"] = {"active": True, "channel": 6}
+        first, last = self.perform(dict(NAME, kind="isolate_active_primary"))
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_hidden(self):
         first, last = self.perform()
         self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)

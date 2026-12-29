@@ -16,6 +16,13 @@ FLAGS = {"set_primary_hidden": "hiddenSSID", "set_primary_isolation": "APIsolate
 FIELDS = {RENAME: ("interface_id",), **dict.fromkeys(FLAGS, ("interface_id", "active"))}
 
 
+LIVE_RENAME = "rename_active_primary_wifi"
+LIVE_HIDDEN = "set_active_primary_hidden"
+RESTRICT = {"isolate_active_primary": "APIsolate", "restrict_active_primary_to_internet": "internetOnly"}
+LIVE = (LIVE_RENAME, LIVE_HIDDEN, *RESTRICT)
+FIELDS.update(dict.fromkeys(LIVE, ("interface_id",)))
+FIELDS[LIVE_HIDDEN] = ("interface_id", "active")
+
 SHARED_RENAME = "rename_shared_wifi"
 SHARED_SWITCHES = {"isolate_shared_wifi": ("APIsolate", True),
                    "restrict_shared_wifi_to_internet": ("internetOnly", True),
@@ -113,7 +120,7 @@ def preview_shared(request, catalog, kind, capture):
                 "認証なしの状態は変わりません。再起動は要求せず、実際の通信制限は確認しません。"])
 
 
-def _read(request, catalog, index):
+def _read(request, catalog, index, *, live):
     def get(path):
         data = request(path, auth=True)
         _check(data)
@@ -144,7 +151,7 @@ def _read(request, catalog, index):
     summary = next(row for row in lists[index] if row["index"] == 0)
     if (not REQUIRED <= detail.keys() <= REQUIRED | OPTIONAL or detail["type"] != "primary"
             or type(detail["index"]) is not int or detail["index"] != 0
-            or summary.get("active") is not False or detail["active"] is not False
+            or summary.get("active") is not live or detail["active"] is not live
             or not isinstance(detail["name"], str) or not detail["name"].strip()
             or summary.get("name") != detail["name"] or not _matches(summary, detail)
             or detail["security"] != {"type": "NONE", "personal": None, "enterprise": None}
@@ -153,24 +160,38 @@ def _read(request, catalog, index):
             or any(k in detail and type(detail[k]) is not bool for k in ("webUIAccess", "accessControl"))
             or ("macAddress" in detail and not isinstance(detail["macAddress"], str))
             or detail.get("accessControl") or access["active"] or access["rule_count"]):
-        raise ValueError("停止中で認証情報・アクセス制御のないメインSSIDを確認できません。")
-    return dict(bands=bands, mode=mode, pairing=pairing, steering=steering, lists=lists, detail=detail, acl=acl)
+        raise ValueError("メインSSIDの有効状態、認証情報とアクセス制御の有無を照合できません。")
+    radio = None
+    if live:
+        radio = get(f"/wifi/{index}/radio")
+        if radio.get("active") is not True or (detail["internetOnly"] and not detail["APIsolate"]):
+            raise ValueError("対象の無線帯域が停止中か、端末間分離の状態が不整合です。")
+    return dict(bands=bands, mode=mode, pairing=pairing, steering=steering, lists=lists, detail=detail, acl=acl, radio=radio)
 
 
 def preview(request, catalog, change, capture):
     index, kind = change["interface_id"], change["kind"]
-    state = _read(request, catalog, index)
-    before = dict(interface_id=index, band=state["bands"][index], ssid_index=0, active=False)
-    after = dict(active=False)
-    if kind == RENAME:
+    live = kind in LIVE
+    state = _read(request, catalog, index, live=live)
+    before = dict(interface_id=index, band=state["bands"][index], ssid_index=0, active=live)
+    after = dict(active=live)
+    if kind in (RENAME, LIVE_RENAME):
         value = _new_name(state["lists"], "JCOM_PRIMARY_SSID")
         edits = {"name": value}
         after["name_changed"] = True
         warning = "新しいSSID名はローカル環境で確認してください。"
     else:
-        edits, warning = profile_switch(state["detail"], FLAGS[kind], change["active"])
+        if kind in RESTRICT:
+            edits, warning = profile_switch(state["detail"], RESTRICT[kind], True)
+        else:
+            key = "hiddenSSID" if kind == LIVE_HIDDEN else FLAGS[kind]
+            edits, warning = profile_switch(state["detail"], key, change["active"])
+            if live and not change["active"]:
+                warning += "認証なしのSSID名が周囲に表示され、第三者が接続する可能性があります。"
         before.update({field: state["detail"][field] for field in edits})
         after.update(edits)
+    impact = ("認証なしのメインSSIDは有効なままです。通信断や再接続に備えて、有線の管理経路を確保してください。"
+              if live else "メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。")
     if capture is not None:
         expected = deepcopy(state)
         expected["detail"].update(edits)
@@ -180,7 +201,7 @@ def preview(request, catalog, change, capture):
                        original=snapshot(state), expected=snapshot(expected))
     return dict(kind=kind, status="preview_only", before=before, after_proposed=after,
                 changes_applied=False, write_attempted=False, can_apply=False, write_verified_on_device=False,
-                warnings=[warning, "メインSSIDは無効のままです。非表示や端末間分離は認証の代わりにはなりません。",
+                warnings=[warning, impact,
                           "Wi-Fi再起動要求は送りません。読み戻しが一致しても運用時の反映は未確認です。"])
 
 
@@ -199,7 +220,7 @@ def execute(request, catalog, plan, result, body):
         if result["kind"] in SHARED:
             actual = _shared_state(request, catalog)
         else:
-            actual = _read(request, catalog, result["before"]["interface_id"])
+            actual = _read(request, catalog, result["before"]["interface_id"], live=result["kind"] in LIVE)
         result["settings_match"] = snapshot(actual) == plan.expected
     except (ValueError, RuntimeError, RecursionError):
         pass

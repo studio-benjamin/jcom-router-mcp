@@ -276,9 +276,19 @@ class SteeringTests(MockRouterCase):
         self.assertEqual(report["panels"]["ssid_bandsteering_get"],
                          dict(active=True, security="WPA2-PSK", hiddenSSID=False))
         self.assertEqual([row["steering_match"] for row in report["panels"]["ssid_get"]],
-                         [dict(ssid_name=v, security_type=v) for v in (True, False, None)])
+                         [dict(ssid_name=v, security_type=v, hiddenSSID=None) for v in (True, False, None)])
         for path in ("/wifi/bandsteering", "/wifi/0/ssid/0", "/wifi/1/ssid/0", "/wifi/2/ssid/0"):
             self.assertEqual(self.calls.count(("GET", path)), 1)
+        self.assertFalse(self.writes)
+
+    def test_shared_visibility_and_isolation_comparison(self):
+        self.data["/wifi/bandsteering"].update(active=False, APIsolate=True, internetOnly=False)
+        self.data["/wifi/0/ssid/0"].update(hiddenSSID=True, APIsolate=True, internetOnly=0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="PRIMARYWIRELESS")))
+        match = json.loads(reply["content"][0]["text"])["panels"]["ssid_get"][0]["steering_match"]
+        self.assertIs(match["hiddenSSID"], False)
+        self.assertIs(match["APIsolate"], True)
+        self.assertIsNone(match["internetOnly"])
         self.assertFalse(self.writes)
 
     def test_disabled_profile_mcp(self):

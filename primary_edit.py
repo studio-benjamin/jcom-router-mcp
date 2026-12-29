@@ -58,7 +58,7 @@ def _shared_state(request, catalog, kind, *, readback=False):
     required = {"active", "name", "security", "hiddenSSID", "APIsolate", "internetOnly"}
     enabling = kind == ENABLE_STEERING
     expected_active = not enabling or readback
-    protected = not readback and not enabling and protected_profile(profile)
+    protected = not readback and protected_profile(profile)
     if (set(profile) != required or profile["active"] is not expected_active or not (protected or _open_profile(profile))
             or not isinstance(profile["name"], str) or not profile["name"].strip()
             or any(type(profile[k]) is not bool for k in ("hiddenSSID", "APIsolate", "internetOnly"))
@@ -150,6 +150,8 @@ def preview_shared(request, catalog, kind, capture):
             warning = ("非表示にしても認証の代わりにはなりません。端末の再設定が必要になる場合があります。"
                        if value else "認証なしのSSID名が周囲の端末に表示され、第三者が接続する可能性があります。")
     if profile["security"]["type"] != "NONE":
+        if kind == ENABLE_STEERING:
+            warning += "パスワードやRADIUS共有鍵の一致は未確認です。"
         if kind == "show_shared_wifi":
             warning = "両帯域のSSID名が周囲の端末に表示されます。"
         return review_only(kind, before, after, profile["security"]["type"], warning)

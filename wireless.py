@@ -381,6 +381,9 @@ def _compare_steering(profile, detail, value):
     if shared["security"] is not None and value["security"] is not None:
         same_security = shared["security"] == value["security"]
     value["steering_match"] = {"ssid_name": same_name, "security_type": same_security}
+    for key in ("hiddenSSID", "APIsolate", "internetOnly"):
+        if key in shared or key in value:
+            value["steering_match"][key] = shared[key] == value[key] if key in shared and key in value else None
     if "encryption" in shared and "encryption" in value:
         value["steering_match"]["encryption"] = shared["encryption"] == value["encryption"]
     if "radius" in shared and "radius" in value:

@@ -573,7 +573,7 @@ class SharedTests(MockRouterCase):
         self.assertNotIn("private", str(plan))
         self.assertFalse(self.writes)
 
-    def test_protected_shared_mismatch_and_enable_rejected(self):
+    def test_protected_shared_mismatch_and_unknown_web_access_rejected(self):
         self.protected_shared()
         path = "/wifi/1/ssid"
         for extra in (dict(hiddenSSID=True), dict(security=self.profile["security"]),
@@ -581,6 +581,7 @@ class SharedTests(MockRouterCase):
             detail = dict(self.data[path][0], **extra)
             with patch.dict(self.data, {path: [detail], path + "/0": detail}):
                 self.assertTrue(self.shared_change(self.isolate)[0]["isError"])
+        self.data["/wifi/0/ssid/0/accessControl"] = EMPTY
         self.data[STEERING]["active"] = False
         self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
         self.assertFalse(self.writes)
@@ -589,6 +590,43 @@ class SharedTests(MockRouterCase):
         self.prepare_release(False)
         self.after[STEERING] = self.data[STEERING]
         self.data[STEERING] = dict(self.data[STEERING], active=False)
+
+    def prepare_protected_steering(self, security):
+        self.prepare_steering()
+        self.data[STEERING]["security"] = security
+        for index in range(2):
+            path = f"/wifi/{index}/ssid"
+            detail = dict(self.data[path][0], security=security)
+            self.data.update({path: [detail], path + "/0": detail})
+
+    def test_protected_steering_review_only_cli_mcp(self):
+        kind = "enable_band_steering"
+        personal = dict(type="WPA3-SAE", personal=dict(encryption="AES", password="private-session"))
+        for security in (personal, enterprise()):
+            self.prepare_protected_steering(security)
+            first, last = self.shared_change(kind)
+            self.assertTrue(last["isError"])
+            plan = json.loads(first["content"][0]["text"])
+            code, cli = self.launch(["apply-setting", kind, *ROUTER, ENABLE, FLAG, kind, "--confirm"])
+            self.assertEqual(code, 1)
+            for result in (plan, cli):
+                self.assertEqual(result["status"], "review")
+                self.assertEqual(result["before"], dict(band_steering=False, security=security["type"]))
+                self.assertEqual(result["after_proposed"], dict(band_steering=True, security=security["type"]))
+                self.assertFalse(result["can_apply"] or result["write_attempted"])
+                for hidden in ("preview_id", "private", "192.0.2.", "1812"):
+                    self.assertNotIn(hidden, str(result))
+            self.assertFalse(self.writes)
+
+    def test_protected_steering_rejects_different_radius_or_control(self):
+        self.prepare_protected_steering(enterprise())
+        path = "/wifi/1/ssid"
+        row = dict(self.data[path][0], security=enterprise(port=1813))
+        with patch.dict(self.data, {path: [row], path + "/0": row}):
+            self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
+        self.data[path + "/0/accessControl"] = dict(EMPTY, active=True)
+        self.assertTrue(self.shared_change("enable_band_steering")[0]["isError"])
+        self.assertFalse(self.writes)
 
     def test_enable_steering_mcp(self):
         self.prepare_steering()

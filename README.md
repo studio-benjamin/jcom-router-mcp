@@ -775,7 +775,7 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 
 ### バンドステアリングの照合と共通設定（実機未検証）
 
-`screen PRIMARYWIRELESS` とMCPの `read_router_screen` では、`panels.ssid_bandsteering_get` にバンドステアリングの有効状態と取得できた共通設定を表示します。`panels.ssid_get` の各帯域の `steering_match` は、保存された共通設定とのSSID名（`ssid_name`）と認証方式（`security_type`）の一致を示します。比較できない項目は `null`、共通設定を取得できない場合は比較全体を省略します。無効時の差異は異常を意味しません。SSID名は表示せず、パスワードは比較しません。バンドステアリングの有効化は次の条件に限り実験対応しています。
+`screen PRIMARYWIRELESS` とMCPの `read_router_screen` では、`panels.ssid_bandsteering_get` にバンドステアリングの有効状態と取得できた共通設定を表示します。`panels.ssid_get` の各帯域の `steering_match` は、保存された共通設定とのSSID名（`ssid_name`）、認証方式（`security_type`）、非表示（`hiddenSSID`）、端末間分離（`APIsolate`）、インターネット専用（`internetOnly`）の一致を示します。片方だけにある表示・分離・インターネット専用設定は `null`、両方にない項目は省略します。共通設定を取得できない場合は比較全体を省略します。無効時の差異は異常を意味しません。SSID名は表示せず、パスワードは比較しません。バンドステアリングの有効化は次の条件に限り実験対応しています。
 
 `ssid_bandsteering_update` は共通設定の一部に限った実験対応です。保存済みの画面コードには4か所の呼び出しがあります。適用できるのは既に有効な2.4GHz・5GHzの2帯域で、共通設定と各メインSSIDが同名かつ認証なし（`NONE`）の場合だけです。**この操作のために認証を解除しないでください。** 認証付きの設定や未知の共通項目がある場合は送信しません。
 
@@ -783,7 +783,7 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 
 | CLIの `preview-setting` とMCPの `preview_router_setting` の操作名 | 変更内容 |
 |---|---|
-| `enable_band_steering` | 無効なバンドステアリングを有効化します。両帯域と共通設定で名前・認証なし・表示状態・分離・インターネット専用設定が一致し、両帯域で管理画面アクセスとアクセス制御が無効、アクセス制御ルールが0件の場合に限ります |
+| `enable_band_steering` | 無効なバンドステアリングの有効化を比較します。送信できるのは両帯域と共通設定で名前・認証なし・表示状態・分離・インターネット専用設定が一致し、両帯域で管理画面アクセスとアクセス制御が無効、アクセス制御ルールが0件の場合に限ります |
 | `rename_shared_wifi` | 両帯域の共通SSID名を変更します。端末の再接続が必要になる場合があります |
 | `hide_shared_wifi` | 共通SSID名を非表示にします。認証の代わりにはなりません |
 | `show_shared_wifi` | 共通SSID名を表示します。周囲の第三者が認証なしで接続する可能性があります |
@@ -791,6 +791,8 @@ CLIの比較例は `python3 jcom_router.py preview-setting isolate_active_primar
 | `restrict_shared_wifi_to_internet` | インターネット専用と端末間分離を有効にします |
 | `disable_shared_wifi_internet_only` | 端末間分離を維持してインターネット専用設定を解除します。第三者がLAN内の機器にアクセスできる可能性があります |
 | `disable_shared_wifi_isolation` | インターネット専用設定が無効のときだけ端末間分離を解除します。第三者が他の端末と通信できる可能性があります |
+
+認証付きのPersonal・Enterpriseでも、バンドステアリングが無効なときに `enable_band_steering` で有効化の変更案を確認できます。共通設定と両帯域の名前・認証方式・暗号化・非表示・端末間分離・インターネット専用設定の一致が必要です。EnterpriseではRADIUSサーバーとポートも照合します。両帯域で管理画面アクセスとアクセス制御が無効で、アクセス制御ルールがないことも確認します。パスワードや共有鍵は比較しません。**認証付きの場合は比較専用**で、明示承認を指定しても `status: review` を返し、承認IDの発行や設定送信は行いません。
 
 有効化の比較にはCLIで `preview-setting enable_band_steering`、MCPで `{"kind":"enable_band_steering"}` を使います。送信後は共通設定が有効になり、帯域別設定やアクセス制御が変化していないことを照合します。実際の帯域選択は未検証です。無効化は画面側で帯域ごとの追加書き込みを伴うため未対応です。
 

@@ -1,4 +1,4 @@
-"""Existing DDNS profile only. Never accept credentials from CLI or MCP."""
+"""DDNS profile setup and updates. Never accept credentials from CLI or MCP."""
 import os
 import re
 
@@ -10,6 +10,8 @@ HOSTNAME = "set_ddns_hostname"
 TOKEN = "replace_ddns_token"
 CREDENTIALS = "replace_ddns_credentials"
 SWITCH = "switch_ddns_provider"
+INITIAL = "setup_ddns"
+KEYCHAIN_ACCOUNTS = {INITIAL: "setup", SWITCH: "switch", CREDENTIALS: "replacement"}
 STATUS = ("disconnected", "normal", "failed", "error", "duplicate_host", "unknown_host",
           "incorrect_user", "other")
 FIELDS = {"currentProvider", "hostname", "password", "token", "username"}
@@ -31,12 +33,18 @@ def _present(value):
             and not any(c in value for c in "*●•＊") and set(value.strip().lower()) != {"x"})
 
 
-def _state(data):
+def _form(data):
     describe(data)
     profile, providers = data.get("configuration"), data.get("supportingProvider")
     if (set(data) - {"active", "configuration", "supportingProvider", "result"}
             or not isinstance(profile, dict) or set(profile) != FIELDS or not isinstance(providers, list)):
         raise ValueError("DDNS設定を維持できる形式ではありません。")
+    return {k: data[k] for k in ("active", "configuration", "supportingProvider")}
+
+
+def _state(data):
+    state = _form(data)
+    profile, providers = state["configuration"], state["supportingProvider"]
     index = profile["currentProvider"]
     if (type(index) is not int or index not in range(4) or index >= len(providers)
             or not isinstance(providers[index], dict) or not _present(providers[index].get("name"))
@@ -47,8 +55,7 @@ def _state(data):
         value = profile[key]
         if (key in required or value not in (None, "")) and not _present(value):
             raise ValueError("DDNSの認証項目が不明またはマスクされているため中止しました。")
-    # Only connection status may change independently of the configuration.
-    return {k: data[k] for k in ("active", "configuration", "supportingProvider")}
+    return state
 
 
 def preview(request, path, change, capture):
@@ -180,6 +187,50 @@ def _provider_host(provider, index, target):
     return host
 
 
+def _new_profile(state, index, lookup):
+    profile, providers = state["configuration"], state["supportingProvider"]
+    host = _provider_host(providers[index], index, os.environ.get("JCOM_DDNS_NEW_TARGET", ""))
+    name = os.environ.get("JCOM_DDNS_NEW_PROVIDER_NAME")
+    if (providers[index]["name"] != name
+            or sum(isinstance(row, dict) and row.get("name") == name for row in providers) != 1):
+        raise ValueError("指定したサービス名を照合できません。")
+
+    # The provider selector resets every field. Do not clone old credentials.
+    proposed = dict(currentProvider=index, hostname=host, username="", password="", token=None)
+    if index in (0, 1):
+        user = os.environ.get("JCOM_DDNS_NEW_USER")
+        if not _present(user) or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,32}", user):
+            raise ValueError("登録先のDDNS利用者名を確認してください。")
+        proposed["username"] = user
+    if index != 3:
+        secret = lookup(index) if callable(lookup) else None
+        pattern = r"[A-Za-z0-9_-]{1,36}" if index == 2 else r"[!-~]{12,32}"
+        if (not _present(secret) or not re.fullmatch(pattern, secret)
+                or secret in (profile["password"], profile["token"], proposed["username"])):
+            raise ValueError("登録先専用の新しい認証情報を確認してください。")
+        proposed["token" if index == 2 else "password"] = secret
+    return proposed
+
+
+def preview_initial(request, path, capture, lookup):
+    data = request(path, auth=True)
+    state = _form(data)
+    profile = state["configuration"]
+    # The frontend defaults a negative provider to 3. Never infer a destination.
+    destination = os.environ.get("JCOM_DDNS_NEW_PROVIDER")
+    if (state["active"] or type(profile["currentProvider"]) is not int or profile["currentProvider"] >= 0
+            or any(profile[k] not in (None, "") for k in FIELDS - {"currentProvider"})
+            or destination not in ("0", "1", "2", "3") or int(destination) >= len(state["supportingProvider"])):
+        raise ValueError("無効で登録内容が空のDDNS設定と登録先の番号を確認してください。")
+    proposed = _new_profile(state, int(destination), lookup)
+    result = _preview_profile(INITIAL, data, state, path, capture, proposed,
+                              {"initial_setup": True},
+                              ["DDNSを有効にし、登録先へIPアドレスが通知される場合があります。",
+                               "事業者側のアカウント作成やDNS更新の成功は確認できません。"])
+    result["after_proposed"]["provider_index"] = proposed["currentProvider"]
+    return result
+
+
 def preview_switch(request, path, capture, lookup):
     data = request(path, auth=True)
     state = _state(data)
@@ -192,27 +243,9 @@ def preview_switch(request, path, capture, lookup):
         raise ValueError("有効なDDNSの現在と切替先のサービス番号を確認してください。")
     index = int(destination)
     current = _provider_host(providers[old], old, os.environ.get("JCOM_DDNS_TARGET", ""))
-    host = _provider_host(providers[index], index, os.environ.get("JCOM_DDNS_NEW_TARGET", ""))
-    name = os.environ.get("JCOM_DDNS_NEW_PROVIDER_NAME")
-    if (not profile["hostname"].isascii() or current.lower() != profile["hostname"].lower()
-            or providers[index]["name"] != name
-            or sum(isinstance(row, dict) and row.get("name") == name for row in providers) != 1):
-        raise ValueError("現在のホスト名または切替先のサービス名を照合できません。")
-
-    # The provider selector resets every field. Do not clone old credentials.
-    proposed = dict(currentProvider=index, hostname=host, username="", password="", token=None)
-    if index in (0, 1):
-        user = os.environ.get("JCOM_DDNS_NEW_USER")
-        if not _present(user) or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,32}", user):
-            raise ValueError("切替先のDDNS利用者名を確認してください。")
-        proposed["username"] = user
-    if index != 3:
-        secret = lookup(index) if callable(lookup) else None
-        pattern = r"[A-Za-z0-9_-]{1,36}" if index == 2 else r"[!-~]{12,32}"
-        if (not _present(secret) or not re.fullmatch(pattern, secret)
-                or secret in (profile["password"], profile["token"], proposed["username"])):
-            raise ValueError("切替先専用の新しい認証情報を確認してください。")
-        proposed["token" if index == 2 else "password"] = secret
+    if not profile["hostname"].isascii() or current.lower() != profile["hostname"].lower():
+        raise ValueError("現在のホスト名を照合できません。")
+    proposed = _new_profile(state, index, lookup)
     result = _preview_profile(SWITCH, data, state, path, capture, proposed,
                               {"provider_changed": True},
                               ["旧サービスの更新は停止します。切替先にIPアドレスが通知される場合があります。",
@@ -225,7 +258,7 @@ def preview_switch(request, path, capture, lookup):
 def _preview_profile(kind, data, state, path, capture, proposed, changes, warnings):
     if capture is not None:
         capture.update(endpoint=path, method="PUT", read_path=path, original=snapshot(state),
-                       expected=snapshot(dict(state, configuration=proposed)),
+                       expected=snapshot(dict(state, active=True, configuration=proposed)),
                        ddns_payload={"active": True, "configuration": proposed})
     return dict(kind=kind, before=describe(data), after_proposed=dict(active=True, **changes),
                 status="preview_only" if any(changes.values()) else "already_configured",

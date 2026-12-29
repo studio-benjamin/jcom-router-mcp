@@ -2,11 +2,17 @@
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
+import supplemental_reads
+import wan_connection
+import wan_settings
 from state_snapshot import snapshot
 
 READ = "lan_get"
 NARROW = "narrow_lan_subnet"
-FIELDS = {NARROW: ("lan_prefix",), "set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
+EXPAND = "expand_lan_subnet"
+PREFIXES = {NARROW: (16, 24), EXPAND: (8, 16)}
+FIELDS = {**dict.fromkeys(PREFIXES, ("lan_prefix",)),
+          "set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
           "set_dhcp_active": ("active",)}
 PRIVATE = tuple(IPv4Network(prefix) for prefix in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
@@ -79,12 +85,46 @@ def _dependencies(request, catalog, original, expected):
     return snapshots
 
 
-def subnet_bindings(request, catalog, expected):
+def _expansion_routes(request, catalog, expected, network):
+    overview = request(catalog["wan_get"]["path"], auth=True)
+    status, config = wan_connection.state(overview)
+    row = overview["interfaces"][0]
+    wan = request(wan_settings.WAN, auth=True)
+    v4 = wan.get("ipv4") if isinstance(wan, dict) else None
+    if (status["ipv4"] != "connected" or not isinstance(v4, dict)
+            or type(wan.get("id")) is not int or wan["id"] != 0 or wan.get("switchMode") != "router"
+            or wan.get("connectionType") != "static" or v4.get("active") is not True
+            or "error" in wan or wan.get("errors") or wan.get("success", True) is not True
+            or not {"address", "subnet", "gateway", "dnsServer1", "dnsServer2"} <= v4.keys()
+            or v4.get("dnsAuto") is not False):
+        raise ValueError("接続中の単一WANと固定IPv4・DNS設定を確認できません。")
+    if (row.get("connectionType", "static") != "static"
+            or ("ipv4" in row and snapshot(row["ipv4"]) != snapshot(v4))):
+        raise ValueError("WANの一覧と個別設定が一致しません。")
+    wan_settings._validate_static(v4, expected)
+    for key in ("dnsServer1", "dnsServer2"):
+        if key == "dnsServer2" and v4[key] in ("", "0.0.0.0"):
+            continue
+        if wan_settings._address(v4[key]) in network:
+            raise ValueError("拡大後のLANにWAN側のDNSサーバーが含まれます。")
+    operation = "staticroute_list"
+    routes = request(supplemental_reads.READS[operation][1], auth=True)
+    if (not isinstance(routes, dict) or "error" in routes
+            or supplemental_reads._summary(operation, routes, strict=True)["rule_count"]):
+        raise ValueError("静的IPv4経路がある場合はLANを拡大できません。")
+    return snapshot([status, config, wan, routes])
+
+
+def subnet_bindings(request, catalog, expected, kind, original):
     network, start, end = _pool(expected)
     router = _ip(expected["ipv4"]["ipAddress"])
     if start.packed[-1] < router.packed[-1] < end.packed[-1]:
         raise ValueError("管理画面のLANアドレス末尾と配布範囲の条件を満たしません。")
     records = {}
+    if kind == EXPAND:
+        records["routing"] = _expansion_routes(request, catalog, expected, network)
+        # A stale host outside the current subnet must not become local by accident.
+        network, _, _ = _pool(original)
     for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
                "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
@@ -130,13 +170,22 @@ def preview(request, catalog, change, capture):
         warnings.append("他のDHCPサーバーの有無と無効化後の接続手段を確認してください。")
     elif not before["active"]:
         raise ValueError("DHCPが無効なため配布条件を変更できません。")
-    elif kind == NARROW:
+    elif kind in PREFIXES:
         if "error" in original or original.get("errors") or original.get("success", True) is not True:
             raise ValueError("LAN設定の取得に失敗しました。")
         prefix = change["lan_prefix"]
-        if (type(prefix) is not int or prefix not in (16, 24) or prefix <= before["prefix_length"]):
+        if type(prefix) is not int or prefix not in PREFIXES[kind]:
+            raise ValueError("操作に対応したLANプレフィックス長を指定してください。")
+        if kind == NARROW and prefix <= before["prefix_length"]:
             raise ValueError("現在より狭い /16 または /24 を指定してください。")
-        expected["ipv4"]["subnet"] = "255.255.0.0" if prefix == 16 else "255.255.255.0"
+        if kind == EXPAND:
+            first = _ip(ipv4["ipAddress"]).packed[0]
+            if first != 10 and not (first == 172 and prefix == 16):
+                raise ValueError("管理画面で選択できないサブネットです。")
+            if prefix >= before["prefix_length"]:
+                raise ValueError("現在より広い /8 または /16 を指定してください。")
+            warnings.append("拡大範囲への通信がLAN側に向かいます。VPNや上流の社内網と重複しないことを確認してください。")
+        expected["ipv4"]["subnet"] = str(IPv4Network((0, prefix)).netmask)
         warnings.append("一覧にない固定IP端末や古いリースの端末と通信できなくなる場合があります。"
                         "管理端末の接続と復旧手段を確認してください。再起動要求は送りません。")
     elif kind == "set_dhcp_lease":
@@ -154,8 +203,8 @@ def preview(request, catalog, change, capture):
         if (any(a > b for a, b in zip(start.packed, end.packed))
                 or (start.packed[2] == end.packed[2] and end.packed[3] - start.packed[3] < 32)):
             raise ValueError("管理画面の配布範囲条件を満たしません。同じ第3オクテットでは末尾の差が32以上必要です。")
-        if kind == NARROW:
-            identity = subnet_bindings(request, catalog, expected)
+        if kind in PREFIXES:
+            identity = subnet_bindings(request, catalog, expected, kind, original)
         else:
             identity = _dependencies(request, catalog, original, expected)
             warnings.append("一覧にない固定IP端末との競合は判定できません。")

@@ -180,11 +180,11 @@ class Router:
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
                 if setting is not None:
-                    if setting.get("kind") in (dhcp.NARROW, *device_actions.ACTIONS) and not self.base.startswith("https://"):
+                    if setting.get("kind") in (*dhcp.PREFIXES, *device_actions.ACTIONS) and not self.base.startswith("https://"):
                         raise ValueError("この操作にはHTTPSが必要です。")
                     if setting.get("kind") == ddns.KIND and not self.base.startswith("https://"):
                         raise ValueError("DDNSの設定変更にはHTTPSが必要です。")
-                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, dhcp.NARROW, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
+                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, *dhcp.PREFIXES, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
                         raise ValueError("読み取り専用アカウントではこの設定を変更できません。")
                     selected_account = self.selected_account
                     if setting.get("kind") in service_account.CREATE:
@@ -328,7 +328,7 @@ RULE_PREVIEW["inputSchema"]["oneOf"] = [
     for kind, fields in [*RULE_FIELDS.items(),
                          *((k, (*RULE_FIELDS[k], "external_port_end")) for k in RANGE_OPTIONAL)]
 ]
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・IPv6有効切替・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・停止中のメインSSID編集・ゲストWi-Fi切替・名前変更・非表示・端末間分離・インターネット専用設定・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・IPv6有効切替・LAN側IPv6・DHCP・LANサブネット縮小と拡大・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・停止中のメインSSID編集・ゲストWi-Fi切替・名前変更・非表示・端末間分離・インターネット専用設定・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -344,7 +344,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "end_byte": {"type": "string", "pattern": "^[0-9a-fA-F]{2}$"},
                         "pool_start": {"type": "string", "format": "ipv4"},
                         "pool_end": {"type": "string", "format": "ipv4"},
-                        "lan_prefix": {"type": "integer", "enum": [16, 24]},
+                        "lan_prefix": {"type": "integer", "enum": [8, 16, 24]},
                         "lease_minutes": {"type": "integer", "minimum": 5, "maximum": 1440},
                         "facility": {"enum": list(system_settings.FACILITIES)},
                         "period": {"enum": list(system_settings.PERIODS)},
@@ -438,6 +438,8 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
+    if _kind in dhcp.PREFIXES:
+        SETTING_PREVIEW["inputSchema"]["oneOf"][-1]["properties"]["lan_prefix"] = {"enum": list(dhcp.PREFIXES[_kind])}
 for _kind, (_, _, _fields) in DEVICE_OPERATIONS.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
@@ -687,7 +689,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・IPv6有効切替・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・停止中のメインSSID編集・ゲストWi-Fi切替・名前変更・非表示・端末間分離・インターネット専用設定・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・IPv6有効切替・LAN側IPv6・DHCP・LANサブネット縮小と拡大・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理の停止・ポート変更・許可元・DMZ・動的DNS・日時・ログ抽出・手動ファームウェア更新・設定復元・OpenVPN設定の保存・設定やログと保護者向けレポートの保存・USB取り外し・共有用とVPN用の利用者追加・削除・匿名共有切替・DLNA共有切替と再スキャン・停止中のメインSSID編集・ゲストWi-Fi切替・名前変更・非表示・端末間分離・インターネット専用設定・削除・SSID別ルール削除・静的経路・アクセス制御・Wi-Fi停止予定・保護者設定の共通ルールの削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi停止予定の追加と編集・Wi-Fi再起動・無線設定の初期化・Wi-Fi復元要求・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -703,7 +705,7 @@ def main():
     sp.add_argument("--pool-start")
     sp.add_argument("--pool-end")
     sp.add_argument("--lease-minutes", type=int)
-    sp.add_argument("--lan-prefix", type=int, choices=(16, 24), help="現在より狭いLANプレフィックス長")
+    sp.add_argument("--lan-prefix", type=int, choices=(8, 16, 24), help="LAN縮小は16か24、拡大は8か16")
     sp.add_argument("--facility", choices=system_settings.FACILITIES)
     sp.add_argument("--report-type", choices=screen_queries.TYPES)
     sp.add_argument("--period", choices=system_settings.PERIODS)

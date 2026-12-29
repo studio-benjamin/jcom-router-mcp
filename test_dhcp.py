@@ -215,3 +215,101 @@ class SubnetTests(MockRouterCase):
         self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
         self.assertEqual(len(self.writes), 1)
         self.assertEqual(self.calls.count(("GET", LAN)), 3)
+
+
+class ExpansionTests(MockRouterCase):
+    change = dict(kind=dhcp.EXPAND, lan_prefix=16)
+    routes = "/service/staticRoute"
+    wan = "/network/wan/0"
+
+    def setUp(self):
+        super().setUp()
+        state = table(startIP="10.2.3.10", endIP="10.2.3.200")
+        state["ipv4"].update(ipAddress="10.2.3.1")
+        v4 = dict(active=True, address="198.51.100.2", subnet="255.255.255.0", gateway="198.51.100.1",
+                  dnsAuto=False, dnsServer1="192.0.2.3", dnsServer2="")
+        self.data.update({LAN: state, "/network/qmode": {"operation": "router"},
+                          "/service/dmz": {"active": False}, DEVICES: [], R: {"rules": []},
+                          "/network/wan": {"interfaces": [dict(id=0, switchMode="router", connectivity="connected")]},
+                          self.wan: dict(id=0, switchMode="router", connectionType="static", ipv4=v4),
+                          self.routes: {"list": []}})
+        self.after[LAN] = deepcopy(state)
+        self.after[LAN]["ipv4"]["subnet"] = "255.255.0.0"
+
+    def perform(self, **fields):
+        replies = self.launch(MCP + [ENABLE], call("preview_router_setting", dict(self.change, **fields)),
+                              approval(), approval())
+        self.assertTrue(replies[2]["isError"])
+        for hidden in ("198.51.100.", "192.0.2.", "10.2.3.", "private-label"):
+            self.assertNotIn(hidden, str(replies))
+        return replies[:2]
+
+    def test_approved(self):
+        first, last = self.perform()
+        self.assertEqual(json.loads(first["content"][0]["text"])["after_proposed"]["prefix_length"], 16)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (self.wan, "/network/wan", self.routes):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli(self):
+        args = ["apply-setting", dhcp.EXPAND, *ROUTER, "--lan-prefix", "8"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE], ["--confirm"], [ENABLE, "--confirm", "--http"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        self.after[LAN]["ipv4"]["subnet"] = "255.0.0.0"
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_restricted_prefixes(self):
+        for value in (True, "16", 24, 16.0, 12):
+            self.assertTrue(self.perform(lan_prefix=value)[0]["isError"])
+        self.data[LAN] = table()
+        self.assertTrue(self.perform()[0]["isError"])
+        self.data[LAN] = table(startIP="172.16.1.2", endIP="172.16.1.200")
+        self.data[LAN]["ipv4"]["ipAddress"] = "172.16.1.1"
+        self.assertTrue(self.perform(lan_prefix=8)[0]["isError"])
+        self.assertFalse(self.writes)
+        self.after[LAN] = deepcopy(self.data[LAN])
+        self.after[LAN]["ipv4"]["subnet"] = "255.255.0.0"
+        self.assertIn("applied_readback_verified", str(self.perform()[1]))
+
+    def test_stale_host_outside_original_subnet(self):
+        self.data[DEVICES] = [dict(ipAddress="10.2.9.17", connected=False)]
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_wan_and_routes(self):
+        for path, value in [(self.routes, {"list": [{"id": 1}]}), (self.routes, {"rules": []}),
+                            (self.routes, {"list": [], "error": "hidden"}),
+                            ("/network/wan", {"interfaces": self.data["/network/wan"]["interfaces"] * 2}),
+                            (self.wan, dict(self.data[self.wan], connectionType="dynamic"))]:
+            old = self.data[path]
+            self.data[path] = value
+            self.assertTrue(self.perform()[0]["isError"])
+            self.data[path] = old
+        self.assertFalse(self.writes)
+
+    def test_overlap(self):
+        original = self.data[self.wan]["ipv4"]
+        for fields in (dict(address="10.2.8.2", gateway="10.2.8.1"), dict(dnsServer1="10.2.8.2"),
+                       dict(dnsServer2="10.2.9.4"), dict(dnsAuto=True), dict(subnet=None)):
+            self.data[self.wan]["ipv4"] = dict(original, **fields)
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_drift(self):
+        self.stale[self.routes] = {"list": [{"id": 1}]}
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+        self.stale.clear()
+        self.after[self.routes] = {"list": [{"id": 1}]}
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", LAN)), 3)

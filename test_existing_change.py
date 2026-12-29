@@ -1,0 +1,224 @@
+"""Exercise real CLI, MCP and request construction with urllib intercepted."""
+import io
+import json
+import unittest
+from unittest.mock import patch
+
+from jcom_router import main
+from test_change_contract import DATA, DEV, FWD, IP, MAC, RES
+from test_previews import SCHEDULE, EDIT, MOVE
+
+ENABLE = "--enable-experimental-changes"
+ROUTER = ["--router", "192.168.1.1"]
+MCP = ["mcp", *ROUTER, "--keychain-account", "user", "--keychain-service", "test"]
+CLI = ["apply-setting", "upnp", *ROUTER, "--active", "on"]
+TICKET = "a" * 32
+F = "/service/portForwarding"
+R = "/service/reservedIP"
+U = "/service/upnp"
+S = "/gateway/reboot"
+FORWARD = dict(FWD, id=4)
+RESERVATION = dict(RES, id=7)
+UPNP = {"kind": "upnp", "active": True}
+DELETE_F = dict(kind="delete_forward", lan_ipv4=IP, external_port=50000, protocol="UDP")
+DELETE_R = dict(kind="delete_reservation", lan_ipv4=IP)
+
+
+def call(name, args):
+    return {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": name, "arguments": args}}
+
+
+def approval(**kwargs):
+    return call("apply_existing_change", dict({"confirm": True, "preview_id": TICKET}, **kwargs))
+
+
+def preview(change):
+    return call("preview_router_setting" if "active" in change else "preview_existing_rule", change)
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.data = {
+            "/gateway/users/login/auth": {"web_key": "dummy"},
+            "/gateway/users/login": {"accessToken": "fake-token"},
+            "/gateway/about": {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}},
+            "/network/wan": {}, "/network/lan": DATA["lan"], "/gateway/devices": DATA["devices"],
+            "/gateway/users/logout": {}, "/service/upnp/portmapping": [],
+            F: dict(DATA["forwarded"], rules=[]), R: dict(DATA["reservation"], rules=[RESERVATION]),
+            U: {"active": False}, S: {"active": False, "day": ["wed"], "startTime": "03:00"}}
+        self.calls = []
+        self.writes = []
+        self.after = {}
+        self.stale = {}
+        self.fail_write = False
+
+    def transport(self, req, timeout):
+        path = req.full_url.split("/api/v1")[1]
+        method = req.get_method()
+        self.calls.append((method, path))
+        if method != "GET" and not path.startswith("/gateway/users/"):
+            self.assertEqual(req.get_header("Access-token"), "fake-token")
+            self.writes.append((method, path, json.loads(req.data)))
+            if self.fail_write:
+                raise TimeoutError()
+            return io.BytesIO(b"{}")
+        if self.writes and path in self.after:
+            value = self.after[path]
+            if value is None:
+                raise TimeoutError()
+        elif self.calls.count(("GET", path)) > 1 and path in self.stale:
+            value = self.stale[path]
+        else:
+            value = self.data[path]
+        return io.BytesIO(json.dumps(value).encode())
+
+    def launch(self, args, *messages, answer="APPLY"):
+        stdin = io.StringIO("\n".join(json.dumps(dict(m, id=i)) for i, m in enumerate(messages)))
+        stdin.isatty = lambda: True
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("sys.argv", ["jcom_router.py", *args]), patch("sys.stdin", stdin), \
+                patch("sys.stdout", stdout), patch("sys.stderr", stderr), \
+                patch("builtins.input", side_effect=["user", answer]), \
+                patch("getpass.getpass", return_value="dummy"), \
+                patch("jcom_router.keychain_password", return_value="dummy"), \
+                patch("existing_change.secrets.token_hex", return_value=TICKET), \
+                patch("urllib.request.OpenerDirector.open", side_effect=self.transport):
+            code = main()
+        for private in (MAC, DEV["name"], "fake-token", "private-label"):
+            self.assertNotIn(private, stdout.getvalue() + stderr.getvalue())
+        if messages:
+            return [json.loads(line)["result"] for line in stdout.getvalue().splitlines()]
+        return code, json.loads(stdout.getvalue() or "null")
+
+    def apply(self, change):
+        first, second = self.launch(MCP + [ENABLE], preview(change), approval())
+        self.assertEqual(json.loads(first["content"][0]["text"])["preview_id"], TICKET)
+        return second
+
+    def verify(self, change, method, path, body, read_path, after):
+        self.after[read_path] = after
+        result = json.loads(self.apply(change)["content"][0]["text"])
+        self.assertEqual(result["status"], "applied_readback_verified")
+        self.assertFalse(result["write_verified_on_device"])
+        self.assertEqual(self.writes, [(method, path, body)])
+        self.assertEqual(self.calls[-2], ("GET", read_path))
+
+    def test_edit_forward(self):
+        old = dict(FORWARD, serviceType="private-label")
+        self.data[F]["rules"] = [old]
+        updated = dict(old, localPort={"start": 50002, "end": 50002})
+        self.verify(EDIT, "PUT", F + "/4", updated, F, dict(self.data[F], rules=[updated]))
+
+    def test_delete_forward(self):
+        self.data[F]["rules"] = [FORWARD]
+        self.verify(DELETE_F, "POST", F + "/4", {}, F, dict(self.data[F], rules=[]))
+
+    def test_move(self):
+        updated = dict(RESERVATION, ipAddress=MOVE["new_lan_ipv4"])
+        body = dict(RES, ipAddress=MOVE["new_lan_ipv4"], deviceName=DEV["name"])
+        self.verify(MOVE, "PUT", R + "/7", body, R, dict(self.data[R], rules=[updated]))
+
+    def test_delete_reservation(self):
+        self.verify(DELETE_R, "DELETE", R + "/7", {}, R, dict(self.data[R], rules=[]))
+
+    def test_schedule(self):
+        body = {"active": True, "day": "mon", "startTime": "04:00"}
+        self.verify(SCHEDULE, "PUT", S, body, S, dict(body, day=["mon"]))
+
+    def test_upnp(self):
+        self.data[U]["mode"] = "auto"
+        self.verify(UPNP, "PUT", U, {"active": True, "mode": "auto"}, U, {"active": True, "mode": "auto"})
+
+    def test_disabled(self):
+        listing, result = self.launch(MCP + ["--enable-experimental-creation"],
+                                      {"jsonrpc": "2.0", "method": "tools/list"}, approval())
+        self.assertNotIn("apply_existing_change", [t["name"] for t in listing["tools"]])
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.calls)
+
+    def test_no_approval_or_injected_args(self):
+        for bad in (approval(confirm=1), approval(confirm=False), approval(path="/other"),
+                    approval(preview_id="bad"), approval(confirm="true")):
+            replies = self.launch(MCP + [ENABLE], preview(UPNP), bad)
+            self.assertTrue(replies[-1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_new_preview_replaces_ticket(self):
+        with patch("existing_change.secrets.token_hex") as token:
+            # launch supplies a fixed ticket, so verify replacement through the session directly.
+            from existing_change import ChangeSession
+            session = ChangeSession()
+            token.side_effect = ["a" * 32, "b" * 32]
+            def read(path, auth):
+                return self.data[path]
+            first = session.evaluate(read, UPNP, "2.1.5")
+            second = session.evaluate(read, SCHEDULE, "2.1.5")
+            self.assertNotEqual(first["preview_id"], second["preview_id"])
+            with self.assertRaises(ValueError):
+                session.consume(first["preview_id"], True)
+
+    def test_firmware_changed(self):
+        self.stale["/gateway/about"] = {"modelName": "HGJ310V4", "software": {"version": "2.1.6"}}
+        self.assertTrue(self.apply(UPNP)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_original_rule_change_detected(self):
+        self.data[F]["rules"] = [FORWARD]
+        self.stale[F] = dict(self.data[F], rules=[dict(FORWARD, serviceType="private-label")])
+        self.assertTrue(self.apply(EDIT)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_unknown_rule_fields_block_update(self):
+        self.data[F]["rules"] = [dict(FORWARD, unknown=True)]
+        result, = self.launch(MCP + [ENABLE], preview(EDIT))
+        self.assertTrue(result["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_identity(self):
+        self.stale[R] = dict(self.data[R], rules=[dict(RESERVATION, macAddress="02:00:00:00:00:02")])
+        self.assertTrue(self.apply(DELETE_R)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_setting(self):
+        self.stale[S] = dict(self.data[S], day=["fri"])
+        self.assertTrue(self.apply(SCHEDULE)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_expired_during_recheck(self):
+        with patch("existing_change.time.monotonic", side_effect=[0, 299, 301]):
+            self.assertTrue(self.apply(UPNP)["isError"])
+        self.assertFalse(self.writes)
+
+    def test_lost_response_and_replay(self):
+        self.fail_write = True
+        self.after[U] = None
+        _, result, retry = self.launch(MCP + [ENABLE], preview(UPNP), approval(), approval())
+        self.assertEqual(json.loads(result["content"][0]["text"])["status"], "write_outcome_uncertain")
+        self.assertTrue(retry["isError"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls[-2], ("GET", U))
+
+    def test_unrelated_change(self):
+        self.after[R] = dict(self.data[R], rules=[], active=False)
+        result = json.loads(self.apply(DELETE_R)["content"][0]["text"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_cli_gates(self):
+        for flags in ([], [ENABLE], ["--confirm"]):
+            self.assertEqual(self.launch(CLI + flags)[1]["status"], "preview_only")
+        self.assertEqual(self.launch(CLI + [ENABLE, "--confirm"], answer="no")[0], 1)
+        self.assertEqual(self.launch(["preview-setting", *CLI[1:], ENABLE, "--confirm"])[1]["status"],
+                         "preview_only")
+        self.assertFalse(self.writes)
+
+    def test_cli_apply(self):
+        self.after[U] = {"active": True}
+        self.assertTrue(self.launch(CLI + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", U, {"active": True})])
+
+    def test_cli_apply_rule(self):
+        self.after[R] = dict(self.data[R], rules=[])
+        result = self.launch(["apply-rule", "delete_reservation", *ROUTER, "--target", IP, ENABLE, "--confirm"])
+        self.assertTrue(result[1]["changes_applied"])
+        self.assertEqual(self.writes, [("DELETE", R + "/7", {})])

@@ -16,6 +16,7 @@ from audit import combine
 from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
+from existing_change import ChangeSession
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
 from change_contract import prepare, apply_creation
@@ -77,9 +78,9 @@ class Router:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         self.token = None
 
-    def _request(self, path, body=None, auth=False, allow_list=False):
+    def _request(self, path, body=None, auth=False, allow_list=False, *, method=None):
         payload = None if body is None else json.dumps(body).encode()
-        req = urllib.request.Request(self.base + path, data=payload,
+        req = urllib.request.Request(self.base + path, data=payload, method=method,
                                      headers={"Content-Type": "application/json"})
         if auth:
             req.add_header("Access-Token", self.token)
@@ -94,7 +95,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, changes=None, approved=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -116,6 +117,8 @@ class Router:
                 if setting is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
+                    if changes is not None:
+                        return changes.evaluate(self._request, setting, version, approved=approved)
                     return preview_setting(self._request, setting, version)
                 return read_panel(self._request,operation)
             res = {}
@@ -144,6 +147,8 @@ class Router:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
                         software=res["about"].get("software")
                         firmware=software.get("version") if isinstance(software,dict) else None
+                        if rule_preview and changes is not None:
+                            return changes.evaluate(self._request, change, firmware, snapshot, approved)
                         if rule_preview:
                             return preview_rule(snapshot, change, firmware)
                         if apply_change:
@@ -295,9 +300,27 @@ STATIC_WRITE = {"name":"apply_router_creation",
             "required":["external_port","internal_port","protocol","rule_label"]}]},
     "annotations":{"readOnlyHint":False,"destructiveHint":True,"idempotentHint":False,"openWorldHint":False}}
 
+EXISTING_WRITE = {
+    "name": "apply_existing_change",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、既存設定1件を再照合して送信。結果不明時は再送禁止。",
+    "inputSchema": {"type": "object", "additionalProperties": False,
+                    "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+                                   "confirm": {"type": "boolean", "const": True}},
+                    "required": ["preview_id", "confirm"]},
+    "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
+                    "openWorldHint": False}}
+
+
+def apply_existing(router, session, username, password, **approval):
+    change, plan, deadline = session.consume(**approval)
+    kwargs = ({"setting": change} if change["kind"] in READS
+              else {"rule_preview": True, "change": change})
+    return router.diagnostics(username, password, changes=session, approved=(plan, deadline), **kwargs)
+
+
 def mcp(live=None, writers=None):
     writers = writers or {}
-    available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE) if x["name"] in writers]
+    available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE,EXISTING_WRITE) if x["name"] in writers]
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -385,7 +408,7 @@ def main():
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
     l=sub.add_parser("catalog",help="対応する操作の一覧。接続しない")
     l.add_argument("--category",choices=CATEGORIES)
-    sp = sub.add_parser("preview-setting", help="再起動予定・UPnP変更の差分だけを確認", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -400,7 +423,7 @@ def main():
     filters = cov.add_mutually_exclusive_group()
     filters.add_argument("--section", choices=FRONTEND)
     filters.add_argument("--screen", choices=["all", *SCREENS])
-    rp = sub.add_parser("preview-rule", help="既存の転送・予約の編集や削除を確認。送信不可", allow_abbrev=False)
+    rp = sub.add_parser("preview-rule", aliases=["apply-rule"], help="転送・予約の差分確認。apply-ruleのみ明示承認で変更", allow_abbrev=False)
     rp.add_argument("kind", choices=METHODS)
     rp.add_argument("--router", required=True)
     rp.add_argument("--http", action="store_true")
@@ -433,6 +456,11 @@ def main():
     m.add_argument("--http", action="store_true")
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
+    for parser in (sp, rp, m):
+        parser.add_argument("--enable-experimental-changes", action="store_true",
+                            help="既存設定の実験的変更を許可。プレビューコマンドは常に読み取りのみ")
+    for parser in (sp, rp):
+        parser.add_argument("--confirm", action="store_true", help="apply-* のみ。差分表示後に端末で再確認")
     m.add_argument("--enable-experimental-creation", action="store_true",
                    help="検証環境のみ：実機未検証の常設設定追加ツールを公開")
     m.add_argument("--enable-temporary-forwarding", action="store_true",
@@ -448,17 +476,21 @@ def main():
             return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
                                     "-s",args.service,"-U","-w"])
         if args.command == "mcp":
-            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding,args.enable_experimental_creation)):
+            if not any((args.router, args.keychain_account, args.keychain_service, args.http,args.enable_temporary_forwarding,args.enable_experimental_creation,args.enable_experimental_changes)):
                 return mcp()
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
             router = Router(args.router, https=not args.http)
+            changes = ChangeSession() if args.enable_experimental_changes else None
             def live(name, audit=None):
+                if changes is not None and name in (RULE_PREVIEW["name"], SETTING_PREVIEW["name"]):
+                    changes.pending = None
                 return router.diagnostics(args.keychain_account,
                     keychain_password(args.keychain_account, args.keychain_service),
                     include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
                     audit=(audit or {}) if name=="audit_router_inventory" else None,
                     screen=audit["screen"] if name == "read_router_screen" else None,
+                    changes=changes,
                     setting=audit if name == SETTING_PREVIEW["name"] else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
                     change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
@@ -489,8 +521,18 @@ def main():
                         keychain_password(args.keychain_account,args.keychain_service),
                         change=change,apply_change=True,confirm=confirm,rule_label=rule_label)
                 writers[STATIC_WRITE["name"]]=create
+            if changes is not None:
+                def update(**approval):
+                    if set(approval) != {"confirm", "preview_id"} or approval["confirm"] is not True:
+                        raise ValueError("プレビューIDと明示承認が必要です。")
+                    return apply_existing(router, changes, args.keychain_account,
+                                          keychain_password(args.keychain_account, args.keychain_service),
+                                          **approval)
+                writers[EXISTING_WRITE["name"]] = update
             return mcp(live,writers)
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
+        update_enabled = (args.command in ("apply-rule", "apply-setting")
+                          and args.enable_experimental_changes and args.confirm)
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
         elif args.command == "coverage":
@@ -511,13 +553,13 @@ def main():
             if not username or not password:
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
             setting = None
-            if args.command == "preview-setting":
+            if args.command in ("preview-setting", "apply-setting"):
                 setting = {"kind": args.kind, "active": args.active == "on"}
                 for key in ("day", "start_time"):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None
-            if args.command == "preview-rule":
+            if args.command in ("preview-rule", "apply-rule"):
                 change = {"kind": args.kind, "lan_ipv4": args.target}
                 for key in ("external_port", "protocol", "new_internal_port", "new_lan_ipv4"):
                     if getattr(args, key) is not None:
@@ -526,12 +568,20 @@ def main():
                 change={"kind":args.kind,"lan_ipv4":args.target}
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
-            value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change,
-                                       screen=getattr(args, "screen", None), setting=setting, rule_preview=args.command == "preview-rule",
+            changes = ChangeSession() if update_enabled else None
+            value = router.diagnostics(username, password, changes=changes, operation=getattr(args,"operation",None),change=change,
+                                       screen=getattr(args, "screen", None), setting=setting, rule_preview=args.command in ("preview-rule", "apply-rule"),
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
                                        rule_label=getattr(args,"rule_label",None))
+            if update_enabled and value["status"] == "preview_only":
+                ticket = value.pop("preview_id")
+                print(json.dumps(value, indent=2, ensure_ascii=False), file=sys.stderr)
+                print("この差分を送信する場合のみ APPLY と入力してください。", file=sys.stderr)
+                if input().strip() != "APPLY":
+                    raise ValueError("設定変更を中止しました。")
+                value = apply_existing(router, changes, username, password, preview_id=ticket, confirm=True)
         print(json.dumps(value, indent=2, ensure_ascii=False))
-        if apply and value["status"] in ("review", "write_outcome_uncertain"):
+        if (apply or update_enabled) and value["status"] in ("review", "write_outcome_uncertain"):
             return 1
     except (ValueError, RuntimeError, EOFError, getpass.GetPassWarning) as exc:
         print(str(exc), file=sys.stderr)

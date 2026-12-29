@@ -1,0 +1,133 @@
+"""Process-local, single-use approval for an existing rule or setting."""
+from copy import deepcopy
+from dataclasses import dataclass
+import secrets
+import time
+
+from change_contract import _mac, _same
+from inventory import CATALOG
+from rule_preview import METHODS, preview_rule
+from setting_preview import READS, preview_setting
+
+
+@dataclass(repr=False)
+class Plan:
+    path: str
+    method: str
+    body: dict
+    read_path: str
+    original: dict
+    expected: dict
+    identity: list
+
+
+def _rule_plan(snapshot, change, row):
+    kind = change["kind"]
+    forward = kind.endswith("_forward")
+    table = snapshot["forwarded" if forward else "reservation"]
+    path = CATALOG["portforwarding_list" if forward else "reservedip_list"]["path"]
+    expected = deepcopy(table)
+    target = next(r for r in expected["rules"] if r["id"] == row["id"])
+    ip = change["lan_ipv4"]
+    identity = [[d.get("id"), d.get("macAddress")] for d in snapshot["devices"]
+                if d.get("ipAddress") == ip and d.get("connected") is True]
+    identity.extend([[r.get("id"), r.get("macAddress")] for r in snapshot["reservation"]["rules"]
+                     if r.get("ipAddress") == ip])
+    body = {}
+    if kind.startswith("delete_"):
+        expected["rules"].remove(target)
+    elif forward:
+        fields = {"id", "active", "serviceType", "localPort", "externalPort", "ipAddress", "protocol"}
+        if (set(row) != fields or not isinstance(row["serviceType"], str)
+                or any(not isinstance(row[k], dict) or set(row[k]) != {"start", "end"}
+                       for k in ("localPort", "externalPort"))):
+            raise ValueError("転送ルールの編集形式を確認できません。")
+        target["localPort"] = dict.fromkeys(("start", "end"), change["new_internal_port"])
+        body = deepcopy(target)
+    else:
+        device = next(d for d in snapshot["devices"] if d.get("ipAddress") == ip and d.get("connected") is True)
+        if (type(device.get("id")) is not int or not isinstance(device.get("name"), str)
+                or ("deviceId" in row and not _same(row["deviceId"], device["id"]))
+                or sum(_mac(d.get("macAddress")) == _mac(row["macAddress"])
+                       for d in snapshot["devices"]) != 1):
+            raise ValueError("予約の端末識別情報を確認できません。")
+        body = {"ipAddress": change["new_lan_ipv4"], "macAddress": row["macAddress"],
+                "deviceId": device["id"], "deviceName": device["name"]}
+        target.update({k: v for k, v in body.items() if k in target})
+    return Plan(f"{path}/{row['id']}", METHODS[kind], body, path, table, expected, identity)
+
+
+def _setting_plan(change, data):
+    kind = change["kind"]
+    path = CATALOG[READS[kind]]["path"]
+    expected = dict(data, active=change["active"])
+    if kind == "reboot_schedule":
+        expected.update(day=[change["day"]], startTime=change["start_time"])
+        body = {"active": change["active"], "day": change["day"], "startTime": change["start_time"]}
+    else:
+        # The UI sends a copy of the current UPnP settings with only active changed.
+        body = deepcopy(expected)
+    return Plan(path, "PUT", body, path, data, expected, [])
+
+
+def _verify(expected, actual):
+    if "rules" not in expected:
+        return _same(expected, actual)
+    if not isinstance(actual, dict) or not isinstance(actual.get("rules"), list):
+        return False
+    def ordered(table):
+        rows = table["rules"]
+        if any(not isinstance(r, dict) or type(r.get("id")) is not int for r in rows):
+            return None
+        return dict(table, rules=sorted(rows, key=lambda r: r["id"]))
+    return _same(ordered(expected), ordered(actual))
+
+
+class ChangeSession:
+    """One outstanding preview per router process, retained for at most five minutes."""
+    def __init__(self):
+        self.pending = None
+
+    def consume(self, preview_id=None, confirm=False, **extra):
+        pending, self.pending = self.pending, None
+        if (extra or confirm is not True or not pending or not isinstance(preview_id, str)
+                or preview_id != pending[0] or time.monotonic() >= pending[1]):
+            raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
+        return pending[2], pending[3], pending[1]
+
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None):
+        self.pending = None
+        captured = {}
+        if snapshot is None:
+            result = preview_setting(request, change, firmware, capture=captured)
+        else:
+            result = preview_rule(snapshot, change, firmware, capture=captured)
+        result["write_verified_on_device"] = False
+        if result["status"] != "preview_only":
+            if approved is not None:
+                raise ValueError("変更前の状態が変わったため送信を中止しました。")
+            return result
+        plan = (_setting_plan(change, captured) if snapshot is None
+                else _rule_plan(snapshot, change, captured))
+        if approved is None:
+            ticket = secrets.token_hex(16)
+            self.pending = (ticket, time.monotonic() + 300, deepcopy(change), deepcopy(plan))
+            return dict(result, preview_id=ticket, expires_in_seconds=300)
+        old, deadline = approved
+        if time.monotonic() >= deadline or not _same(vars(old), vars(plan)):
+            raise ValueError("期限切れまたは設定差分があるため送信を中止しました。")
+        result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")
+        try:
+            request(plan.path, plan.body, auth=True, method=plan.method)
+            result["write_response_received"] = True
+        except RuntimeError:
+            result["write_response_received"] = False
+        try:
+            verified = _verify(plan.expected, request(plan.read_path, auth=True))
+        except (RuntimeError, RecursionError):
+            verified = False
+        if verified:
+            result.update(status="applied_readback_verified", changes_applied=True)
+        else:
+            result["warnings"].append("結果不明です。再送せず管理画面で確認してください。")
+        return result

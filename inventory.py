@@ -67,11 +67,11 @@ def coverage(section=None, screen=None):
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create"):
                     status = "experimental_create"
                 elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update")):
-                    status = "preview_only"
+                    status = "experimental_change"
                 elif group == "service" and name in (
                         "portforwarding_patch", "portforwarding_delete_one",
                         "reservedip_patch", "reservedip_delete_one"):
-                    status = "preview_only"
+                    status = "experimental_change"
                 operations.append({"section": group, "name": name, "method": method, "status": status})
     return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
             "operations": operations, "changes_applied": False,

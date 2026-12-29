@@ -8,7 +8,7 @@ METHODS = {"edit_forward": "PUT", "delete_forward": "POST",
            "edit_reservation": "PUT", "delete_reservation": "DELETE"}
 
 
-def preview_rule(snapshot, change, firmware):
+def preview_rule(snapshot, change, firmware, *, capture=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
@@ -102,6 +102,8 @@ def preview_rule(snapshot, change, firmware):
             if new_ip != ip and any(r.get("ipAddress") == new_ip for r in reservations + devices + forwards + mappings):
                 return stop("変更先IPは端末・予約・転送の一覧で使用中です。")
             after = {"lan_ipv4": new_ip}
+    if capture is not None:
+        capture.update(row)
     result.update(before=before, after_proposed=after,
                   status="already_configured" if before == after else "preview_only")
     return result

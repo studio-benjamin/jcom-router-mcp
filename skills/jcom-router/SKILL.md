@@ -4,7 +4,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 ---
 
 - `get_router_coverage` の `screen: "all"` で管理者向け画面候補を調べ、`read_router_screen` に画面名を渡して関連情報をまとめて読む。未確認のAPI候補を実装済みと扱わない。`unavailable` の項目は未確認と伝える。
-- `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では再起動予定・UPnPの変更を比較する。この6操作は送信不可。追加や期限付き転送を代用しない。
+- `preview_existing_rule` で常設転送の内部ポート変更・削除、IP予約の移動・削除を確認する。`preview_router_setting` では再起動予定・UPnPの変更を比較する。追加や期限付き転送を代用しない。
+- 既存設定の変更は実機書込未検証。UPnPの自動公開、転送停止、予約移動によるアドレス変更、予定再起動による通信断など、該当する影響と変更前後を提示する。所有者がその1件を明示承認した場合だけ、専用オプション `--enable-experimental-changes` で公開された `apply_existing_change` に直近の `preview_id` と `confirm: true` を渡す。IDは同じプロセスで5分以内、1回のみ。失効・差分変更時は再確認し、結果不明時は再送しない。
 - `list_router_operations` で全読み取り項目を確認し、`read_router_configuration` で必要な1件を照会する。
 - IP予約・常設ルールの追加前は `preview_router_change` で差分と競合を確認する。プレビューの成功は設定保存ではない。
 - `prepare_router_change` は2.1.5の管理画面で確認したリクエスト形式を実機状態（LAN・端末識別・重複・上限）と照合する。送信はできない。

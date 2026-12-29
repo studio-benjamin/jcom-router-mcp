@@ -12,7 +12,7 @@ def valid_time(value):
     return isinstance(value, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", value) is not None
 
 
-def preview_setting(request, change, firmware):
+def preview_setting(request, change, firmware, *, capture=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
@@ -25,6 +25,8 @@ def preview_setting(request, change, firmware):
     data = request(CATALOG[READS[kind]]["path"], auth=True)
     if not isinstance(data, dict) or type(data.get("active")) is not bool:
         raise RuntimeError("有効状態を取得できません。")
+    if capture is not None:
+        capture.update(data)
     before = {"active": data["active"]}
     if scheduled:
         days = data.get("day")

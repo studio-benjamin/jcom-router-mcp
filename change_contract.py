@@ -7,7 +7,7 @@ accepted by the router. Submission is opt-in, experimental, and not validated on
 import ipaddress
 import re
 
-from audit import ip_address, ports
+from audit import forward_binding, ip_address, ports
 from change_plan import active_dhcp, preview
 import forward_presets
 
@@ -226,7 +226,21 @@ def apply_creation(snapshot, change, firmware, request, *, confirm=False, rule_l
         verified = False
     result.update(settings_match=verified, post_response_received=isinstance(reply, dict),
                   verification="exact_new_rule" if verified else "not_verified")
-    if verified and response_ok(reply):
+    accepted = verified and response_ok(reply)
+    if kind == "add_static_forward":
+        result["destination_verified"] = None
+        if accepted:
+            try:
+                reservations = request(CONTRACTS["reserve_ip"]["path"], auth=True)
+                devices = request("/gateway/devices", auth=True, allow_list=True)
+                accepted = (_same(reservations, snapshot["reservation"])
+                            and forward_binding(devices, reservations, ip) == "matched")
+                result["destination_verified"] = accepted
+            except (RuntimeError, ValueError, RecursionError):
+                accepted = False
+            if not accepted:
+                result["warnings"].append("転送先の接続端末とIP予約が送信前と一致することを確認できません。")
+    if accepted:
         result.update(status="applied_readback_verified", changes_applied=True)
     else:
         result.update(status="write_outcome_uncertain")

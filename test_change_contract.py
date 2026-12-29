@@ -128,14 +128,27 @@ class Tests(unittest.TestCase):
         self.assertIsNone(r.token)
 
     def test_apply_forward_success_once(self):
-        post = Mock(side_effect=[{}, dict(DATA["forwarded"],rules=[FWD])])
+        post = Mock(side_effect=[{}, dict(DATA["forwarded"],rules=[FWD]), DATA["reservation"], DATA["devices"]])
         result = apply_creation(DATA, FORWARD, "2.1.5", post, confirm=True, rule_label="example")
         self.assertEqual(result["status"], "applied_readback_verified")
         self.assertTrue(result["changes_applied"])
         self.assertFalse(result["write_verified_on_device"])
-        self.assertEqual(post.call_count, 2)
+        self.assertTrue(result["destination_verified"])
+        self.assertEqual(post.call_count, 4)
         self.assertEqual(post.call_args_list[0].args, ("/service/portForwarding", FWD))
         self.assertEqual(post.call_args_list[1].args, ("/service/portForwarding",))
+
+    def test_forward_destination_read_failure(self):
+        for reads in ([RuntimeError("private-label")], [DATA["reservation"], RuntimeError("private-label")]):
+            request = Mock(side_effect=[{}, dict(DATA["forwarded"], rules=[FWD]), *reads])
+            result = apply_creation(DATA, FORWARD, "2.1.5", request, confirm=True, rule_label="example")
+            self.assertTrue(result["settings_match"])
+            self.assertIsNone(result["destination_verified"])
+            self.assertIsNone(result["changes_applied"])
+            self.assertEqual(result["status"], "write_outcome_uncertain")
+            self.assertNotIn("private-label", str(result))
+            self.assertEqual(request.call_count, 2 + len(reads))
+            self.assertEqual(sum(len(c.args) > 1 for c in request.call_args_list), 1)
 
     def test_apply_reservation_resolves_target_locally(self):
         data = deepcopy(DATA)
@@ -220,7 +233,7 @@ class Tests(unittest.TestCase):
             {"web_key":"test"},{"accessToken":"test"},
             {"modelName":"HGJ310V4","software":{"version":"2.1.5"}},{},
             DATA["forwarded"],DATA["reservation"],DATA["devices"],DATA["upnp"],{"rules":[]},DATA["lan"],
-            {},dict(DATA["forwarded"],rules=[FWD]),{}
+            {},dict(DATA["forwarded"],rules=[FWD]),DATA["reservation"],DATA["devices"],{}
         ])
         result = r.diagnostics("user","dummy",change=FORWARD,apply_change=True,confirm=True,rule_label="example")
         self.assertEqual(result["status"],"applied_readback_verified")

@@ -17,7 +17,7 @@ TOOL = "apply_router_creation"
 
 
 class Entrypoints(unittest.TestCase):
-    def launch(self, args, messages=(), reserve=False, failure=None, after=None, post_reply=None):
+    def launch(self, args, messages=(), reserve=False, failure=None, after=None, post_reply=None, clients=None, reservations=None):
         replies = [{"web_key": "test"}, {"accessToken": "dummy-token"},
                    {"modelName": "HGJ310V4", "software": {"version": "2.1.5"}}, {},
                    DATA["forwarded"], dict(DATA["reservation"], rules=[]) if reserve else DATA["reservation"],
@@ -34,6 +34,10 @@ class Entrypoints(unittest.TestCase):
                 value = {"rules": []}
             elif replies:
                 value = replies.pop(0)
+            elif not reserve and path == "/service/reservedIP":
+                value = DATA["reservation"] if reservations is None else reservations
+            elif path == "/gateway/devices":
+                value = DATA["devices"] if clients is None else clients
             elif req.data:
                 if failure:
                     response.__enter__.return_value.read.side_effect = failure
@@ -78,7 +82,25 @@ class Entrypoints(unittest.TestCase):
         code, result = self.launch(CLI + [ENABLE, "--confirm"])
         self.assertEqual((code, result["status"]), (0, "applied_readback_verified"))
         self.assertEqual(self.writes, [("POST", "/service/portForwarding", FWD)])
-        self.assertEqual(self.calls[-2], ("GET", "/service/portForwarding", None))
+        self.assertTrue(result["destination_verified"])
+        self.assertEqual(self.calls[-4:-1], [("GET", path, None) for path in
+                                            ("/service/portForwarding", "/service/reservedIP", "/gateway/devices")])
+
+    def test_forward_destination_changed_after_post(self):
+        for changes in (dict(clients=[]), dict(clients=[dict(DEV, connected=False)]),
+                        dict(reservations=dict(DATA["reservation"], rules=[])),
+                        dict(reservations=dict(DATA["reservation"], maxRules=999)),
+                        dict(clients=[dict(DEV, id=99)], reservations=dict(DATA["reservation"],
+                             rules=[dict(DATA["reservation"]["rules"][0], deviceId=99)]))):
+            with self.subTest(fields=list(changes)):
+                reply = self.call(dict(FORWARD, confirm=True, rule_label="example"), **changes)
+                result = json.loads(reply["content"][0]["text"])
+                self.assertEqual(result["status"], "write_outcome_uncertain")
+                self.assertTrue(result["settings_match"])
+                self.assertFalse(result["destination_verified"])
+                self.assertIsNone(result["changes_applied"])
+                self.assertNotIn(MAC, str(reply))
+                self.assertEqual(self.writes, [("POST", "/service/portForwarding", FWD)])
 
     def test_cli_reserve_rejects_forward_options(self):
         args = ["apply", "reserve_ip", *ROUTER, "--target", IP, ENABLE, "--confirm"]

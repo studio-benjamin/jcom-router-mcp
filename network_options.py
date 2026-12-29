@@ -216,7 +216,7 @@ def _management_state(request, catalog, kind, port=None):
     static, mappings = port_trigger.check_external(request, catalog, target)
     triggers = request(catalog[port_trigger.READ]["path"], auth=True)
     entries = port_trigger.describe(triggers)["entries"]
-    if ("error" in triggers or triggers.get("errors") or triggers.get("success", True) is not True
+    if (not response_ok(triggers)
             or any(port_trigger.overlaps(row["forward"], target) for row in entries)):
         raise ValueError("ポートトリガーの着信範囲との競合を除外できません。")
     return data, snapshot([allowed, static, mappings, triggers])

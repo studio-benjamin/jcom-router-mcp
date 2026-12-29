@@ -2,7 +2,7 @@
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
-from audit import _valid_object
+from audit import response_ok
 import supplemental_reads
 import wan_connection
 import wan_settings
@@ -70,8 +70,8 @@ def pool_bindings(request, catalog, original, expected):
     for op in ("reservedip_list", "devices_list", "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
         if op in ("reservedip_list", "portforwarding_list"):
-            data = data.get("rules") if _valid_object(data) else None
-        if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
+            data = data.get("rules") if response_ok(data) else None
+        if not isinstance(data, list) or any(not response_ok(row) for row in data):
             raise ValueError("予約・端末・転送の一覧を確認できません。")
         bindings = []
         for row in data:
@@ -93,10 +93,6 @@ def pool_bindings(request, catalog, original, expected):
     return snapshots
 
 
-def _valid_response(data):
-    return _valid_object(data) and not {"errors", "errorCode", "failure"}.intersection(data)
-
-
 def _expansion_routes(request, catalog, expected, network, impact):
     overview = request(catalog["wan_get"]["path"], auth=True)
     status, config = wan_connection.state(overview)
@@ -104,16 +100,16 @@ def _expansion_routes(request, catalog, expected, network, impact):
     wan = request(wan_settings.WAN, auth=True)
     v4 = wan.get("ipv4") if isinstance(wan, dict) else None
     # Dynamic WAN may retain stale static fields. Never treat them as lease data.
-    if (impact is not None and _valid_response(wan) and wan.get("connectionType") == "dynamic"
+    if (impact is not None and response_ok(wan) and wan.get("connectionType") == "dynamic"
             and row.get("connectionType") == "dynamic" and status["ipv4"] == "connected"
-            and _valid_response(overview) and _valid_response(row)
+            and response_ok(overview) and response_ok(row)
             and wan_settings.ipv4_summary(wan)["ipv4_active"]
             and ("ipv4" not in row or snapshot(row["ipv4"]) == snapshot(v4))):
         impact["blocked_by"].append("dynamic_wan_lease_unverified")
     elif (status["ipv4"] != "connected" or not isinstance(v4, dict)
             or type(wan.get("id")) is not int or wan["id"] != 0 or wan.get("switchMode") != "router"
             or wan.get("connectionType") != "static" or v4.get("active") is not True
-            or not all(_valid_response(item) for item in (overview, row, wan, v4))
+            or not all(response_ok(item) for item in (overview, row, wan, v4))
             or not {"address", "subnet", "gateway", "dnsServer1", "dnsServer2"} <= v4.keys()
             or v4.get("dnsAuto") is not False):
         raise ValueError("接続中の単一WANと固定IPv4・DNS設定を確認できません。")
@@ -129,7 +125,7 @@ def _expansion_routes(request, catalog, expected, network, impact):
                 raise ValueError("拡大後のLANにWAN側のDNSサーバーが含まれます。")
     operation = "staticroute_list"
     routes = request(supplemental_reads.READS[operation][1], auth=True)
-    if (not _valid_response(routes)
+    if (not response_ok(routes)
             or supplemental_reads._summary(operation, routes, strict=True)["rule_count"]):
         raise ValueError("静的IPv4経路がある場合はLANを拡大できません。")
     return snapshot([status, config, wan, routes])
@@ -163,7 +159,7 @@ def subnet_bindings(request, catalog, expected, kind, original, *, impact=None):
     for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
                "portforwarding_list", "upnp_portmapping_get"):
         data = request(catalog[op]["path"], auth=True, allow_list=True)
-        if isinstance(data, dict) and not _valid_response(data):
+        if isinstance(data, dict) and not response_ok(data):
             raise ValueError("LANの関連設定を確認できません。")
         records[op] = data
         if op in ("qmode_get", "dmz_get"):
@@ -172,8 +168,8 @@ def subnet_bindings(request, catalog, expected, kind, original, *, impact=None):
                 raise ValueError("ルーターモードでDMZが無効な場合だけ変更できます。")
             continue
         if op in ("reservedip_list", "portforwarding_list"):
-            data = data.get("rules") if _valid_object(data) else None
-        if not isinstance(data, list) or not all(_valid_response(row) for row in data):
+            data = data.get("rules") if response_ok(data) else None
+        if not isinstance(data, list) or not all(response_ok(row) for row in data):
             raise ValueError("LANの関連一覧が不明です。")
         if kind == MIGRATE and impact is not None:
             counts = impact.setdefault("row_counts", {})
@@ -205,7 +201,7 @@ def subnet_bindings(request, catalog, expected, kind, original, *, impact=None):
 def _lan_form(request, catalog):
     path = catalog[READ]["path"]
     original = request(path, auth=True)
-    if not _valid_response(original):
+    if not response_ok(original):
         raise ValueError("LAN設定の取得に失敗しました。")
     before = describe(original)
     ipv4 = original["ipv4"]
@@ -273,7 +269,7 @@ def execute_address(request, catalog, plan, result, captured, same_device):
     try:
         reply = request(plan.path, captured["lan_payload"], auth=True, method="PUT")
         result["write_response_received"] = True
-        accepted = _valid_response(reply)
+        accepted = response_ok(reply)
     except (RuntimeError, ValueError):
         pass
     try:

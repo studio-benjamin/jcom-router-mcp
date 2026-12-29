@@ -23,8 +23,7 @@ def _validate(row):
 
 
 def _rows(data, *, allow_empty=False):
-    if (not isinstance(data, dict) or {"error", "failure", "errorCode"}.intersection(data) or data.get("errors")
-            or data.get("success", True) is not True or "list" in data
+    if (not response_ok(data) or "list" in data
             or type(data.get("active")) is not bool or not isinstance(data.get("rules"), list)
             or (not allow_empty and not data["rules"])):
         raise ValueError("既存のWi-Fi停止予定で形式を確認できません。")

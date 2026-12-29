@@ -193,7 +193,7 @@ def _read_for_change(request, catalog):
     original = read(request, catalog)
     before = describe(original)
     if (len(original["wan"]["interfaces"]) != 1
-            or any("error" in side or side.get("errors") or side.get("success", True) is not True
+            or any(not response_ok(side)
                    for side in (*original.values(), original["wan"]["interfaces"][0]))):
         raise ValueError("単一WAN 0とLANの設定を確認できません。")
     return original, before

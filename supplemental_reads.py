@@ -1,5 +1,6 @@
 """Shared frontend GETs and single-row deletion contracts. Not device-verified."""
 from copy import deepcopy
+from audit import response_ok
 from state_snapshot import snapshot
 import wifi_schedule
 
@@ -74,8 +75,7 @@ TABLES = {PARENTAL_RULES, "staticroute_list", "staticroute_ipv6_list", "deactiva
 
 
 def _check(data):
-    if (not isinstance(data, dict) or {"error", "failure", "errorCode"}.intersection(data) or data.get("errors")
-            or data.get("success", True) is not True):
+    if not response_ok(data):
         raise ValueError("照会結果が不明です。")
 
 

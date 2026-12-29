@@ -34,6 +34,17 @@ class Tests(MockRouterCase):
         self.assertNotIn("192.168.", json.dumps(result))
         return result
 
+    def test_pool_blocks_failed_dependencies_before_approval(self):
+        for path, field in ((R, "rules"), (F, "rules"), (DEVICES, None), (UPNP, None)):
+            with self.subTest(path=path):
+                original = self.data[path]
+                rows = [dict(ipAddress="192.168.1.20", connected=False, failure=False)]
+                self.data[path] = dict(original, **{field: rows}) if field else rows
+                first, last = self.perform(POOL)
+                self.assertTrue(first["isError"] and last["isError"])
+                self.data[path] = original
+        self.assertFalse(self.writes)
+
     def test_metadata(self):
         actions = coverage(screen="LANSETTING")["screens"]["LANSETTING"]["experimental_change"]
         self.assertEqual(set(actions), {*dhcp.FIELDS, *dhcp.ADDRESS_FIELDS})

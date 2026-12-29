@@ -59,13 +59,8 @@ def _port_rule(rule, source, active):
     return result
 
 
-def _valid_object(data):
-    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
-            and data.get("success", True) is True)
-
-
 def _target_rows(data, ip):
-    if not isinstance(data, list) or any(not _valid_object(row) or not ip_address(row) for row in data):
+    if not isinstance(data, list) or any(not response_ok(row) or not ip_address(row) for row in data):
         raise ValueError("一覧の転送先または予約先を確認できません。")
     return [row for row in data if ip_address(row) == ip]
 
@@ -100,8 +95,8 @@ def rule_table(operation, data):
     """Number destinations within this response only. Never return raw identities."""
     upnp = operation == "upnp_portmapping_get"
     reservation = operation == "reservedip_list"
-    records = data if upnp else (data.get("rules") if _valid_object(data) else None)
-    if not isinstance(records, list) or not all(_valid_object(row) for row in records):
+    records = data if upnp else (data.get("rules") if response_ok(data) else None)
+    if not isinstance(records, list) or not all(response_ok(row) for row in records):
         return {"format_unavailable": True}
     entries = []
     result = {"count": len(records), "entries": entries}
@@ -212,7 +207,7 @@ def target_summary(screen, values, ip):
     operation = {"UPNP": "upnp_get", "PORT_FORWARDING": "portforwarding_list",
                  "RESERVED_IP": "reservedip_list"}[screen]
     table = values[operation]
-    if not _valid_object(table) or type(table.get("active")) is not bool:
+    if not response_ok(table) or type(table.get("active")) is not bool:
         raise ValueError("機能の有効状態を確認できません。")
     source = "upnp" if screen == "UPNP" else "static"
     data = values["upnp_portmapping_get"] if source == "upnp" else table.get("rules")
@@ -224,11 +219,11 @@ def target_summary(screen, values, ip):
         return result
     devices = values["devices_list"]
     lan = values["lan_get"]
-    if (not isinstance(devices, list) or not all(_valid_object(d) for d in devices)
-            or not _valid_object(lan) or not _valid_object(lan.get("ipv4"))):
+    if (not isinstance(devices, list) or not all(response_ok(d) for d in devices)
+            or not response_ok(lan) or not response_ok(lan.get("ipv4"))):
         raise ValueError("接続端末またはLANの設定を確認できません。")
     dhcp = lan["ipv4"].get("dhcp")
-    result["dhcp_active"] = truth(dhcp.get("active")) if _valid_object(dhcp) else None
+    result["dhcp_active"] = truth(dhcp.get("active")) if response_ok(dhcp) else None
     result["reservation_active"] = truth(matches[0].get("active")) if len(matches) == 1 else None
     selected = [d for d in devices if ip_address(d) == ip]
     result["connected"] = truth(selected[0].get("connected")) if len(selected) == 1 else None
@@ -282,7 +277,7 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
             ip,d=slot(rule,"forwarding" if source=="static" else "upnp")
             if d is None:continue
             config = forwarded if source == "static" else {"active": upnp_active}
-            active = truth(config.get("active")) if _valid_object(config) else None
+            active = truth(config.get("active")) if response_ok(config) else None
             entry = _port_rule(rule, source, active)
             if active is None and entry["enabled"] is True:
                 entry["enabled"] = None
@@ -300,7 +295,7 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
         out.append(d)
     return {"scope":"router_configuration_only","external_reachability_tested":False,
             "upnp_enabled":truth(upnp_active),
-            "static_forwarding_enabled":truth(forwarded.get("active")) if _valid_object(forwarded) else None,
+            "static_forwarding_enabled":truth(forwarded.get("active")) if response_ok(forwarded) else None,
             "ip_reservation_enabled":truth(reserved.get("active")) if isinstance(reserved,dict) else None,
             "totals":{"lan_devices":len(result),"connected":sum(x["connected"] is True for x in result.values()),
                       "ip_reservations":sum(x["ip_reserved"] for x in result.values()),

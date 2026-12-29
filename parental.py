@@ -3,9 +3,9 @@ from copy import deepcopy
 import re
 
 from state_snapshot import snapshot
-from audit import ip_address, _valid_object
+from audit import ip_address, response_ok
 from connected_devices import resolve
-from change_contract import _mac, _same, response_ok
+from change_contract import _mac, _same
 
 ALL_DAYS = ("sun", "tue", "wed", "thu", "fri", "sat", "mon")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -28,13 +28,13 @@ def _schedule(days, start, end):
 
 
 def _summary(operation, row):
-    if (not _valid_object(row) or type(row.get("id")) is not int or row["id"] < 0
-            or type(row.get("active")) is not bool or not _valid_object(row.get("schedule"))):
+    if (not response_ok(row) or type(row.get("id")) is not int or row["id"] < 0
+            or type(row.get("active")) is not bool or not response_ok(row.get("schedule"))):
         raise ValueError("制限ルールの形式が不明です。")
     schedule = row["schedule"]
     if schedule.get("always") is True:
         public = {"always": True}
-    elif schedule.get("always") is False and _valid_object(schedule.get("time")):
+    elif schedule.get("always") is False and response_ok(schedule.get("time")):
         public = _schedule(schedule.get("day"), schedule["time"].get("start"), schedule["time"].get("end"))
     else:
         raise ValueError("スケジュールの形式が不明です。")
@@ -57,7 +57,7 @@ def _summary(operation, row):
 def summarize_table(operation, data):
     """No router-provided names, destinations, MAC addresses or free-form strings."""
     key = TABLES[operation]
-    if not _valid_object(data) or not isinstance(data.get(key), list) or type(data.get("active")) is not bool:
+    if not response_ok(data) or not isinstance(data.get(key), list) or type(data.get("active")) is not bool:
         raise ValueError("制限一覧の形式が不明です。")
     summaries = [_summary(operation, r) for r in data[key]]
     if len({r["rule_id"] for r in summaries}) != len(summaries):
@@ -79,7 +79,7 @@ def _individual_mac(row):
 
 def target_summary(operation, data, devices, ip):
     """Show configured exceptions only. No clock, enforcement or reachability inference."""
-    if not _valid_object(data) or operation not in TABLES:
+    if not response_ok(data) or operation not in TABLES:
         raise ValueError("制限一覧を照合できません。")
     device = _resolve_device(devices, ip)
     mac = _individual_mac(device)

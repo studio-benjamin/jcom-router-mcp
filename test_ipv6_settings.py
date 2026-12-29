@@ -200,6 +200,13 @@ class Tests(MockRouterCase):
         self.assertTrue(self.perform(POOL)[0]["isError"])
         self.assertFalse(self.writes)
 
+    def test_nested_wan_error_markers_prevent_submission(self):
+        interface = self.data[WAN]["interfaces"][0]
+        for marker in (dict(failure=False), dict(errorCode=0), dict(errors=[])):
+            self.data[WAN]["interfaces"] = [dict(interface, **marker)]
+            self.assertTrue(self.perform(MODE)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_lost_ack_with_matching_readback(self):
         self.fail_write = True
         self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, mode="slaac"))

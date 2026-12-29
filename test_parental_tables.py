@@ -75,6 +75,13 @@ class Tests(MockRouterCase):
             branch, = [item for item in schema["oneOf"] if item["properties"]["kind"].get("const") == kind]
             self.assertEqual(set(branch["required"]), set(fields))
 
+    def test_ambiguous_schedule_blocks_table_update(self):
+        row = dict(ROW, type="keyword", schedule=dict(always=True, errorCode=0))
+        self.data[SITE] = dict(self.data[SITE], rules=[row])
+        first, last = self.perform(dict(kind="set_managed_sites_active", active=False))
+        self.assertTrue(first["isError"] and last["isError"])
+        self.assertFalse(self.writes)
+
     def test_site_and_service_preserve_trust_and_rules(self):
         for path, kind in ((SITE, "set_managed_sites_active"), (SERVICE, "set_managed_services_active")):
             self.writes.clear()

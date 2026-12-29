@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import warnings
 from igd import IGD
-from audit import TARGET_SCREENS, combine, validate_options as validate_audit_options
+from audit import TARGET_SCREENS, combine, response_ok, validate_options as validate_audit_options
 from inventory import (CATALOG, EVIDENCE, OPERATION_NAMES, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import ALIGN, FORWARD_EDITS, METHODS, RANGE_OPTIONAL, RESERVATION_EDITS, RULE_FIELDS, TOGGLES, preview_rule
@@ -295,9 +295,7 @@ class Router:
                     return preview(snapshot,change)
                 try:
                     config = self._request(CATALOG["upnp_get"]["path"], auth=True)
-                    if (not isinstance(config, dict) or type(config.get("active")) is not bool
-                            or config.get("success", True) is not True or config.get("errors")
-                            or "error" in config or "errorCode" in config):
+                    if not response_ok(config) or type(config.get("active")) is not bool:
                         raise RuntimeError("UPnPの有効状態が不明です。")
                     upnp_active = config["active"]
                 except RuntimeError:
@@ -317,8 +315,7 @@ class Router:
                         if isinstance(v,list):
                             value[name]={"available":True,"items":len(v)}
                             continue
-                        if ("error" in v or "errorCode" in v or v.get("errors")
-                                or v.get("success", True) is not True):
+                        if not response_ok(v):
                             raise RuntimeError("機能の応答が不明です。")
                         value[name] = {"available":True,
                                        "active":v.get("active") if type(v.get("active")) is bool else None,

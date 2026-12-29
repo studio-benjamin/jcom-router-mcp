@@ -93,6 +93,13 @@ class Tests(MockRouterCase):
             self.assertTrue(self.perform(dict(kind=EDIT, rule_id=3, **fields))[0]["isError"])
         self.assertFalse(self.writes)
 
+    def test_empty_error_field_blocks_create_and_edit(self):
+        for value in ([], None, False):
+            self.data[PATH] = dict(TABLE, errors=value)
+            for change in (CREATE, UPDATE):
+                self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_partial_rechecks_omitted_fields(self):
         change = dict(kind=EDIT, rule_id=3, active=False)
         self.stale[PATH] = dict(TABLE, rules=[dict(ROW, endTime="06:00")])

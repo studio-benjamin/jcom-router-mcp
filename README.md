@@ -225,7 +225,7 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 照会結果と削除プレビューの `rule_states` で、ルール番号（`rule_id`）ごとの有効状態（`active`）を確認できます。例えば一覧全体が無効でも、個別のルールには有効の設定が残っている場合があります。行に状態がない場合は `null` です。実際の通信可否は判断できません。
 
-管理画面の一覧形式と全行の番号の一意性を確認できた場合だけ `rule_states` を返します。対象外の行を含め、エラーを示す行や `active` が真偽値以外の行がある場合は一覧全体を不明として扱い、削除を止めます。
+管理画面の一覧形式と全行の番号の一意性を確認できた場合だけ `rule_states` を返します。対象外の行を含め、エラーを示す行や `active` が真偽値以外の行がある場合は一覧全体を不明として扱い、削除を止めます。`error`・`errors`・`failure`・`errorCode` は値が空配列、false、0でもエラーを否定できないため、削除の判断に使いません。
 
 Wi-Fi停止予定の削除は、例えばCLIの `preview-setting delete_wifi_deactivation --rule-id 7` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"delete_wifi_deactivation","rule_id":7}` を渡して確認します。`before.rule` に対象の曜日・開始・終了・有効状態、`weekly_hours.before` と `weekly_hours.after` に削除前後の停止予定時間を表示します。ほかの有効な予定と重なる時間は削除後にも残ります。曜日や時刻を照合できない場合は、番号だけで削除しません。
 

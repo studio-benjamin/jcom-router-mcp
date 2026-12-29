@@ -126,7 +126,8 @@ class Tests(MockRouterCase):
         mapped = {o["experimental_delete_kind"]: o["name"] for o in list_reads()["operations"]
                   if "experimental_delete_kind" in o}
         for kind, (path, _, family, key) in CASES.items():
-            for bad in (dict(success=False), dict(errors=["private-label"]), dict(error=True), dict(errorCode=1), dict(failure=True), dict(active=1)):
+            for bad in (dict(success=False), dict(errors=["private-label"]), dict(errors=[]),
+                        dict(errors=None), dict(error=True), dict(errorCode=1), dict(failure=True), dict(active=1)):
                 with self.subTest(kind=kind, bad=bad):
                     data = table(family, key, FIRST, dict(OTHER, **bad))
                     self.data[path] = data

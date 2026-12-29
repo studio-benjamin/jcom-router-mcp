@@ -88,7 +88,7 @@ def summarize_value(v,depth=0):
     if isinstance(v,list):
         return {"count":len(v),"sample_shape":summarize_value(v[0],depth+1) if v else None}
     if isinstance(v,dict):
-        if {"error", "failure", "errorCode"}.intersection(v) or v.get("errors") or v.get("success", True) is not True:
+        if not audit.response_ok(v):
             return {"format_unavailable": True}
         summary = {}
         omitted = 0

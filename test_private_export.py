@@ -356,6 +356,13 @@ class Tests(MockRouterCase):
         self.assertEqual((self.home / result["filename"]).read_bytes(), self.content)
         self.assertEqual(len(list(self.home.iterdir())), 1)
 
+    def test_openvpn_ambiguous_server_never_exports(self):
+        self.vpn_setup()
+        for marker in (dict(failure=False), dict(errorCode=0), dict(errors=[])):
+            self.data["/security/vpn/server"] = dict(active=True, **marker)
+            self.assertTrue(self.run_export(export.OPENVPN)[0]["isError"])
+        self.assertFalse(self.writes or self.downloads)
+
     def test_openvpn_stale_or_injected(self):
         self.vpn_setup()
         self.assertTrue(self.run_export(export.OPENVPN, path=self.path)[0]["isError"])

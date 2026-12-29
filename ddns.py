@@ -117,7 +117,7 @@ def preview_token(request, path, capture):
     domains = provider.get("domainName")
     host = profile["hostname"]
     target = os.environ.get("JCOM_DDNS_TARGET", "")
-    if ("error" in provider or provider.get("errors") or provider.get("success", True) is not True
+    if (not response_ok(provider)
             or not isinstance(domains, list) or not domains or not isinstance(domains[0], str)
             or not 1 <= len(host) <= 32 or "." in host or not 1 <= len(target) <= 253
             or not domains[0].isascii() or not host.isascii()
@@ -147,7 +147,7 @@ def preview_credentials(request, path, capture, lookup):
     name = os.environ.get("JCOM_DDNS_NEW_USER", current)
     if (not state["active"] or index not in (0, 1) or profile["token"] not in ("", None)
             or os.environ.get("JCOM_DDNS_PROVIDER") != str(index)
-            or "error" in provider or provider.get("errors") or provider.get("success", True) is not True
+            or not response_ok(provider)
             or not 1 <= len(target) <= 32 or "." not in target or not profile["hostname"].isascii()
             or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label)
                    for label in target.split("."))
@@ -170,8 +170,7 @@ def preview_credentials(request, path, capture, lookup):
 
 
 def _provider_host(provider, index, target):
-    if (not isinstance(provider, dict) or "error" in provider or provider.get("errors")
-            or provider.get("success", True) is not True or not _present(provider.get("name"))
+    if (not response_ok(provider) or not _present(provider.get("name"))
             or not 1 <= len(target) <= 253 or "." not in target
             or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
                    for part in target.split("."))):

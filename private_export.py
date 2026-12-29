@@ -48,8 +48,7 @@ def preview(request, catalog, change, capture):
     if kind == OPENVPN:
         # Bind the full private settings without publishing them or storing them in the ticket.
         data = request(catalog["vpn_server_get"]["path"], auth=True)
-        if (not isinstance(data, dict) or not data or "error" in data or data.get("errors")
-                or data.get("success", True) is not True or not (data.keys() - {"success", "errors"})):
+        if not response_ok(data) or not (data.keys() - {"success"}):
             raise ValueError("VPNサーバーの設定を確認できません。")
         original = snapshot(data)
         before["vpn_settings_read"] = True

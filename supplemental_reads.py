@@ -74,7 +74,7 @@ TABLES = {PARENTAL_RULES, "staticroute_list", "staticroute_ipv6_list", "deactiva
 
 
 def _check(data):
-    if (not isinstance(data, dict) or data.get("error") or data.get("errors")
+    if (not isinstance(data, dict) or {"error", "failure", "errorCode"}.intersection(data) or data.get("errors")
             or data.get("success", True) is not True):
         raise ValueError("照会結果が不明です。")
 
@@ -179,10 +179,13 @@ def preview_delete(request, change, capture, catalog):
     key = "list" if operation in ROUTES else "rules"
     del table[key][before["rule_ids"].index(rule_id)]
     after = _summary(operation, expected, strict=True)
+    impact = {}
+    if operation == wifi_schedule.READ:
+        before["rule"], impact["weekly_hours"] = wifi_schedule.deletion_impact(data, rule_id)
     if capture is not None:
         capture.update(endpoint=prefix + str(rule_id), read_path=path,
                        original=snapshot(data), expected=snapshot(expected))
-    return {"kind": kind, "rule_id": rule_id, "before": before, "after_proposed": after,
+    return {**impact, "kind": kind, "rule_id": rule_id, "before": before, "after_proposed": after,
             "status": "preview_only", "changes_applied": False, "write_attempted": False,
             "can_apply": False, "write_verified_on_device": False,
             "warnings": [warning, "実機未検証です。削除前に管理画面で番号と対象を照合してください。"]}

@@ -58,6 +58,17 @@ def describe(data):
         return {}
 
 
+def deletion_impact(data, rule_id):
+    """Require the same identifiable schedule shape for deletion and editing."""
+    rows = _rows(data)
+    if rule_id not in rows:
+        raise ValueError("指定された停止予定がありません。")
+    before = _weekly_hours(rows.values(), data["active"])
+    selected = rows.pop(rule_id)
+    after = _weekly_hours(rows.values(), data["active"])
+    return selected, {"before": before, "after": after}
+
+
 def preview(request, path, change, capture):
     kind = change["kind"]
     key = change.get("rule_id")

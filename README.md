@@ -227,6 +227,8 @@ CLIの `preview-setting` またはMCPの `preview_router_setting` に操作名�
 
 管理画面の一覧形式と全行の番号の一意性を確認できた場合だけ `rule_states` を返します。対象外の行を含め、エラーを示す行や `active` が真偽値以外の行がある場合は一覧全体を不明として扱い、削除を止めます。
 
+Wi-Fi停止予定の削除は、例えばCLIの `preview-setting delete_wifi_deactivation --rule-id 7` に接続先を指定するか、MCPの `preview_router_setting` に `{"kind":"delete_wifi_deactivation","rule_id":7}` を渡して確認します。`before.rule` に対象の曜日・開始・終了・有効状態、`weekly_hours.before` と `weekly_hours.after` に削除前後の停止予定時間を表示します。ほかの有効な予定と重なる時間は削除後にも残ります。曜日や時刻を照合できない場合は、番号だけで削除しません。
+
 静的経路は `list`、アクセス制御は対応するIPバージョンの `rules`、Wi-Fi停止予定と保護者設定の共通ルールは `rules` を照合します。件数だけを読み取れる別形式では削除できません。対象が見つからない場合、番号が重複する場合、承認後に一覧の内容が変わった場合は送信しません。送信はDELETEを1回だけ行い、残りの行と付随設定を読み戻します。不一致やタイムアウト時は自動再送しません。
 
 ## 管理画面から操作を探す
@@ -949,7 +951,7 @@ CLIの `get qmode_get` とMCPの `read_router_configuration`（`operation=qmode_
 
 一覧が空の場合、最初の1件は比較専用です。既存の行と形式を照合できないため、`status: review` を返し、承認IDの発行や送信は行いません。承認時に一覧が空になった場合も送信しません。
 
-`settings.weekly_hours` は有効な予定の曜日別の時間数（`configured_by_day`）と週合計（`configured_total`）を示します。重なる時間は1回だけ数えます。`scheduled_total` は停止予定全体が無効なら0、有効なら週合計と同じです。追加・編集の比較では `weekly_hours.before` と `weekly_hours.after` を確認できます。例えば月曜と火曜の午前1時から3時までの予定だけが有効なら週4時間です。実際の通信断の長さは未確認です。
+`settings.weekly_hours` は有効な予定の曜日別の時間数（`configured_by_day`）と週合計（`configured_total`）を示します。重なる時間は1回だけ数えます。`scheduled_total` は停止予定全体が無効なら0、有効なら週合計と同じです。追加・編集・削除の比較では `weekly_hours.before` と `weekly_hours.after` を確認できます。例えば月曜と火曜の午前1時から3時までの予定だけが有効なら週4時間です。実際の通信断の長さは未確認です。
 
 | 操作 | 指定内容 |
 |---|---|

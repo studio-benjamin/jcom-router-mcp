@@ -17,6 +17,8 @@ CASES = {
 }
 FIRST = {"id": 7, "active": True, "name": "private-label"}
 OTHER = {"id": 3, "active": False, "target": "private-label"}
+SLOT = dict(id=7, active=True, day=["mon", "tue"], startTime="01:00", endTime="04:00")
+INACTIVE = dict(SLOT, id=3, active=False, day=["fri"])
 DELETE = {"kind": "delete_static_route_ipv4", "rule_id": 7}
 
 
@@ -34,8 +36,9 @@ class Tests(MockRouterCase):
             with self.subTest(kind=kind):
                 self.calls.clear()
                 self.writes.clear()
-                self.data[path] = table(family, key, FIRST, OTHER)
-                self.after[path] = table(family, key, OTHER)
+                first_row, other_row = (SLOT, INACTIVE) if kind == "delete_wifi_deactivation" else (FIRST, OTHER)
+                self.data[path] = table(family, key, first_row, other_row)
+                self.after[path] = table(family, key, other_row)
                 first, result, replay = self.run_delete(dict(DELETE, kind=kind))
                 preview = json.loads(first["content"][0]["text"])
                 self.assertEqual(preview["before"]["rule_ids"], [7, 3])
@@ -52,7 +55,7 @@ class Tests(MockRouterCase):
         for kind, (path, endpoint, family, key) in CASES.items():
             with self.subTest(kind=kind):
                 self.writes.clear()
-                self.data[path] = table(family, key, FIRST)
+                self.data[path] = table(family, key, SLOT if kind == "delete_wifi_deactivation" else FIRST)
                 self.after[path] = table(family, key)
                 args = ["apply-setting", kind, *ROUTER, "--rule-id", "7"]
                 for flags in ([], [ENABLE], ["--confirm"]):
@@ -62,6 +65,41 @@ class Tests(MockRouterCase):
                 self.assertEqual(code, 0)
                 self.assertFalse(result["write_verified_on_device"])
                 self.assertEqual(self.writes, [("DELETE", endpoint, {})])
+
+    def test_schedule_delete_impact_cli_mcp(self):
+        kind = "delete_wifi_deactivation"
+        path = CASES[kind][0]
+        overlap = dict(SLOT, id=4, day=["mon"], startTime="02:00", endTime="05:00")
+        self.data[path] = dict(active=True, rules=[SLOT, overlap, INACTIVE], note="private-label")
+        code, cli = self.launch(["preview-setting", kind, *ROUTER, "--rule-id", "7"])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("preview_router_setting", dict(kind=kind, rule_id=7)))
+        for result in (cli, json.loads(reply["content"][0]["text"])):
+            self.assertEqual(result["before"]["rule"], SLOT)
+            self.assertEqual(result["weekly_hours"]["before"]["scheduled_total"], 7)
+            self.assertEqual(result["weekly_hours"]["after"]["scheduled_total"], 3)
+            self.assertNotIn("private-label", str(result))
+        self.assertFalse(self.writes)
+
+    def test_schedule_delete_invalid_or_stale_times(self):
+        kind = "delete_wifi_deactivation"
+        path = CASES[kind][0]
+        for bad in (FIRST, dict(SLOT, day=["mon", "mon"]), dict(SLOT, startTime="private-label"),
+                    dict(SLOT, endTime="00:00"), dict(SLOT, extra="private-label")):
+            self.data[path] = dict(active=True, rules=[bad])
+            first, _, _ = self.run_delete(dict(DELETE, kind=kind))
+            self.assertTrue(first["isError"])
+            self.assertNotIn("private-label", str(first))
+        self.data[path] = dict(active=False, rules=[SLOT])
+        self.stale[path] = dict(active=False, rules=[dict(SLOT, day=["sun"])])
+        self.calls.clear()
+        first, last, _ = self.run_delete(dict(DELETE, kind=kind))
+        hours = json.loads(first["content"][0]["text"])["weekly_hours"]
+        self.assertEqual(hours["before"]["scheduled_total"], 0)
+        self.assertEqual(hours["before"]["configured_total"], 6)
+        self.assertEqual(hours["after"]["configured_total"], 0)
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
 
     def test_route_states_cli_mcp(self):
         self.data[V4] = {"active": False, "list": [FIRST, OTHER, {"id": 9}]}
@@ -84,7 +122,7 @@ class Tests(MockRouterCase):
         mapped = {o["experimental_delete_kind"]: o["name"] for o in list_reads()["operations"]
                   if "experimental_delete_kind" in o}
         for kind, (path, _, family, key) in CASES.items():
-            for bad in (dict(success=False), dict(errors=["private-label"]), dict(error=True), dict(active=1)):
+            for bad in (dict(success=False), dict(errors=["private-label"]), dict(error=True), dict(errorCode=1), dict(failure=True), dict(active=1)):
                 with self.subTest(kind=kind, bad=bad):
                     data = table(family, key, FIRST, dict(OTHER, **bad))
                     self.data[path] = data

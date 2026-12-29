@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。32画面に42種類の確認済みGETを関連付けました。実験的な照会だけの3画面を含め、35画面すべてで関連情報の一部を照会できます。実機での動作や全設定項目への対応は未確認です。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り12、認証処理3、実験的な新規追加10、実験的な既存設定変更37、実験的な操作3（端末起動要求・Ping・経路診断）、未確認153です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は実機応答確認済みの読み取り60、実験的な読み取り12、認証処理3、実験的な新規追加10、実験的な既存設定変更38、実験的な操作3（端末起動要求・Ping・経路診断）、未確認152です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -154,7 +154,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の9操作と下記の保護者制限11操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の9操作と下記の保護者制限15操作、端末関連11操作、WAN側IPv4の4操作、MACクローンの2操作、LAN側IPv6の2操作、DHCPの3操作、疎通診断2操作、日時5操作、ログ抽出、ゲストWi-Fiの有効切替、ファイアウォール2操作、IPフィルター4操作、ポートトリガー4操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -368,6 +368,25 @@ python3 jcom_router.py preview-setting delete_managed_service --router 192.168.1
 python3 jcom_router.py preview-setting trust_managed_site --router 192.168.1.1 --target 192.168.1.20 --active off
 ```
 
+### 保護者向け制限の全体切り替え
+
+`preview_router_setting` で分類ごとに比較します。**制限の解除や管理端末の通信遮断につながる操作です。実機書き込みは未検証です。**
+
+| kind | 引数と動作 |
+|---|---|
+| `set_managed_sites_active` | `active` でサイト制限を一括で有効・無効にします |
+| `set_managed_services_active` | `active` でサービス制限を一括で有効・無効にします |
+| `set_managed_devices_active` | `active` と現在の既定動作 `effect`（allow または block）を指定。既定動作が一致しない場合は中止します |
+| `change_managed_device_mode` | `effect` に変更後の既定動作を指定。端末制限が無効で例外が0件のときだけ変更し、無効のまま維持します |
+
+有効・無効の切り替えでは既存ルールと除外端末を含む一覧を送ります。管理画面では端末モード変更時に例外リストが消え、追加の削除要求が発生し得るため、このツールは例外が残っている場合に送信しません。承認後に一覧を再照合し、PUTは1回だけ行います。次は比較のみの例です。
+
+```sh
+python3 jcom_router.py preview-setting set_managed_sites_active --router 192.168.1.1 --active on
+python3 jcom_router.py preview-setting set_managed_devices_active --router 192.168.1.1 --effect allow --active on
+python3 jcom_router.py preview-setting change_managed_device_mode --router 192.168.1.1 --effect allow
+```
+
 ### 保護者向け制限の新規登録
 
 `preview_router_setting` で1件の追加案を作ります。次の引数に加え、時間帯を `days`、`start_time`、`end_time` で指定します。常時適用する場合は時間帯を省き、明示的に `always: true` を指定してください。
@@ -516,7 +535,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | 別枠でメイン・ゲスト・無線詳細の照会とゲストの有効切替を実験対応。SSID名・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnP・ALG・VPNパススルーの有効・無効、IPフィルターとポートトリガーの個別操作、Wake-on-LAN、MACフィルター・パススルーの個別操作と全体切替を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。全体モード変更、VPNサーバー・クライアント変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | IPv4・IPv6ファイアウォールの有効切替・保護レベル・個別遮断、サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外、分類別の有効切替、無効かつ例外がない端末制限のモード変更を実験対応。例外登録中のモード変更、VPNサーバー・クライアント変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

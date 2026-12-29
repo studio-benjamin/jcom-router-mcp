@@ -1,0 +1,83 @@
+import json
+
+from jcom_router import SETTING_PREVIEW
+from parental import TABLE_FIELDS
+from test_change_contract import MAC
+from test_existing_change import MockRouterCase, ENABLE, MCP, ROUTER, call, approval
+
+SITE = "/security/managedSite"
+SERVICE = "/security/managedServices"
+DEVICE = "/security/managedDevices"
+ROW = dict(id=9, name="private-label", active=True, schedule={"always": True})
+TRUST = [dict(deviceId=3, active=True, macAddress=MAC)]
+MODE = dict(kind="change_managed_device_mode", effect="block")
+
+
+class Tests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[SITE] = dict(active=True, rules=[dict(ROW, type="keyword")], trust=TRUST)
+        self.data[SERVICE] = dict(active=True, rules=[dict(ROW, protocol="TCP", startPort=20, endPort=22)], trust=TRUST)
+        self.data[DEVICE] = dict(active=False, type="allow", maxRules=20, devices=[])
+
+    def perform(self, change):
+        return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
+
+    def test_schema(self):
+        schema = SETTING_PREVIEW["inputSchema"]
+        for kind, fields in TABLE_FIELDS.items():
+            self.assertIn(kind, schema["properties"]["kind"]["enum"])
+            branch, = [item for item in schema["oneOf"] if item["properties"]["kind"].get("const") == kind]
+            self.assertEqual(set(branch["required"]), set(fields))
+
+    def test_site_and_service_preserve_trust_and_rules(self):
+        for path, kind in ((SITE, "set_managed_sites_active"), (SERVICE, "set_managed_services_active")):
+            self.writes.clear()
+            self.after[path] = dict(self.data[path], active=False)
+            first, last = self.perform(dict(kind=kind, active=False))
+            self.assertEqual(json.loads(first["content"][0]["text"])["trusted_device_count"], 1)
+            self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+            self.assertEqual(self.writes, [("PUT", path, self.after[path])])
+
+    def test_cli_device_enable(self):
+        self.data[DEVICE]["devices"] = [dict(ROW, type="block", services=[], macAddress=MAC)]
+        args = ["apply-setting", "set_managed_devices_active", *ROUTER, "--active", "on", "--effect", "allow"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        self.assertFalse(self.writes)
+        self.after[DEVICE] = dict(self.data[DEVICE], active=True)
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", DEVICE, self.after[DEVICE])])
+
+    def test_mode_single_put(self):
+        self.after[DEVICE] = dict(self.data[DEVICE], type="block")
+        _, last = self.perform(MODE)
+        self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+        self.assertEqual(self.writes, [("PUT", DEVICE, dict(type="block", devices=[], active=False))])
+
+    def test_unsafe_mode_or_invalid_args(self):
+        for change in (dict(MODE, effect="invalid"), dict(MODE, active=True),
+                       dict(kind="set_managed_devices_active", active=True, effect="block"),
+                       dict(kind="set_managed_devices_active", active=True), dict(kind="set_managed_sites_active", active=1)):
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.data[DEVICE]["active"] = True
+        self.assertTrue(self.perform(MODE)[0]["isError"])
+        self.data[DEVICE].update(active=False, devices=[dict(ROW, type="block", services=[], macAddress=MAC)])
+        self.assertTrue(self.perform(MODE)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_stale_trust_stops_send(self):
+        self.stale[SITE] = dict(self.data[SITE], trust=[])
+        self.assertTrue(self.perform(dict(kind="set_managed_sites_active", active=False))[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_noop_and_unknown_field(self):
+        self.assertIn("already_configured", str(self.perform(dict(MODE, effect="allow"))[0]))
+        self.data[SITE]["rules"][0]["unknown"] = True
+        self.assertTrue(self.perform(dict(kind="set_managed_sites_active", active=False))[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_changed_readback_no_retry(self):
+        self.after[SERVICE] = dict(self.data[SERVICE], active=False, rules=[])
+        _, last = self.perform(dict(kind="set_managed_services_active", active=False))
+        self.assertIn("write_outcome_uncertain", str(last))
+        self.assertEqual(len(self.writes), 1)

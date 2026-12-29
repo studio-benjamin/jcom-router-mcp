@@ -17,7 +17,7 @@ import firewall
 import ip_filter
 import port_trigger
 from device_rules import DEVICE_READS, connection
-from parental import ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
+from parental import TABLE_READS, ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
 from rule_preview import METHODS, preview_rule
 from setting_preview import READS, preview_setting
 
@@ -91,6 +91,8 @@ def _setting_plan(change, data):
                     data["expected"], data["identity"])
     if kind in CREATIONS:
         return Plan(path, "POST", data["body"], path, data["table"], {}, data["identity"])
+    if kind in TABLE_READS:
+        return Plan(path, "PUT", data["body"], path, data["table"], data["expected"], [])
     if kind in TRUST_ACTIONS:
         # The frontend PUTs the original table, changing just one trust entry.
         expected = deepcopy(data["table"])

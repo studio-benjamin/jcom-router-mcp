@@ -29,7 +29,7 @@ import firewall
 import ip_filter
 import port_trigger
 from device_rules import OPERATIONS as DEVICE_OPERATIONS
-from parental import ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
+from parental import TABLE_FIELDS, ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
@@ -324,7 +324,7 @@ for _field in ip_filter.FIELDS:
         {"type": "string", "format": "ipv4"} if _field.endswith("_ipv4") else
         {"type": "integer", "minimum": 0, "maximum": 65535})
 for _kind, _fields in {**port_trigger.OPERATIONS, **ip_filter.OPERATIONS, **system_settings.FIELDS, **dhcp.FIELDS,
-                       **ipv6_settings.FIELDS, **wan_settings.FIELDS}.items():
+                       **ipv6_settings.FIELDS, **wan_settings.FIELDS, **TABLE_FIELDS}.items():
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })

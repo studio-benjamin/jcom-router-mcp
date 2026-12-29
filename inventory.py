@@ -182,7 +182,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
                     status = "experimental_create"
-                elif group == "security" and name in ("managed_sites_set", "managed_services_set",
+                elif group == "security" and name in ("managed_sites_set", "managed_services_set", "managed_devices_set",
                                                         "firewall_ipv4_update", "firewall_ipv6_update"):
                     status = "experimental_change"
                 elif group == "security" and name in {

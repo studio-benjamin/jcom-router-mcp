@@ -91,15 +91,7 @@ def preview_managed(request, path, change, capture):
             "warnings": ["許可・拒否の範囲が変わる可能性があります。管理画面でルールIDと対象を照合してください。"]}
 
 
-def managed_payload(change, data):
-    kind = change["kind"]
-    operation = ACTIONS[kind]
-    expected = deepcopy(data)
-    rows = expected[TABLES[operation]]
-    row = next(r for r in rows if r["id"] == change["rule_id"])
-    if kind in DELETIONS:
-        rows.remove(row)
-        return "DELETE", {}, expected
+def _checked_fields(operation, row, data):
     if not isinstance(row.get("name"), str) or not row["name"]:
         raise ValueError("ルール名が不明です。")
     if operation == "managed_devices_get":
@@ -120,6 +112,19 @@ def managed_payload(change, data):
             or ("time" in row["schedule"] and (not isinstance(row["schedule"]["time"], dict)
                 or set(row["schedule"]["time"]) != {"start", "end"}))):
         raise ValueError("未対応のルール項目があるため変更できません。")
+    return fields
+
+
+def managed_payload(change, data):
+    kind = change["kind"]
+    operation = ACTIONS[kind]
+    expected = deepcopy(data)
+    rows = expected[TABLES[operation]]
+    row = next(r for r in rows if r["id"] == change["rule_id"])
+    if kind in DELETIONS:
+        rows.remove(row)
+        return "DELETE", {}, expected
+    fields = _checked_fields(operation, row, data)
     row["schedule"] = _schedule(change["days"], change["start_time"], change["end_time"])
     return "PUT", {field: row[field] for field in fields}, expected
 
@@ -277,3 +282,59 @@ def verify_add(original, actual, key, body):
         else:
             added.append({k: v for k, v in row.items() if k != "id"})
     return len(added) == 1 and _same(added[0], body)
+
+
+TABLE_READS = {"set_managed_sites_active": "managed_sites_get",
+               "set_managed_services_active": "managed_services_get",
+               "set_managed_devices_active": "managed_devices_get",
+               "change_managed_device_mode": "managed_devices_get"}
+TABLE_FIELDS = {kind: ("active",) for kind in TABLE_READS}
+TABLE_FIELDS["set_managed_devices_active"] = ("active", "effect")
+TABLE_FIELDS["change_managed_device_mode"] = ("effect",)
+
+
+def preview_table(request, path, change, capture):
+    kind = change["kind"]
+    operation = TABLE_READS[kind]
+    if (set(change) != {"kind", *TABLE_FIELDS[kind]}
+            or ("active" in change and type(change["active"]) is not bool)
+            or ("effect" in change and change["effect"] not in ("allow", "block"))):
+        raise ValueError("制限全体の有効状態と端末モードを確認してください。")
+    table = request(path, auth=True)
+    before = summarize_table(operation, table)
+    key = TABLES[operation]
+    allowed = {"active", "maxRules", key, "type" if key == "devices" else "trust"}
+    if (set(table) - allowed or ("maxRules" in table and
+            (type(table["maxRules"]) is not int or len(table[key]) > table["maxRules"]))):
+        raise ValueError("未対応の制限一覧です。")
+    for row in table[key]:
+        _checked_fields(operation, row, table)
+    trust = table.get("trust", [])
+    if (not isinstance(trust, list) or any(not isinstance(t, dict) or type(t.get("active")) is not bool
+            or type(t.get("deviceId")) is not int or t["deviceId"] < 0 for t in trust)
+            or len({t["deviceId"] for t in trust}) != len(trust)):
+        raise ValueError("除外端末一覧の形式を確認できません。")
+    expected = deepcopy(table)
+    warnings = ["制限全体の変更で通信が遮断されたり、制限が解除されたりする可能性があります。"]
+    if kind == "change_managed_device_mode":
+        # The UI follows a mode PUT with individual DELETEs. Never batch destructive requests.
+        if table["devices"] or table["active"]:
+            raise ValueError("端末制限が無効で例外リストが空の場合だけモードを変更できます。")
+        expected["type"] = change["effect"]
+        body = {"active": False, "devices": [], "type": change["effect"]}
+        warnings.append("モード変更後も端末制限は無効のままです。")
+    else:
+        if key == "devices" and change["effect"] != table["type"]:
+            raise ValueError("指定したモードと現在の端末制限モードが異なります。")
+        expected["active"] = change["active"]
+        body = deepcopy(expected)
+        if key == "devices" and change["active"] and table["type"] == "block":
+            warnings.append("拒否が既定です。操作中の端末を含め、許可されていない端末は通信できなくなる可能性があります。")
+    after = summarize_table(operation, expected)
+    if capture is not None:
+        capture.update(table=table, body=body, expected=expected)
+    return {"kind": kind, "before": before, "after_proposed": after,
+            "trusted_device_count": sum(t["active"] for t in trust),
+            "status": "already_configured" if before == after else "preview_only",
+            "write_attempted": False, "changes_applied": False, "can_apply": False,
+            "write_verified_on_device": False, "warnings": warnings}

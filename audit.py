@@ -34,7 +34,8 @@ def safe_label(label):
     return "".join(c for c in label if not unicodedata.category(c).startswith("C"))[:80]
 
 MANAGED_TARGETS = ("MANAGED_DEVICES", "MANAGED_SITES", "MANAGED_SERVICES")
-TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP", *MANAGED_TARGETS)
+DEVICE_TARGETS = ("WOL", "MAC_FILTERING", "MAC_PASSTHROUGH")
+TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP", *MANAGED_TARGETS, *DEVICE_TARGETS)
 
 
 def _port_rule(rule, source, active):

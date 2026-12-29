@@ -1,7 +1,7 @@
 """Device and table operations confirmed in the HGJ310V4 2.1.5 management UI."""
 from copy import deepcopy
 
-from audit import ip_address
+from audit import ip_address, _binding_key, _valid_object, _target_rows
 from change_contract import _mac
 from parental import _connected_device
 
@@ -34,7 +34,7 @@ def _unicast(value):
 
 def describe(operation, data):
     rows = data.get("rules") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    if not _valid_object(data) or not isinstance(rows, list):
         raise ValueError("対象一覧の形式を確認できません。")
     result = {"entries": []}
     if operation == FILTER:
@@ -46,7 +46,7 @@ def describe(operation, data):
         result["active"] = data["active"]
     ids, macs = set(), set()
     for row in rows:
-        if not isinstance(row, dict):
+        if not _valid_object(row):
             raise ValueError("対応していない端末ルールです。")
         key, mac = row.get("id"), _unicast(row.get("macAddress"))
         if type(key) is not int or key < 0 or key in ids or not mac or mac in macs:
@@ -62,8 +62,47 @@ def describe(operation, data):
     return result
 
 
+def target_summary(operation, data, devices, ip, reservations=None):
+    """Resolve an offline WOL record only when a reservation corroborates its last IP."""
+    summary = describe(operation, data)
+    if not isinstance(devices, list) or not all(_valid_object(d) for d in devices):
+        raise ValueError("端末一覧の形式が不明です。")
+    selected = [d for d in devices if ip_address(d) == ip]
+    if len(selected) != 1:
+        raise ValueError("端末を1件に特定できません。")
+    device = selected[0]
+    key = _binding_key(device, "id")
+    if (key is None or sum(d.get("id") == key[0] for d in devices) != 1
+            or connection(devices, key[1]) is None):
+        raise ValueError("端末の識別情報が不明または重複しています。")
+    if not device["connected"]:
+        if operation != WOL or not _valid_object(reservations) or reservations.get("active") is not True:
+            raise ValueError("接続中の端末または有効なIP予約を確認できません。")
+        rows = reservations.get("rules")
+        matches = _target_rows(rows, ip)
+        if (len(matches) != 1 or matches[0].get("active", True) is not True
+                or _binding_key(matches[0], "deviceId") != key
+                or sum(r.get("deviceId") == key[0] or _mac(r.get("macAddress")) == key[1] for r in rows) != 1):
+            raise ValueError("切断中の端末とIP予約が一致しません。")
+    entries = []
+    for row, entry in zip(data["rules"], summary["entries"]):
+        matched = _mac(row["macAddress"]) == key[1]
+        # MAC passthrough uses a display name in deviceId, not a numeric key.
+        if operation != PASS and row.get("deviceId") is not None:
+            if type(row["deviceId"]) is not int or (row["deviceId"] == key[0]) != matched:
+                raise ValueError("端末とルールの識別情報が一致しません。")
+        if matched:
+            entries.append(entry)
+    result = dict(connected=device["connected"], matching_rows=len(entries), entries=entries)
+    if operation != WOL:
+        result["feature_active"] = summary.get("active")
+    if operation == FILTER:
+        result["filter_mode"] = summary["filter_mode"]
+    return result
+
+
 def connection(devices, address):
-    if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
+    if not isinstance(devices, list) or any(not _valid_object(d) for d in devices):
         return None
     matches = [d for d in devices if _mac(d.get("macAddress")) == _mac(address)]
     if len(matches) != 1 or type(matches[0].get("connected")) is not bool:

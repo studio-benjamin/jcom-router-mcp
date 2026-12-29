@@ -33,7 +33,7 @@ import firewall
 import ip_filter
 import port_trigger
 from parental import TABLES, summarize_table, target_summary as managed_target_summary
-from device_rules import DEVICE_READS, DEVICE_STATUS, describe
+from device_rules import DEVICE_READS, DEVICE_STATUS, describe, target_summary as device_target_summary
 
 CATALOG=json.loads(Path(__file__).with_name("read_catalog.json").read_text(encoding="utf-8"))
 OPERATION_NAMES = (*CATALOG, *supplemental_reads.READS, *scoped_reads.READS, admin_language.READ, supplemental_reads.USER_LIST)
@@ -338,8 +338,9 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     if screen in audit.TARGET_SCREENS and "lan_ipv4" in options:
         panels, unavailable, values = {}, [], {}
         managed = screen in audit.MANAGED_TARGETS
+        device_rules = screen in audit.DEVICE_TARGETS
         operations = list(page["related_reads"])
-        if managed:
+        if managed or device_rules:
             operations.append("devices_list")
         if firmware == "2.1.5":
             for operation in operations:
@@ -349,7 +350,22 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                     unavailable.append(operation)
             if not unavailable:
                 try:
-                    if managed:
+                    if device_rules:
+                        table = operations[0]
+                        devices = values["devices_list"]
+                        ip = options["lan_ipv4"]
+                        reservations = None
+                        if (screen == "WOL" and isinstance(devices, list)
+                                and any(isinstance(d, dict) and d.get("ipAddress") == ip
+                                        and d.get("connected") is False for d in devices)):
+                            try:
+                                reservations = request(CATALOG["reservedip_list"]["path"], auth=True)
+                            except RuntimeError:
+                                unavailable.append("reservedip_list")
+                        if not unavailable:
+                            panels["target_summary"] = device_target_summary(
+                                table, values[table], devices, ip, reservations)
+                    elif managed:
                         table = operations[0]
                         panels["target_summary"] = managed_target_summary(
                             table, values[table], values["devices_list"], options["lan_ipv4"])
@@ -360,7 +376,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         else:
             unavailable.append("target_summary")
         return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
-                "changes_applied": False, "note": ("指定端末の設定です。現在の通信可否は判定しません。" if managed else
+                "changes_applied": False, "note": ("指定端末の設定です。通信可否や起動可否は判定しません。" if managed or device_rules else
                                                    "指定IPの設定だけを表示します。外部到達性は未確認です。")}
     if screen in screen_queries.QUERIES:
         return screen_queries.read(request, screen, page["title"], firmware, options)

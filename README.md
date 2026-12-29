@@ -1217,6 +1217,12 @@ python3 jcom_router.py preview-setting add_managed_device --router 192.168.1.1 -
 
 `read_router_screen` で `WOL`、`MAC_FILTERING`、`MAC_PASSTHROUGH` のいずれかを選び、`entries` で登録済みのルールIDを確認します。端末名とMACアドレスは非表示です。所有者が対象を特定できない場合は送信しないでください。
 
+特定の端末だけを調べる場合は、CLIで `python3 jcom_router.py screen WOL --router 192.168.1.1 --target 192.168.1.20`、MCPで `read_router_screen` に `{"screen":"WOL","lan_ipv4":"192.168.1.20"}` を指定します。IPは例です。画面名を `MAC_FILTERING` または `MAC_PASSTHROUGH` に替えて同様に照合できます。実機照合は未検証です。
+
+- `panels.target_summary` に接続状態（`connected`）、該当件数（`matching_rows`）、対象のルール（`entries`）を返します。端末名、IP、MAC、ほかの端末のルールは返しません。照会だけで起動や設定変更は行いません。
+- MACフィルターとMACパススルーでは、接続中の端末に限り、ルールごとの `active` と全体の `feature_active` を分けて表示します。全体の状態が不明な場合は `null` です。MACフィルターの `filter_mode` は許可リスト（`whitelist`）または拒否リスト（`blacklist`）です。
+- WOLで切断中の場合は、端末一覧の最終IPと有効なIP予約を照合し、端末IDとMACが一意に一致する場合に限り表示します。照合不能や取得失敗は `unavailable` に表示します。登録が見つかっても起動できるかどうかは分かりません。
+
 | `preview_router_setting` の kind | 必須引数 | 内容 |
 |---|---|---|
 | `add_wol` | lan_ipv4 | 接続中の端末を起動対象として登録 |

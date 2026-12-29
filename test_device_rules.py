@@ -208,3 +208,81 @@ class Tests(MockRouterCase):
         _, last = self.perform("set_mac_passthrough_active", active=False)
         self.assertIn("write_outcome_uncertain", str(last))
         self.assertEqual(len(self.writes), 1)
+
+
+class TargetTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data[DEVICES] = [dict(DEV)]
+        self.data[WOL] = {"rules": [BASE, dict(BASE, id=11, macAddress=MAC)]}
+        self.data[FILTER] = dict(filterMode="whitelist", rules=[BLOCK, dict(BLOCK, id=12, macAddress=MAC, active=False)])
+        self.data[PASS] = dict(active=False, rules=[BYPASS, dict(BYPASS, id=13, macAddress=MAC)])
+        self.reserved = "/service/reservedIP"
+
+    def compare(self, screen):
+        code, report = self.launch(["screen", screen, *ROUTER, "--target", IP])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen=screen, lan_ipv4=IP)))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        for value in (MAC, OLD, IP, DEV["name"], "private-label"):
+            self.assertNotIn(value, str(report))
+        self.assertFalse(self.writes)
+        return report
+
+    def test_connected_rule_selection(self):
+        for screen, expected in (
+            ("MAC_FILTERING", dict(entries=[dict(rule_id=12, active=False)], feature_active=None, filter_mode="whitelist")),
+            ("MAC_PASSTHROUGH", dict(entries=[dict(rule_id=13, active=True)], feature_active=False)),
+            ("WOL", dict(entries=[dict(rule_id=11)])),
+        ):
+            self.assertEqual(self.compare(screen)["panels"]["target_summary"],
+                             dict(expected, connected=True, matching_rows=1))
+        self.assertNotIn(("GET", self.reserved), self.calls)
+        for path in (WOL, FILTER, PASS):
+            self.assertEqual(self.calls.count(("GET", path)), 2)
+
+    def test_missing_rule_for_known_client(self):
+        self.data[WOL]["rules"] = [BASE]
+        self.assertEqual(self.compare("WOL")["panels"]["target_summary"],
+                         dict(entries=[], connected=True, matching_rows=0))
+
+    def test_disconnected_wol_needs_matching_reservation(self):
+        self.data[DEVICES] = [dict(DEV, connected=False)]
+        self.assertEqual(self.compare("WOL")["panels"]["target_summary"],
+                         dict(entries=[dict(rule_id=11)], connected=False, matching_rows=1))
+        self.assertEqual(self.calls.count(("GET", self.reserved)), 2)
+        for screen in ("MAC_FILTERING", "MAC_PASSTHROUGH"):
+            self.assertEqual(self.compare(screen)["unavailable"], ["target_summary"])
+
+    def test_stale_or_ambiguous_offline_identity(self):
+        self.data[DEVICES] = [dict(DEV, connected=False)]
+        table = self.data[self.reserved]
+        row = table["rules"][0]
+        for override in (dict(active=False), dict(rules=[]), dict(rules=[dict(row, active=False)]),
+                         dict(rules=[dict(row, deviceId=88)]), dict(rules=[dict(row, macAddress=OLD)]),
+                         dict(rules=[row, dict(row, ipAddress="192.168.1.35")])):
+            self.data[self.reserved] = dict(table, **override)
+            result = self.compare("WOL")
+            self.assertFalse(result["panels"])
+            self.assertEqual(result["unavailable"], ["target_summary"])
+
+    def test_unknown_client_is_not_empty(self):
+        for rows in ([], [DEV, DEV], [dict(DEV, connected=1)], [dict(DEV, success=False)],
+                     [DEV, dict(DEV, ipAddress="192.168.1.34", id=27)]):
+            self.data[DEVICES] = rows
+            self.assertEqual(self.compare("MAC_FILTERING")["unavailable"], ["target_summary"])
+
+    def test_failed_or_conflicting_rules(self):
+        for override in (dict(deviceId=DEV["id"]), dict(errors=["private-label"]), dict(macAddress=MAC)):
+            self.data[FILTER]["rules"][0] = dict(BLOCK, **override)
+            self.assertEqual(self.compare("MAC_FILTERING")["unavailable"], ["target_summary"])
+        self.data[PASS]["success"] = False
+        self.assertEqual(self.compare("MAC_PASSTHROUGH")["unavailable"], ["target_summary"])
+
+    def test_failed_wol_table_cannot_authorize_wake(self):
+        self.data[DEVICES] = [dict(DEV, connected=False)]
+        self.data[WOL]["rules"][1]["success"] = False
+        change = dict(kind="wake_device", rule_id=11)
+        first, last = self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
+        self.assertTrue(first["isError"] and last["isError"])
+        self.assertFalse(self.writes)

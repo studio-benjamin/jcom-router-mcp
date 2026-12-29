@@ -180,11 +180,11 @@ class Router:
                     return read_screen(self._request, screen, firmware=version, username=username,
                                        cached_about=about, **(screen_options or {}))
                 if setting is not None:
-                    if setting.get("kind") in device_actions.ACTIONS and not self.base.startswith("https://"):
+                    if setting.get("kind") in (dhcp.NARROW, *device_actions.ACTIONS) and not self.base.startswith("https://"):
                         raise ValueError("この操作にはHTTPSが必要です。")
                     if setting.get("kind") == ddns.KIND and not self.base.startswith("https://"):
                         raise ValueError("DDNSの設定変更にはHTTPSが必要です。")
-                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
+                    if setting.get("kind") in (admin_language.CHANGE, ddns.KIND, dhcp.NARROW, *wifi_restart.ACTIONS, *device_actions.ACTIONS) and reply.get("readOnly", False) is not False:
                         raise ValueError("読み取り専用アカウントではこの設定を変更できません。")
                     selected_account = self.selected_account
                     if setting.get("kind") in service_account.CREATE:
@@ -344,6 +344,7 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         "end_byte": {"type": "string", "pattern": "^[0-9a-fA-F]{2}$"},
                         "pool_start": {"type": "string", "format": "ipv4"},
                         "pool_end": {"type": "string", "format": "ipv4"},
+                        "lan_prefix": {"type": "integer", "enum": [16, 24]},
                         "lease_minutes": {"type": "integer", "minimum": 5, "maximum": 1440},
                         "facility": {"enum": list(system_settings.FACILITIES)},
                         "period": {"enum": list(system_settings.PERIODS)},
@@ -702,6 +703,7 @@ def main():
     sp.add_argument("--pool-start")
     sp.add_argument("--pool-end")
     sp.add_argument("--lease-minutes", type=int)
+    sp.add_argument("--lan-prefix", type=int, choices=(16, 24), help="現在より狭いLANプレフィックス長")
     sp.add_argument("--facility", choices=system_settings.FACILITIES)
     sp.add_argument("--report-type", choices=screen_queries.TYPES)
     sp.add_argument("--period", choices=system_settings.PERIODS)
@@ -962,7 +964,7 @@ def main():
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "language", "remote_start", "remote_end", "days", "end_time", "lan_ipv4",
                             "filter_mode", "new_filter_mode", "clear_rule_count", "always", "effect", "service", "level", "block", "device_name", "rule_name", "site_type", "protocol", "start_port", "end_port",
-                            *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes",
+                            *wan_settings.PARAMS, "lan_mode", "start_byte", "end_byte", "pool_start", "pool_end", "lease_minutes", "lan_prefix",
                             "management_port", "vpn", "facility", "period", "report_type", "zone_index", "ntp_host", "server_number", "usb_id",
                             "interface_id", "ssid_index", *wireless.INTERVALS, *wireless.BASIC_OPTIONS, *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:

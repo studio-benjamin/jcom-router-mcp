@@ -128,3 +128,90 @@ class Tests(MockRouterCase):
         self.assertEqual(json.loads(first["content"][0]["text"])["status"], "already_configured")
         self.assertTrue(last["isError"])
         self.assertFalse(self.writes)
+
+
+class SubnetTests(MockRouterCase):
+    change = dict(kind=dhcp.NARROW, lan_prefix=24)
+
+    def setUp(self):
+        super().setUp()
+        state = table(startIP="10.2.3.10", endIP="10.2.3.200")
+        state["ipv4"].update(ipAddress="10.2.3.1", subnet="255.0.0.0")
+        self.data.update({LAN: state, "/network/qmode": {"operation": "router"},
+                          "/service/dmz": {"active": False}, DEVICES: [dict(ipAddress="10.2.3.17", connected=True)],
+                          R: {"rules": [dict(ipAddress="10.2.3.17")]}})
+        self.after[LAN] = deepcopy(state)
+        self.after[LAN]["ipv4"]["subnet"] = "255.255.255.0"
+
+    def perform(self, **fields):
+        response = self.launch(MCP + [ENABLE], call("preview_router_setting", dict(self.change, **fields)),
+                               approval(), approval())
+        self.assertTrue(response[2]["isError"])
+        self.assertNotIn("10.2.3.", str(response))
+        self.assertNotIn("private-label", str(response))
+        return response[:2]
+
+    def test_single_put_and_readback(self):
+        first, last = self.perform()
+        self.assertEqual(json.loads(first["content"][0]["text"])["before"]["prefix_length"], 8)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", LAN, dict(ipv4=self.after[LAN]["ipv4"], ipv6=None))])
+        for path in (R, DEVICES, F, UPNP, "/network/qmode", "/service/dmz", LAN):
+            self.assertEqual(self.calls.count(("GET", path)), 3)
+
+    def test_cli_gates(self):
+        args = ["apply-setting", dhcp.NARROW, *ROUTER, "--lan-prefix", "16"]
+        self.assertEqual(self.launch(args)[1]["after_proposed"]["prefix_length"], 16)
+        for flags in ([ENABLE], ["--confirm"], [ENABLE, "--confirm", "--http"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        self.after[LAN]["ipv4"]["subnet"] = "255.255.0.0"
+        self.assertTrue(self.launch(args + [ENABLE, "--confirm"])[1]["changes_applied"])
+        self.assertEqual(len(self.writes), 1)
+
+    def test_no_expansion_or_invalid_mask(self):
+        for value in (True, "24", 8, 25, 24.0):
+            self.assertTrue(self.perform(lan_prefix=value)[0]["isError"])
+        self.data[LAN] = deepcopy(self.after[LAN])
+        self.assertTrue(self.perform(lan_prefix=16)[0]["isError"])
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_dependencies(self):
+        for path, data in [(DEVICES, [dict(ipAddress="10.2.4.20", connected=False)]),
+                           (R, {"rules": [dict(ipAddress="10.2.3.201")]}),
+                           (F, {"rules": [dict(ipAddress="10.2.3.255")]}),
+                           (UPNP, [dict(ipAddress="10.2.3.0")]),
+                           ("/network/qmode", {"operation": "bridge"}),
+                           ("/service/dmz", {"active": True}), (R, {"error": "bad", "rules": []})]:
+            original = self.data[path]
+            self.data[path] = data
+            self.assertTrue(self.perform()[0]["isError"])
+            self.data[path] = original
+        self.data[LAN]["ipv4"]["dhcp"]["endIP"] = "10.2.4.200"
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_router_octet_and_lan_error(self):
+        self.data[LAN]["ipv4"]["ipAddress"] = "10.2.2.50"
+        self.assertTrue(self.perform(lan_prefix=16)[0]["isError"])
+        self.data[LAN]["ipv4"]["ipAddress"] = "10.2.3.1"
+        self.data[LAN]["success"] = False
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_dependency_drift_before_approval(self):
+        self.stale[R] = {"rules": []}
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_dependency_drift_after_put(self):
+        self.after[R] = {"rules": []}
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_timeout_never_retries(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", LAN)), 3)

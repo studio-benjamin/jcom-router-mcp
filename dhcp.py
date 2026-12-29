@@ -1,9 +1,12 @@
-"""HGJ310V4 LAN form restricted to DHCP controls, never changing the router address."""
+"""HGJ310V4 LAN form. Preserve the router address and never request a reboot."""
 from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Network
 
+from state_snapshot import snapshot
+
 READ = "lan_get"
-FIELDS = {"set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
+NARROW = "narrow_lan_subnet"
+FIELDS = {NARROW: ("lan_prefix",), "set_dhcp_pool": ("pool_start", "pool_end"), "set_dhcp_lease": ("lease_minutes",),
           "set_dhcp_active": ("active",)}
 PRIVATE = tuple(IPv4Network(prefix) for prefix in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
@@ -76,6 +79,35 @@ def _dependencies(request, catalog, original, expected):
     return snapshots
 
 
+def subnet_bindings(request, catalog, expected):
+    network, start, end = _pool(expected)
+    router = _ip(expected["ipv4"]["ipAddress"])
+    if start.packed[-1] < router.packed[-1] < end.packed[-1]:
+        raise ValueError("管理画面のLANアドレス末尾と配布範囲の条件を満たしません。")
+    records = {}
+    for op in ("qmode_get", "dmz_get", "reservedip_list", "devices_list",
+               "portforwarding_list", "upnp_portmapping_get"):
+        data = request(catalog[op]["path"], auth=True, allow_list=True)
+        if isinstance(data, dict) and ("error" in data or data.get("errors") or data.get("success", True) is not True):
+            raise ValueError("LANの関連設定を確認できません。")
+        records[op] = data
+        if op in ("qmode_get", "dmz_get"):
+            if not isinstance(data, dict) or (data.get("operation") != "router" if op == "qmode_get"
+                                              else data.get("active") is not False):
+                raise ValueError("ルーターモードでDMZが無効な場合だけ変更できます。")
+            continue
+        if op in ("reservedip_list", "portforwarding_list"):
+            data = data.get("rules") if isinstance(data, dict) else None
+        if not isinstance(data, list):
+            raise ValueError("LANの関連一覧が不明です。")
+        for row in data:
+            ip = _ip(row.get("ipAddress") if isinstance(row, dict) else None)
+            if (ip not in network or ip in (network.network_address, network.broadcast_address, router)
+                    or (op == "reservedip_list" and not start <= ip <= end)):
+                raise ValueError("端末・予約・転送先が変更後の利用可能範囲から外れます。")
+    return snapshot(records)
+
+
 def preview(request, catalog, change, capture):
     kind = change["kind"]
     if set(change) != {"kind", *FIELDS[kind]}:
@@ -98,6 +130,15 @@ def preview(request, catalog, change, capture):
         warnings.append("他のDHCPサーバーの有無と無効化後の接続手段を確認してください。")
     elif not before["active"]:
         raise ValueError("DHCPが無効なため配布条件を変更できません。")
+    elif kind == NARROW:
+        if "error" in original or original.get("errors") or original.get("success", True) is not True:
+            raise ValueError("LAN設定の取得に失敗しました。")
+        prefix = change["lan_prefix"]
+        if (type(prefix) is not int or prefix not in (16, 24) or prefix <= before["prefix_length"]):
+            raise ValueError("現在より狭い /16 または /24 を指定してください。")
+        expected["ipv4"]["subnet"] = "255.255.0.0" if prefix == 16 else "255.255.255.0"
+        warnings.append("一覧にない固定IP端末や古いリースの端末と通信できなくなる場合があります。"
+                        "管理端末の接続と復旧手段を確認してください。再起動要求は送りません。")
     elif kind == "set_dhcp_lease":
         minutes = change["lease_minutes"]
         if type(minutes) is not int or not 5 <= minutes <= 1440:
@@ -113,8 +154,11 @@ def preview(request, catalog, change, capture):
         if (any(a > b for a, b in zip(start.packed, end.packed))
                 or (start.packed[2] == end.packed[2] and end.packed[3] - start.packed[3] < 32)):
             raise ValueError("管理画面の配布範囲条件を満たしません。同じ第3オクテットでは末尾の差が32以上必要です。")
-        identity = _dependencies(request, catalog, original, expected)
-        warnings.append("一覧にない固定IP端末との競合は判定できません。")
+        if kind == NARROW:
+            identity = subnet_bindings(request, catalog, expected)
+        else:
+            identity = _dependencies(request, catalog, original, expected)
+            warnings.append("一覧にない固定IP端末との競合は判定できません。")
     if capture is not None:
         capture.update(endpoint=path, method="PUT", body={"ipv4": deepcopy(expected["ipv4"]), "ipv6": None},
                        original=original, expected=expected, identity=identity)

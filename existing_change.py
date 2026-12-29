@@ -332,6 +332,11 @@ class ChangeSession:
                 verified = (result["write_response_received"] and isinstance(reply, dict)
                             and "error" not in reply and not reply.get("errors")
                             and reply.get("success", True) is True and result["settings_match"])
+            elif change["kind"] == dhcp.NARROW:
+                result["settings_match"] = (_same(plan.expected, actual)
+                                            and _same(plan.identity, dhcp.subnet_bindings(request, CATALOG, actual)))
+                verified = (result["settings_match"] and isinstance(reply, dict) and "error" not in reply
+                            and not reply.get("errors") and reply.get("success", True) is True)
             elif list_response or change["kind"] in dhcp.FIELDS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):

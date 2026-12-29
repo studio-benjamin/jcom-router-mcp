@@ -1,5 +1,6 @@
 """Join read-only router tables without exposing MACs, WAN IPs or credentials."""
 from ipaddress import IPv4Address, ip_network
+import re
 import unicodedata
 
 NETWORKS = tuple(ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
@@ -31,6 +32,71 @@ def safe_label(label):
     if not isinstance(label,str): return ""
     # Strip control, invisible and bidi control characters from untrusted device names.
     return "".join(c for c in label if not unicodedata.category(c).startswith("C"))[:80]
+
+TARGET_SCREENS = ("PORT_FORWARDING", "UPNP", "RESERVED_IP")
+
+
+def _port_rule(rule, source, active):
+    proto = rule.get("protocol")
+    return {"source": source, "enabled": False if active is False else truth(rule.get("active")),
+            "protocol": proto.upper() if isinstance(proto, str) and proto.upper() in ("UDP", "TCP", "TCP/UDP", "BOTH") else None,
+            "external_ports": ports(rule.get("externalPort")),
+            "internal_ports": ports(rule.get("localPort" if source == "static" else "internalPort"))}
+
+
+def _valid_object(data):
+    return (isinstance(data, dict) and "error" not in data and not data.get("errors")
+            and data.get("success", True) is True)
+
+
+def _target_rows(data, ip):
+    if not isinstance(data, list) or any(not _valid_object(row) or not ip_address(row) for row in data):
+        raise ValueError("一覧の転送先または予約先を確認できません。")
+    return [row for row in data if ip_address(row) == ip]
+
+
+def target_summary(screen, values, ip):
+    """Project only the selected IP. Missing or malformed tables are never empty matches."""
+    operation = {"UPNP": "upnp_get", "PORT_FORWARDING": "portforwarding_list",
+                 "RESERVED_IP": "reservedip_list"}[screen]
+    table = values[operation]
+    if not _valid_object(table) or type(table.get("active")) is not bool:
+        raise ValueError("機能の有効状態を確認できません。")
+    source = "upnp" if screen == "UPNP" else "static"
+    data = values["upnp_portmapping_get"] if source == "upnp" else table.get("rules")
+    matches = _target_rows(data, ip)
+    result = {"feature_active": table["active"], "matching_rows": len(matches)}
+    if screen != "RESERVED_IP":
+        result["external_reachability_tested"] = False
+        result["port_rules"] = [_port_rule(row, source, table["active"]) for row in matches]
+        return result
+    devices = values["devices_list"]
+    lan = values["lan_get"]
+    if (not isinstance(devices, list) or not all(_valid_object(d) for d in devices)
+            or not _valid_object(lan) or not isinstance(lan.get("ipv4"), dict)):
+        raise ValueError("接続端末またはLANの設定を確認できません。")
+    dhcp = lan["ipv4"].get("dhcp")
+    result["dhcp_active"] = truth(dhcp.get("active")) if isinstance(dhcp, dict) else None
+    result["reservation_active"] = truth(matches[0].get("active")) if len(matches) == 1 else None
+    selected = [d for d in devices if ip_address(d) == ip]
+    result["connected"] = truth(selected[0].get("connected")) if len(selected) == 1 else None
+    result["device_matches_reservation"] = None
+    if len(matches) == len(selected) == 1 and result["connected"]:
+        device, reservation = selected[0], matches[0]
+        mac, reserved = device.get("macAddress"), reservation.get("macAddress")
+        if (type(device.get("id")) is int and device["id"] >= 0
+                and type(reservation.get("deviceId")) is int and reservation["deviceId"] >= 0
+                and all(isinstance(v, str) and re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", v)
+                        for v in (mac, reserved))):
+            if mac.lower() != reserved.lower() or device["id"] != reservation["deviceId"]:
+                result["device_matches_reservation"] = False
+            elif (sum(d.get("id") == device["id"] or str(d.get("macAddress")).lower() == mac.lower()
+                      for d in devices) == 1
+                  and sum(r.get("deviceId") == device["id"] or str(r.get("macAddress")).lower() == mac.lower()
+                          for r in table["rules"]) == 1):
+                result["device_matches_reservation"] = True
+    return result
+
 
 def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devices=40):
     if type(include_local_details) is not bool or type(max_devices) is not int or not 1<=max_devices<=100:
@@ -65,14 +131,8 @@ def combine(devices,reserved,forwarded,upnp,include_local_details=False,max_devi
         for rule in rows(data):
             ip,d=slot(rule,"forwarding" if source=="static" else "upnp")
             if d is None:continue
-            proto=rule.get("protocol")
-            enabled=truth(rule.get("active"))
-            if source=="static" and isinstance(forwarded,dict) and forwarded.get("active") is False:
-                enabled=False
-            d["port_rules"].append({"source":source,"enabled":enabled,
-                  "protocol":proto.upper() if isinstance(proto,str) and proto.upper() in ("UDP","TCP","TCP/UDP","BOTH") else None,
-                  "external_ports":ports(rule.get("externalPort")),
-                  "internal_ports":ports(rule.get("localPort") if source=="static" else rule.get("internalPort"))})
+            active = forwarded.get("active") if source == "static" and isinstance(forwarded, dict) else None
+            d["port_rules"].append(_port_rule(rule, source, active))
     sorted_items=sorted(result.items(),key=lambda x:(not bool(x[1]["port_rules"]),
                        not x[1]["ip_reserved"],x[1]["connected"] is not True,int(IPv4Address(x[0]))))
     out=[]

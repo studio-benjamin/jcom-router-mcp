@@ -221,6 +221,18 @@ python3 jcom_router.py coverage --section service
 python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
 ```
 
+## IPを指定した転送・予約の照会（実機未検証）
+
+CLIでは `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --target 192.168.1.20`、MCPでは `read_router_screen` に `{"screen":"PORT_FORWARDING","lan_ipv4":"192.168.1.20"}` を渡します。アドレスは例です。対象を指定すると通常の一覧要約に代わり、`panels.target_summary` に指定IPの設定だけを返します。端末名、IP、MAC、ルール名は表示しません。
+
+| 画面 | 確認できる内容 |
+|---|---|
+| `PORT_FORWARDING` | 常設転送の有効状態、該当件数、プロトコル、外部・内部ポート範囲 |
+| `UPNP` | UPnPの有効状態、該当件数、一時転送のプロトコルとポート |
+| `RESERVED_IP` | 予約機能とDHCPの有効状態、該当件数、接続状態、予約と接続端末のMAC・端末IDの一致 |
+
+`matching_rows` は無効な行も含みます。機能が無効な場合、転送行の `enabled` は偽です。`null` は判定不能を表します。一覧が取得できない場合や対象を判別できない行がある場合は `unavailable` を確認してください。外部からの到達性は検査しません。
+
 ## ホームの使用率と稼働時間（実験機能・実機未検証）
 
 CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `read_router_screen` に `{"screen":"HOMEPAGE"}` を指定します。2.1.5では機器情報を再利用し、CPUとメモリをそれぞれ1回GETします。

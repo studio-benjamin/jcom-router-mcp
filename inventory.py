@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import audit
 import anonymous_sharing
 import supplemental_reads
 import admin_language
@@ -320,6 +321,23 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
         raise ValueError("読み取りに対応した画面を指定してください。")
     screen_queries.validate(screen, options)
     page = SCREENS[screen]
+    if screen in audit.TARGET_SCREENS and "lan_ipv4" in options:
+        panels, unavailable, values = {}, [], {}
+        if firmware == "2.1.5":
+            for operation in page["related_reads"]:
+                try:
+                    values[operation] = request(CATALOG[operation]["path"], auth=True, allow_list=True)
+                except RuntimeError:
+                    unavailable.append(operation)
+            if not unavailable:
+                try:
+                    panels["target_summary"] = audit.target_summary(screen, values, options["lan_ipv4"])
+                except ValueError:
+                    unavailable.append("target_summary")
+        else:
+            unavailable.append("target_summary")
+        return {"screen": screen, "title": page["title"], "panels": panels, "unavailable": unavailable,
+                "changes_applied": False, "note": "指定IPの設定だけを表示します。外部到達性は未確認です。"}
     if screen in screen_queries.QUERIES:
         return screen_queries.read(request, screen, page["title"], firmware, options)
     if screen == "CHANGE_PASSWORD":

@@ -35,6 +35,7 @@ import wifi_defaults
 import guest_delete
 import usb_eject
 import private_export
+import backup_restore
 import device_actions
 import connected_devices
 import dmz
@@ -102,7 +103,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Router:
-    def __init__(self, address, https=False, *, diagnostic_target=None):
+    def __init__(self, address, https=False, *, diagnostic_target=None, restore_file=None):
+        self.restore_file = backup_restore.select(restore_file) if restore_file else None
         self.diagnostic_target = diagnostic_target
         self.gateway = local_ip(address)
         self.base = ("https" if https else "http") + "://" + self.gateway + "/api/v1"
@@ -110,10 +112,15 @@ class Router:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         self.token = None
 
-    def _request(self, path, body=None, auth=False, allow_list=False, *, method=None, require_ok=False):
+    def _request(self, path, body=None, auth=False, allow_list=False, *, method=None, require_ok=False, restore_upload=None):
         payload = None if body is None else json.dumps(body).encode()
+        content_type = "application/json"
+        if restore_upload is not None:
+            if path != backup_restore.PATH or method != "POST" or not auth or not self.base.startswith("https://"):
+                raise ValueError("設定復元の送信先が不正です。")
+            payload, content_type = backup_restore.multipart(restore_upload)
         req = urllib.request.Request(self.base + path, data=payload, method=method,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": content_type})
         if auth:
             req.add_header("Access-Token", self.token)
         try:
@@ -164,9 +171,9 @@ class Router:
                         raise ValueError("読み取り専用アカウントではこの設定を変更できません。")
                     if changes is not None:
                         return changes.evaluate(self._request, setting, version, approved=approved,
-                                                diagnostic_target=self.diagnostic_target, username=username, about=about,
+                                                diagnostic_target=self.diagnostic_target, username=username, about=about, restore_file=self.restore_file,
                                                 fetch=lambda kind, path: private_export.download(self, kind, path))
-                    return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about)
+                    return preview_setting(self._request, setting, version, diagnostic_target=self.diagnostic_target, username=username, about=about, restore_file=self.restore_file)
                 return read_panel(self._request, operation, firmware=version, username=username)
             res = {}
             for name, path in READ:
@@ -283,7 +290,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・設定・ログ・保護者向けレポートの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fi切替と削除・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・設定復元・設定やログと保護者向けレポートの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fi切替と削除・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -496,7 +503,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、設定・ログ・保護者向けレポートの保存・USB取り外し・DLNA操作・WPSボタン操作・ファームウェア更新確認・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・無線チャネル測定・疎通診断・共有Ping停止・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、設定復元・設定やログと保護者向けレポートの保存・USB取り外し・DLNA操作・WPSボタン操作・ファームウェア更新確認・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・無線チャネル測定・疎通診断・共有Ping停止・端末起動要求・登録・設定変更のいずれか1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
@@ -608,7 +615,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・設定・ログ・保護者向けレポートの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fi切替と削除・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・リモート管理許可元・DMZ・動的DNS・日時・ログ抽出・設定復元・設定やログと保護者向けレポートの保存・USB取り外し・DLNA共有切替と再スキャン・ゲストWi-Fi切替と削除・SSID別ルール削除・静的経路とアクセス制御とWi-Fi停止予定の削除・管理画面の表示言語・ログイン画像認証・WPSボタン・無線詳細・Wi-Fi再起動・無線設定の初期化・動作モード切替・WAN接続・切断・ブリッジ切替・本体再起動・工場出荷時への初期化・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール設定とIPv4ルール削除・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -717,8 +724,9 @@ def main():
     m.add_argument("--keychain-account", help="利用者が作成したキーチェーン項目のアカウント名")
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
     for parser in (sp, m):
+        parser.add_argument("--restore-file", help="設定復元専用。所有者が選択したbinまたはconfファイル")
         parser.add_argument("--enable-device-action", choices=device_actions.ACTIONS,
-                            help="本体操作・動作モード切替・WAN接続操作・WANブリッジ切替・無線初期化・ゲストSSID削除・DLNA操作・USB取り外し・IPv4ファイアウォールルール削除・設定・ログ・保護者向けレポートの保存のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
+                            help="本体操作・動作モード切替・WAN接続操作・WANブリッジ切替・無線初期化・ゲストSSID削除・DLNA操作・USB取り外し・IPv4ファイアウォールルール削除・設定復元・設定やログと保護者向けレポートの保存のうち1種類だけ許可。実験的変更の許可と個別承認も必要")
         parser.add_argument("--diagnostic-target", help="疎通診断専用。所有者が許可した単一のグローバルIP")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
@@ -739,6 +747,11 @@ def main():
                 raise ValueError("Macのターミナルで実行してください。")
             return subprocess.call(["/usr/bin/security","add-generic-password","-a",args.account,
                                     "-s",args.service,"-U","-w"])
+        restore_file = getattr(args, "restore_file", None)
+        if restore_file is not None:
+            target = args.enable_device_action if args.command == "mcp" else args.kind
+            if target != backup_restore.KIND or args.http:
+                raise ValueError("--restore-file はHTTPSの設定復元専用です。")
         diagnostic_target = None
         if getattr(args, "diagnostic_target", None) is not None:
             if args.command != "mcp" and (args.kind not in link_diagnostics.ACTIONS or args.kind == link_diagnostics.STOP):
@@ -749,7 +762,7 @@ def main():
                 return mcp()
             if not all((args.router, args.keychain_account, args.keychain_service)):
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
-            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target)
+            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, restore_file=restore_file)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
             def live(name, audit=None):
                 if changes is not None and name in (RULE_PREVIEW["name"], SETTING_PREVIEW["name"]):
@@ -818,7 +831,7 @@ def main():
             if args.command == "apply" and args.kind == "reserve_ip" and any(
                     value is not None for value in (args.external_port, args.internal_port, args.protocol, args.rule_label)):
                 raise ValueError("IP予約には転送用の引数を指定できません。")
-            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target)
+            router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, restore_file=restore_file)
             if not sys.stdin.isatty():
                 raise ValueError("実機操作はパスワードを非表示で入力できる端末から実行してください。")
             username = input("管理ユーザー名: ").strip()

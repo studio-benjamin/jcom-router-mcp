@@ -78,12 +78,12 @@ def valid_time(value):
     return isinstance(value, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):00", value) is not None
 
 
-def preview_setting(request, change, firmware, *, capture=None, diagnostic_target=None, username=None, about=None):
+def preview_setting(request, change, firmware, *, capture=None, diagnostic_target=None, username=None, about=None, restore_file=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
     if isinstance(kind, str) and kind in device_actions.ACTIONS:
-        return device_actions.preview(request, CATALOG, change, about, username, capture)
+        return device_actions.preview(request, CATALOG, change, about, username, capture, restore_file)
     if kind == ddns.KIND:
         return ddns.preview(request, CATALOG[ddns.READ]["path"], change, capture)
     if kind == admin_language.CHANGE:

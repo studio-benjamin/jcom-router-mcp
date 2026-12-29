@@ -140,7 +140,48 @@ class Tests(MockRouterCase):
                 self.assertEqual(data["count"], 0)
         self.assertFalse(self.calls or self.writes)
 
+    def test_all_change_preview_inputs(self):
+        from jcom_router import router_coverage
+        for group in router_coverage(changes=True)["groups"]:
+            for row in group["entries"]:
+                self.assertNotIn("preview_input_schema", row)
+                kind = row.get("kind", row.get("mcp_apply"))
+                result = router_coverage(changes=True, kind=kind)
+                self.assertEqual(result["count"], 1)
+                schema = result["groups"][0]["entries"][0]["preview_input_schema"]
+                key = "operation" if "cli_operation" in row else "kind"
+                self.assertEqual(schema["properties"][key], {"const": row.get("cli_operation", kind)})
+                self.assertTrue(schema["oneOf"], kind)
+                for branch in schema["oneOf"]:
+                    fields = set(schema["required"]) | set(branch.get("required", []))
+                    fields.update(branch.get("propertyNames", {}).get("enum", []))
+                    self.assertLessEqual(fields, set(schema["properties"]), kind)
+
+    def test_change_inputs_offline(self):
+        for kind in ("set_dhcpv6_pool", "add_static_forward", "remove_own_port_forward"):
+            code, data = self.launch(["coverage", "--changes", "--kind", kind])
+            reply, = self.launch(["mcp"], call("get_router_coverage", {"changes": True, "kind": kind}))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(reply["content"][0]["text"]), data)
+            schema = data["groups"][0]["entries"][0]["preview_input_schema"]
+            if kind == "set_dhcpv6_pool":
+                self.assertEqual(set(schema["properties"]), {"kind", "start_byte", "end_byte"})
+                self.assertEqual(schema["oneOf"][0]["minProperties"], 2)
+            elif kind == "add_static_forward":
+                self.assertEqual(len(schema["oneOf"]), 2)
+                self.assertNotIn("reserved_ipv4", schema["properties"])
+                self.assertIn("external_port_end", schema["properties"])
+            else:
+                self.assertEqual(set(schema["properties"]), {"operation", "port", "protocol"})
+        self.assertFalse(self.calls or self.writes)
+
     def test_change_directory_rejects_invalid_filters(self):
+        for args in ({"kind": "reserve_ip"}, {"changes": True, "kind": "unknown"},
+                     {"changes": True, "kind": []}, {"changes": True, "kind": ""},
+                     {"changes": True, "kind": "add_static_forward", "screen": "RESERVED_IP"}):
+            reply, = self.launch(["mcp"], call("get_router_coverage", args))
+            self.assertTrue(reply["isError"])
+        self.assertEqual(self.launch(["coverage", "--kind", "reserve_ip"])[0], 1)
         for args in ({"changes": 1}, {"changes": "true"}, {"changes": True, "screen": []},
                      {"changes": True, "section": "wifi"}, {"changes": True, "unverified_only": True}):
             reply, = self.launch(["mcp"], call("get_router_coverage", args))

@@ -239,6 +239,8 @@ Wi-Fi停止予定の削除は、例えばCLIの `preview-setting delete_wifi_dea
 
 実装済みの変更・操作を探すには、接続不要の `python3 jcom_router.py coverage --changes` またはMCPの `get_router_coverage` に `{"changes":true}` を使います。IP予約に絞る場合はCLIに `--screen RESERVED_IP` を加えるか、MCPに `{"changes":true,"screen":"RESERVED_IP"}` を渡します。`section`、`unverified_only` とは併用できません。
 
+操作ごとの比較用MCP引数は、一覧の `kind`（UPnPは各行の `mcp_apply`）で検索できます。例えば `python3 jcom_router.py coverage --changes --kind set_dhcpv6_pool` または `get_router_coverage` の `{"changes":true,"kind":"set_dhcpv6_pool"}` で、該当行の `preview_input_schema` を確認します。共通の必須項目と `oneOf` 内のいずれか1組の条件が適用されます。この例では `kind` に加え、開始値 `start_byte` と終了値 `end_byte` の少なくとも一方を16進数2桁で指定します。検索は実機に接続せず、現在の設定との整合性は比較時に確認します。
+
 - `groups` ごとにCLIとMCPの比較・実行方法、起動時の許可オプション（`opt_in`）を示します。期限付きUPnPを除く各行の `kind` は操作名です。`device_action` がある場合はその値を `--enable-device-action` にも指定します。個別の前提条件と実行時の明示承認が必要です。期限付きUPnPの追加・削除は各行の `cli_operation` にCLIの操作名、`mcp_apply` に専用ツール名を示します。
 - 画面を絞らない場合は、設定や本体操作197件、既存ルール13件、新規予約・常設転送2件、期限付きUPnP操作2件の計214件です。このうち35画面への割り当てがない34件（`screens: []`）も含みます。画面未割当の件数は `without_screen` で確認できます。操作数とAPI関数の数は別集計です。実機での利用可否や現在の許可状態を示すものではありません。
 

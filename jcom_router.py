@@ -368,6 +368,7 @@ CATALOG_TOOL=tool("list_router_operations","確認済みと実験的な読み取
                    {"category":{"enum":list(CATEGORIES)}})
 COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を確認。未対応の理由はreasonに表示。",
                 {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]},
+                 "kind": {"type": "string", "description": "changes=trueで操作名（UPnPはmcp_apply名）を指定し、比較用の入力形式を表示。"},
                  "changes": {"type": "boolean", "description": "実装済み操作と許可条件を表示。screenで絞り込み可。"},
                  "unverified_only": {"type": "boolean", "description": "未対応APIをsectionまたはscreenで絞り込み。screenでは画面別の残作業も表示。"}})
 RULE_PREVIEW = tool("preview_existing_rule", "単一転送の内外ポート変更、単一・範囲転送の有効切替・転送先・プロトコル・名前・定義済みサービス変更、範囲の変更、単一・範囲転送の削除、IP予約の移動・同じ端末の現在IPへの変更・削除を照合。送信不可。",
@@ -619,6 +620,19 @@ LIVE = (
     tool("get_router_capabilities", "Wi-Fi、メッシュ、DOCSIS、ファイアウォール、DDNS、UPnP等の応答と設定状況を要約。"),
 )
 
+for _preview in LIVE:
+    if _preview["name"] in ("prepare_router_change", "preview_router_change"):
+        _preview["inputSchema"]["oneOf"] = [
+            {"properties": {"kind": {"const": "reserve_ip"}},
+             "propertyNames": {"enum": ["kind", "lan_ipv4", "reserved_ipv4"]}},
+            {"properties": {"kind": {"const": "add_static_forward"}},
+             "required": ["external_port", "internal_port", "protocol"],
+             "propertyNames": {"enum": ["kind", "lan_ipv4", "external_port", "internal_port",
+                                        "external_port_end", "protocol"]}},
+            {"properties": {"kind": {"const": "add_static_forward"}},
+             "required": ["service_preset"], "maxProperties": 3},
+        ]
+
 STATIC_WRITE = {"name":"apply_router_creation",
     "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
     "inputSchema":{"type":"object","additionalProperties":False,
@@ -661,7 +675,27 @@ def apply_existing(router, session, username, password, **approval):
     return router.diagnostics(username, password, changes=session, approved=(plan, deadline), **kwargs)
 
 
-def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False):
+def _preview_schema(tool_name, kind, operation):
+    schema = next(t["inputSchema"] for t in LIVE if t["name"] == tool_name)
+    key, value = ("operation", operation) if operation else ("kind", kind)
+    fields = set(schema["required"])
+    branches = []
+    for branch in schema["oneOf"]:
+        selector = branch["properties"][key]
+        if value not in selector.get("enum", [selector.get("const")]):
+            continue
+        branches.append(dict(branch, properties={**branch["properties"], key: {"const": value}}))
+        fields.update(branch.get("required", []))
+        fields.update(branch.get("propertyNames", {}).get("enum", []))
+    properties = {k: v for k, v in schema["properties"].items() if k in fields}
+    properties[key] = {"const": value}
+    return dict(schema, properties=properties, oneOf=branches)
+
+
+def router_coverage(section=None, screen=None, *, unverified_only=False, changes=False, kind=None):
+    selected = kind
+    if selected is not None and (not changes or not isinstance(selected, str) or not selected):
+        raise ValueError("kindはchanges=trueで操作名を指定してください。")
     if type(changes) is not bool:
         raise ValueError("changesには真偽値を指定してください。")
     if not changes:
@@ -688,6 +722,8 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
     ):
         entries = []
         for kind in sorted(kinds):
+            if selected is not None and selected != kind:
+                continue
             if screen not in (None, "all") and kind not in by_kind:
                 continue
             entry = {"screens": by_kind.get(kind, [])}
@@ -698,10 +734,14 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
                 entry["kind"] = kind
                 if kind in device_actions.ACTIONS:
                     entry["device_action"] = kind
+            if selected is not None:
+                entry["preview_input_schema"] = _preview_schema(mcp_preview, kind, entry.get("cli_operation"))
             entries.append(entry)
         if entries:
             groups.append(dict(cli_preview=cli_preview, cli_apply=cli_apply, mcp_preview=mcp_preview,
                                mcp_apply=mcp_apply, opt_in=flag, entries=entries))
+    if selected is not None and not groups:
+        raise ValueError("指定条件に一致する操作がありません。")
     rows = [entry for group in groups for entry in group["entries"]]
     return {"groups": groups, "count": len(rows), "without_screen": sum(not row["screens"] for row in rows),
             "changes_applied": False, "explicit_confirmation_required": True,
@@ -767,8 +807,8 @@ def mcp(live=None, writers=None, candidate_summary=None):
                             raise ValueError("categoryのみ指定できます。")
                         value=list_reads(**args)
                     elif name == COVERAGE["name"]:
-                        if set(args) - {"section", "screen", "unverified_only", "changes"}:
-                            raise ValueError("section、screen、unverified_only、changes以外は指定できません。")
+                        if set(args) - COVERAGE["inputSchema"]["properties"].keys():
+                            raise ValueError("section、screen、unverified_only、changes、kind以外は指定できません。")
                         value = router_coverage(**args)
                     elif name == CANDIDATE["name"] and candidate_summary is not None:
                         if args:
@@ -1006,6 +1046,7 @@ def main():
     zones = sub.add_parser("time-zones", help="地域番号と夏時間対応を検索（オフライン）", allow_abbrev=False)
     zones.add_argument("--query", default="", help="都市名・GMT表記の一部または地域番号")
     cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
+    cov.add_argument("--kind", help="--changesの操作名で比較用MCP入力形式を表示（UPnPはmcp_apply名）")
     cov.add_argument("--changes", action="store_true", help="実装済み操作、比較方法と許可条件を表示（--screenで絞り込み可）")
     cov.add_argument("--unverified-only", action="store_true", help="未対応APIと確認事項を表示（--sectionまたは--screenで絞り込み可）")
     filters = cov.add_mutually_exclusive_group()
@@ -1219,7 +1260,7 @@ def main():
         elif args.command == "time-zones":
             value = system_settings.list_time_zones(args.query)
         elif args.command == "coverage":
-            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes)
+            value = router_coverage(args.section, args.screen, unverified_only=args.unverified_only, changes=args.changes, kind=args.kind)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:

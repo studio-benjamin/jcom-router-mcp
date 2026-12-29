@@ -121,6 +121,45 @@ class Tests(MockRouterCase):
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)
 
+    def test_seven_hextet_pool_preserves_router_representation(self):
+        prefix = "2001:0DB8:0:0:0000:0:0"
+        self.data[LAN]["ipv6"]["prefix"] = prefix
+        pool = dict(startIP="ab11", endIP="abfe")
+        self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, prefix=prefix, dhcpv6=pool))
+        self.body["lan"].update(prefix=prefix, dhcpv6=pool)
+        first, last = self.perform(POOL)
+        self.assertFalse(json.loads(first["content"][0]["text"])["after_proposed"]["router_in_pool"])
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", "/network/ipv6", self.body)])
+
+    def test_router_in_pool_cli_mcp(self):
+        for address, expected in (("2001:db8::ab10", True), ("2001:db8::abff", True),
+                                  ("2001:db8::1:ab10", False), ("2001:db8:1::ab10", None)):
+            self.data[LAN]["ipv6"].update(prefix="2001:db8:0:0:0:0:0", ipAddress=address)
+            code, report = self.launch(["screen", "IPV6", *ROUTER])
+            self.assertEqual(code, 0)
+            reply, = self.launch(MCP, call("read_router_screen", {"screen": "IPV6"}))
+            for output in (report, json.loads(reply["content"][0]["text"])):
+                self.assertNotIn("2001:", str(output))
+                summary = output["panels"]["ipv6_summary"]
+                self.assertIs(summary["router_in_pool"], expected)
+                self.assertEqual(summary["lan_address_states"]["prefix"], "other_ipv6")
+        self.assertFalse(self.writes)
+
+    def test_ambiguous_or_non_network_prefix_cannot_apply(self):
+        for prefix in ("2001:db8:0:0:0:0", "2001:db8:0:0:0:0:1", "2001:db8::1", "2001:db8::/64",
+                       "2001:db8:0:0:0:0:0%zone", "2001:db8:0:0:0:0:0::"):
+            self.data[LAN]["ipv6"]["prefix"] = prefix
+            self.assertTrue(self.perform(POOL)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_prefix_drift_cancels_pool_edit(self):
+        self.stale[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, prefix="2001:db8:0:0:0:0:0"))
+        first, last = self.perform(POOL)
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
     def test_pool_preserves_upper_byte(self):
         pool = dict(startIP="ab11", endIP="abfe")
         self.after[LAN] = dict(self.data[LAN], ipv6=dict(LOCAL, dhcpv6=pool))

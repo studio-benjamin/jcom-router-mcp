@@ -893,6 +893,10 @@ CLIでの比較例は `python3 jcom_router.py preview-setting set_ipv6_active --
 
 `wan_address_states` はWANアドレス、ゲートウェイ、DNSサーバー2件、`lan_address_states` はLANアドレス、リンクローカルアドレス、プレフィックスの取得できた項目を示します。空欄は `empty`、未指定アドレスは `unspecified`、形式不明は `invalid` です。ほかは `link_local`、`unique_local`、`loopback`、`multicast`、`other_ipv6` に分類します。設定値の分類だけで、到達性やDNS応答は検査しません。
 
+DHCPv6では `router_in_pool` が `true` なら設定上の配布範囲にルーター自身のIPv6アドレスが含まれ、`false` なら範囲外です。プレフィックスとルーターのアドレスを照合できない場合は `null` です。配布範囲の開始・終了を含め、IPv6アドレス全体で比較します。実際のリースやほかの端末との重複は判定しません。
+
+管理画面の配布範囲欄に合わせ、末尾が `::` のプレフィックスと、16進数の区画を7つ並べたプレフィックスに対応します。例として `2001:db8::` と `2001:db8:0:0:0:0:0` は同じ範囲を表します。送信時は元の表記を維持し、配布先の組み立てが曖昧な形式では範囲を変更しません。WAN側のDNSは表示欄、LAN側のプレフィックス長は入力無効のため、個別の変更には対応していません。
+
 | `preview_router_setting` の kind | 引数と条件 |
 |---|---|
 | `set_ipv6_lan_mode` | `lan_mode` は dhcpv6、slaac、stateless、off。offはLAN側だけを無効化します |

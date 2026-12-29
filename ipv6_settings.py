@@ -37,6 +37,17 @@ def _suffix(pool, key):
     return value.zfill(4)
 
 
+def _pool_base(prefix):
+    # The UI appends the final hextet directly after "::", otherwise after ":".
+    if not isinstance(prefix, str) or not prefix or "%" in prefix:
+        raise ValueError("IPv6プレフィックスが不明です。")
+    if re.fullmatch(r"(?:[0-9A-Fa-f]{1,4}:){6}[0-9A-Fa-f]{1,4}", prefix):
+        return IPv6Address(prefix + ":0")
+    if prefix.endswith("::"):
+        return IPv6Address(prefix + "0")
+    raise ValueError("DHCPv6の配布先を組み立てられません。")
+
+
 def _address_state(value):
     if value == "":
         return "empty"
@@ -69,6 +80,11 @@ def describe(data):
             (wan, ("address", "gateway", "dnsServer1", "dnsServer2"), "wan_address_states"),
             (lan, ("ipAddress", "linkLocalAddress", "prefix"), "lan_address_states")):
         result[name] = {key: _address_state(side[key]) for key in keys if key in side}
+    if "prefix" in lan:
+        try:
+            result["lan_address_states"]["prefix"] = _address_state(str(_pool_base(lan["prefix"])))
+        except ValueError:
+            pass
     for key, name in (("dnsAuto", "automatic_dns"), ("requestPD", "request_pd")):
         if type(wan.get(key)) is bool:
             result[name] = wan[key]
@@ -83,6 +99,13 @@ def describe(data):
         start, end = (_suffix(pool, key) for key in ("startIP", "endIP"))
         if int(start, 16) >= int(end, 16):
             raise ValueError("DHCPv6の開始値は終了値より小さくしてください。")
+        result["router_in_pool"] = None
+        try:
+            base = _check_pool_prefix(dict(lan, prefixLength=result.get("lan_prefix_length")))
+            offset = int(IPv6Address(lan["ipAddress"])) - int(base)
+            result["router_in_pool"] = int(start, 16) <= offset <= int(end, 16)
+        except ValueError:
+            pass
         result.update(start_byte=start[2:].lower(), end_byte=end[2:].lower(),
                       address_count=int(end, 16) - int(start, 16) + 1)
     return result
@@ -117,6 +140,9 @@ def _form(data):
             try:
                 if not isinstance(value, str) or "%" in value:
                     raise ValueError
+                if key == "prefix" and value.count(":") == 6 and "::" not in value:
+                    _pool_base(value)
+                    continue
                 address = IPv6Address(value)
             except ValueError:
                 raise ValueError("IPv6アドレス形式を確認できません。") from None
@@ -126,9 +152,9 @@ def _form(data):
         start, end = (int(_suffix(pool, field), 16) for field in ("startIP", "endIP"))
         if not lan.get("ipAddress") or start == 0:
             raise ValueError("ルーターのIPv6アドレスまたは配布開始値が不明です。")
-        router_suffix = int(IPv6Address(lan["ipAddress"])) & 0xffff
-        if start <= router_suffix <= end:
-            raise ValueError("配布範囲がルーターのIPv6アドレス末尾と重なります。")
+        base = _check_pool_prefix(lan)
+        if start <= int(IPv6Address(lan["ipAddress"])) - int(base) <= end:
+            raise ValueError("配布範囲がルーターのIPv6アドレスと重なります。")
     return {"active": True, "wan": wan, "lan": lan}
 
 
@@ -145,14 +171,16 @@ def _read_for_change(request, catalog):
 def _check_pool_prefix(lan):
     # The UI keeps the upper byte of each 16-bit suffix. Require room for both bytes.
     try:
-        prefix = lan["prefix"]
-        if not isinstance(prefix, str) or not prefix or "%" in prefix or "/" in prefix:
+        base = _pool_base(lan["prefix"])
+        length = lan["prefixLength"]
+        if type(length) is not int or not isinstance(lan["ipAddress"], str) or "%" in lan["ipAddress"]:
             raise ValueError
-        network = IPv6Network((prefix, lan["prefixLength"]))
+        network = IPv6Network((base, length))
         router = IPv6Address(lan["ipAddress"])
         if (network.prefixlen > 112 or router not in network or router == network.network_address
                 or not any(network.subnet_of(block) for block in (IPv6Network("2000::/3"), IPv6Network("fc00::/7")))):
             raise ValueError
+        return base
     except (KeyError, TypeError, ValueError):
         raise ValueError("LANのIPv6プレフィックスとルーターのアドレスを照合できません。") from None
 
@@ -187,8 +215,6 @@ def preview(request, catalog, change, capture):
     after = describe(expected)
     body = _form(expected)
     warnings = ["WAN・LAN両方のIPv6設定を送信します。再起動や接続断が発生する可能性があります。"]
-    if after["lan_mode"] == "dhcpv6":
-        _check_pool_prefix(body["lan"])
     if before["lan_mode"] != "dhcpv6" and after["lan_mode"] == "dhcpv6":
         warnings.append("LAN側をDHCPv6に切り替え、プレビューの範囲で配布を開始します。他のDHCPv6サーバーや固定アドレスとの競合は確認できません。")
     if capture is not None:

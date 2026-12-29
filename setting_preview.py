@@ -174,13 +174,15 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
                 "write_verified_on_device": False,
                 "warnings": ["初期周波数の変更で再起動や回線切断が起きる可能性があります。事業者の指定値を確認してください。"]}
     scheduled = kind == "reboot_schedule"
-    fields = {"kind", "active"}
-    reschedule = scheduled and set(change) == fields | {"day", "start_time"}
-    if (kind not in ("reboot_schedule", "upnp") or (not reschedule and set(change) != fields)
-            or type(change["active"]) is not bool):
-        raise ValueError("有効状態を指定してください。再起動予定の曜日と時刻は両方指定するか両方省略してください。")
-    if reschedule and (change["day"] not in DAYS or not system_settings.valid_hour(change["start_time"])):
-        raise ValueError("曜日と毎正時の時刻を指定してください。")
+    if scheduled:
+        fields = set(change) - {"kind"}
+        if (not fields or not fields <= {"active", "day", "start_time"}
+                or ("active" in change and type(change["active"]) is not bool)
+                or ("day" in change and change["day"] not in DAYS)
+                or ("start_time" in change and not system_settings.valid_hour(change["start_time"]))):
+            raise ValueError("再起動予定の有効状態・曜日・毎正時の時刻のうち1項目以上を指定してください。")
+    elif kind != "upnp" or set(change) != {"kind", "active"} or type(change["active"]) is not bool:
+        raise ValueError("有効状態を指定してください。")
     data = request(CATALOG[READS[kind]]["path"], auth=True)
     if not isinstance(data, dict) or type(data.get("active")) is not bool:
         raise RuntimeError("有効状態を取得できません。")
@@ -196,5 +198,7 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     return {"kind": kind, "before": before, "after_proposed": after,
             "status": "already_configured" if before == after else "preview_only",
             "changes_applied": False, "write_attempted": False, "can_apply": False,
+            "write_verified_on_device": False,
+            "changed_fields": [key for key in before if before[key] != after[key]],
             "warnings": ["予定の再起動中は通信が切断されます。" if scheduled else
                          "UPnPの変更はLAN端末による自動ポート転送に影響します。"]}

@@ -433,8 +433,10 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
-    {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active"], "maxProperties": 2},
-    {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
+    {"properties": {"kind": {"const": "reboot_schedule"},
+                    "start_time": {"pattern": "^(?:[01][0-9]|2[0-3]):00$"}},
+     "required": ["kind"], "minProperties": 2,
+     "propertyNames": {"enum": ["kind", "active", "day", "start_time"]}},
 ]
 FIREWALL_LEVELS = sorted(set().union(*firewall.LEVELS.values()))
 SETTING_PREVIEW["inputSchema"]["properties"].update(

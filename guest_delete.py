@@ -27,7 +27,7 @@ def _lists(request, path):
     return bands, lists
 
 
-def inactive_guest(request, path, change):
+def checked_guest(request, path, change, *, expected_active):
     interface, index = change["interface_id"], change["ssid_index"]
     if type(interface) is not int or interface not in (0, 1) or type(index) is not int or index <= 0:
         raise ValueError("ゲストの帯域番号と正のSSID番号を指定してください。")
@@ -36,14 +36,14 @@ def inactive_guest(request, path, change):
         raise ValueError("対象の無線帯域がありません。")
     rows = lists[interface]
     selected = next((r for r in rows if r["index"] == index), None)
-    if (not selected or selected["type"] != "guest" or selected["active"] is not False
+    if (not selected or selected["type"] != "guest" or selected["active"] is not expected_active
             or not isinstance(selected.get("name"), str) or not selected["name"].strip()):
-        raise ValueError("無効化済みのゲストSSIDだけが対象です。")
+        raise ValueError("ゲストSSIDの種類・名前・対象の有効状態を確認できません。")
     endpoint = f"/wifi/{interface}/ssid/{index}"
     detail = request(endpoint, auth=True)
     _check(detail)
     if (detail.get("type") != "guest" or type(detail.get("index")) is not int or detail["index"] != index
-            or detail.get("active") is not False or detail.get("name") != selected["name"]):
+            or detail.get("active") is not expected_active or detail.get("name") != selected["name"]):
         raise ValueError("ゲストSSIDの一覧と詳細が一致しません。")
     security = detail.get("security")
     if ("securityType" in selected and
@@ -59,7 +59,7 @@ def inactive_guest(request, path, change):
 
 def preview(request, path, change, capture):
     interface, index = change["interface_id"], change["ssid_index"]
-    bands, lists, _, endpoint, detail, acl, access = inactive_guest(request, path, change)
+    bands, lists, _, endpoint, detail, acl, access = checked_guest(request, path, change, expected_active=False)
     rows = lists[interface]
     if access["active"] or access["rule_count"]:
         raise ValueError("アクセス制御が有効またはルールが残っているSSIDは削除できません。")

@@ -163,3 +163,63 @@ class Tests(MockRouterCase):
         self.stale.update({PATH: [MAIN, changed], TARGET: changed})
         self.assertTrue(self.perform(dict(CHANGE, kind="set_guest_internet_only"))[1]["isError"])
         self.assertFalse(self.writes)
+
+
+class ActiveGuestTests(MockRouterCase):
+    def setUp(self):
+        super().setUp()
+        self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.row = dict(ROW, active=True)
+        self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN], TARGET: self.row, ACL: EMPTY})
+        self.change = dict(RENAME, kind="restrict_active_guest_to_internet")
+
+    def perform(self, **extra):
+        change = dict(self.change, **extra)
+        replies = self.launch(MCP + [ENABLE, FLAG, self.change["kind"]],
+                              call("preview_router_setting", change), approval(), approval())
+        self.assertNotIn("private-label", json.dumps(replies))
+        self.assertTrue(replies[2]["isError"])
+        return replies[:2]
+
+    def test_internet_only_and_isolation(self):
+        expected = dict(self.row, APIsolate=True, internetOnly=True)
+        self.after.update({PATH: [MAIN, expected], TARGET: expected})
+        first, last = self.perform()
+        result = json.loads(first["content"][0]["text"])
+        self.assertEqual(result["after_proposed"], dict(active=True, APIsolate=True, internetOnly=True))
+        self.assertIn("途切れる", str(result["warnings"]))
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+
+    def test_cli_isolate_requires_own_opt_in(self):
+        kind = "isolate_active_guest"
+        args = ["apply-setting", kind, *ROUTER, "--interface-id", "0", "--ssid-index", "1"]
+        self.assertEqual(self.launch(args)[1]["status"], "preview_only")
+        for flags in ([ENABLE], [ENABLE, FLAG, "set_guest_isolation"], [ENABLE, FLAG, kind, "--http"]):
+            self.launch(args + flags + ["--confirm"])
+        self.assertFalse(self.writes)
+        expected = dict(self.row, APIsolate=True)
+        self.after.update({PATH: [MAIN, expected], TARGET: expected})
+        self.assertEqual(self.launch(args + [ENABLE, FLAG, kind, "--confirm"])[0], 0)
+        self.assertEqual(self.writes, [("PUT", TARGET, expected)])
+
+    def test_reject_other_states_and_extra_fields(self):
+        self.assertTrue(self.perform(active=False)[0]["isError"])
+        for override in (dict(active=False), dict(type="primary"), dict(internetOnly=True),
+                         dict(accessControl=True), dict(security=dict(type="WPA2-PSK")),
+                         dict(password="private-label")):
+            row = dict(self.row, **override)
+            self.data.update({PATH: [MAIN, row], TARGET: row})
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_changed_after_preview(self):
+        self.stale[TARGET] = dict(self.row, active=False)
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_partial_readback_no_retry(self):
+        partial = dict(self.row, internetOnly=True)
+        self.after.update({PATH: [MAIN, partial], TARGET: partial})
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)

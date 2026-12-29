@@ -1,9 +1,9 @@
-"""Guest dialog PUT, limited to inactive profiles with no credentials."""
+"""Guest dialog PUT, credential-free profiles only, with separate active guest restrictions."""
 import os
 import re
 from copy import deepcopy
 
-from guest_delete import _check, _lists, inactive_guest
+from guest_delete import _check, _lists, checked_guest
 from state_snapshot import snapshot
 from wireless import profile_switch
 
@@ -12,6 +12,8 @@ FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", I
 FIELDS = dict.fromkeys(FLAGS, ("interface_id", "ssid_index", "active"))
 RENAME = "rename_guest_wifi"
 FIELDS[RENAME] = ("interface_id", "ssid_index")
+RESTRICT = {"isolate_active_guest": "APIsolate", "restrict_active_guest_to_internet": "internetOnly"}
+FIELDS.update(dict.fromkeys(RESTRICT, FIELDS[RENAME]))
 REQUIRED = {"type", "index", "active", "name", "security", *FLAGS.values()}
 OPTIONAL = {"macAddress", "webUIAccess", "accessControl", "enterprise", "web"}
 
@@ -39,7 +41,8 @@ def _new_name(lists):
 
 def preview(request, path, change, capture):
     kind = change["kind"]
-    bands, lists, summary, endpoint, row, acl, access = inactive_guest(request, path, change)
+    live = kind in RESTRICT
+    bands, lists, summary, endpoint, row, acl, access = checked_guest(request, path, change, expected_active=live)
     interface, index = change["interface_id"], change["ssid_index"]
     if (not _matches(summary, row) or not REQUIRED <= row.keys() <= REQUIRED | OPTIONAL
             or row["security"] != {"type": "NONE", "personal": None, "enterprise": None}
@@ -49,17 +52,23 @@ def preview(request, path, change, capture):
             or ("macAddress" in row and not isinstance(row["macAddress"], str))
             or row.get("accessControl") or access["active"] or access["rule_count"]):
         raise ValueError("認証情報やアクセス制御のないゲストの設定を照合できません。")
-    before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=False)
-    after = {"active": False}
+    before = dict(interface_id=interface, band=bands[interface], ssid_index=index, active=live)
+    after = {"active": live}
     if kind == RENAME:
         edits = {"name": _new_name(lists)}
         after["name_changed"] = True
         warning = "ゲストは無効のままです。新しい名前は送信前にローカル環境で確認してください。"
     else:
-        edits, warning = profile_switch(row, FLAGS[kind], change["active"])
+        if live:
+            if row["internetOnly"]:
+                raise ValueError("インターネット専用設定が有効なゲストは対象外です。")
+            edits, warning = profile_switch(row, RESTRICT[kind], True)
+            warning += "接続中の端末や管理画面との通信が途切れる可能性があります。別の管理経路を確保してください。認証なしの状態は変わりません。"
+        else:
+            edits, warning = profile_switch(row, FLAGS[kind], change["active"])
+            warning += "ゲストは無効のままです。実機での効果は未検証です。"
         before.update({field: row[field] for field in edits})
         after.update(edits)
-        warning += "ゲストは無効のままです。実機での効果は未検証です。"
     if capture is not None:
         expected = deepcopy(lists)
         body = dict(row, **edits)

@@ -55,7 +55,7 @@ class Tests(MockRouterCase):
         self.assertEqual(result["panels"]["ssid_get"], dict(scope, active=False, security="WPA2-PSK",
                                                             hiddenSSID=True, APIsolate=True, internetOnly=False))
         self.assertEqual(result["panels"]["ssid_accesscontrol_get"],
-                         dict(scope, active=True, allow=False, max_rules=10, rule_count=1))
+                         dict(scope, active=True, allow=False, max_rules=10, rule_count=1, rule_ids=[1]))
         self.assertEqual(self.calls.count(("GET", PATH + "/1/accessControl")), 1)
 
     def test_primary_access_cli(self):
@@ -67,7 +67,7 @@ class Tests(MockRouterCase):
         _, result = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER, "--interface-id", "0", "--ssid-index", "0"])
         self.assertEqual(result["panels"]["ssid_accesscontrol_get"],
                          dict(interface_id=0, ssid_index=0, band="2.4g", active=False, allow=True,
-                              max_rules=8, rule_count=0))
+                              max_rules=8, rule_count=0, rule_ids=[]))
         self.assertEqual(self.calls.count(("GET", PATH + "/0")), 1)
         self.assertFalse(self.writes)
 

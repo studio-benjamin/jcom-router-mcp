@@ -23,6 +23,7 @@ import network_options
 import ipv6_settings
 import wan_settings
 import wireless
+import ssid_access
 import wps
 import channel_usage
 import connected_devices
@@ -266,7 +267,7 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録・時間帯変更で常時適用"},
@@ -290,12 +291,12 @@ SETTING_PREVIEW = tool("preview_router_setting", "WAN側IPv4・DNS・MACクロ�
                         **{k: {"enum": list(v)} for k, v in wireless.BASIC_OPTIONS.items()},
                         **{k: {"type": "integer", "minimum": lo, "maximum": hi}
                            for k, (_, lo, hi) in wireless.INTERVALS.items()},
-                        "ssid_index": {"type": "integer", "minimum": 1},
+                        "ssid_index": {"type": "integer", "minimum": 0},
                         "service": {"enum": list(alg.SERVICES)},
                         "site_type": {"enum": ["site", "keyword"]},
                         "protocol": {"enum": ["TCP", "UDP", "TCP/UDP"]},
                         "start_port": PORT, "end_port": PORT,
-                        "clear_rule_count": {"type": "integer", "minimum": 0, "description": "モード切替で消去する全ルールの件数"},
+                        "clear_rule_count": {"type": "integer", "minimum": 0, "description": "全削除またはモード切替で消去するルール件数"},
                         "new_filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "filter_mode": {"enum": ["blacklist", "whitelist"]},
                         "rule_id": {"type": "integer", "minimum": 0},
@@ -316,7 +317,7 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": connected_devices.RENAME}}, "required": ["lan_ipv4", "device_name"], "maxProperties": 3},
     {"properties": {"kind": {"enum": list(wps.ACTIONS)}}, "maxProperties": 1},
     {"properties": {"kind": {"const": channel_usage.ACTION}}, "required": ["interface_id"], "maxProperties": 2},
-    {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}},
+    {"properties": {"kind": {"const": "set_guest_wifi"}, "interface_id": {"enum": [0, 1]}, "ssid_index": {"minimum": 1}},
      "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
     {"properties": {"kind": {"enum": list(network_options.SWITCHES)}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": dmz.KIND}, "active": {"const": True}},
@@ -363,6 +364,13 @@ for _kind, _fields in ADD_FIELDS.items():
         "properties": {"kind": {"const": _kind}},
         "required": [*_fields, "days", "start_time", "end_time"], "maxProperties": len(_fields) + 4,
     })
+
+for operation, field in ssid_access.FIELDS.items():
+    SETTING_PREVIEW["inputSchema"]["oneOf"].append({
+        "properties": {"kind": {"const": operation}, field: {"minimum": int(operation == ssid_access.CLEAR)}},
+        "required": ["interface_id", "ssid_index", field], "maxProperties": 4,
+        "anyOf": [{"properties": {"ssid_index": {"const": 0}}},
+                  {"properties": {"interface_id": {"enum": [0, 1]}}}]})
 
 SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。HOMEPAGEはCPU・メモリ使用率と稼働時間を含みます。FIRMWARE_UPDATE・DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
@@ -562,7 +570,7 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="WAN側IPv4・DNS・MACクローン・LAN側IPv6・DHCP・疎通診断・共有Ping停止・ネットワーク詳細・DMZ・日時・ログ抽出・ゲストWi-Fi・SSID別ルール削除・ログイン画像認証・WPSボタン・無線詳細・チャネル測定・ファームウェア更新確認と自動更新設定・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末名・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
@@ -608,7 +616,7 @@ def main():
     sp.add_argument("--start-port", type=int)
     sp.add_argument("--end-port", type=int)
     sp.add_argument("--new-filter-mode", choices=("blacklist", "whitelist"))
-    sp.add_argument("--clear-rule-count", type=int, help="モード変更で消去する全ルールの件数")
+    sp.add_argument("--clear-rule-count", type=int, help="全削除またはモード変更で消去するルール件数")
     sp.add_argument("--filter-mode", choices=("blacklist", "whitelist"))
     sp.add_argument("--rule-id", type=int)
     sp.add_argument("--days", nargs="+", choices=DAYS)

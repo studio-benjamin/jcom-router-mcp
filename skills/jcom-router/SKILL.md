@@ -10,7 +10,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
 - `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。更新開始や再起動は行わない。
-- SSID別アクセス制御は `read_router_screen` に `interface_id` と `ssid_index` を併せて指定する。メインは番号0、ゲストは一覧にある正の番号を使う。取得不能を無効や0件と扱わない。端末一覧は出力せず、アクセス制御の変更は未対応。実機未検証。
+- SSID別アクセス制御は `read_router_screen` に `interface_id` と `ssid_index` を併せて指定する。メインは番号0、ゲストは一覧にある正の番号を使う。取得不能を無効や0件と扱わない。端末名やMACアドレスは出力しない。実機未検証。
+- SSID別ルール削除は管理画面で対象を照合し、接続遮断や許可範囲拡大の影響を説明して個別承認を得る。単独削除は `delete_ssid_access_rule` に `rule_id`、全削除は `clear_ssid_access_rules` に `clear_rule_count` を指定し、どちらも `interface_id` と `ssid_index` が必要。有効な許可リストの最後の1件は削除不可。全削除はアクセス制御が既に無効で指定件数が一致する場合に限る。実機書込未検証。
 - Wi-Fiは `PRIMARYWIRELESS`、`GUESTWIRELESS`、`ADVANCED_SETTING` で確認する。追加照会は実機未検証。ゲスト切替は管理画面で番号と対象を照合し、接続許可や切断の影響を説明して `set_guest_wifi` に `interface_id`、`ssid_index`、`active` を指定する。SSID名・パスワードは入力させない。
 - WPSは `PRIMARYWIRELESS` の `wps_get` を確認する。`start_wps_button` は周辺の意図しない端末が接続するリスク、`cancel_wps_button` は他の受付への影響を伝え、個別に明示承認を得る。取消の承認期限は残り時間まで。PINは求めない。受付状態から目的の端末の接続成功を断定しない。実機未検証。
 - 無線チャネルの既存結果は `read_router_screen` の `ADVANCED_SETTING` に `interface_id` を指定して確認する。件数から混雑度を断定しない。新規測定の `measure_wifi_channels` は通信への影響を説明し、明示承認後だけ要求する。共有結果の鮮度は不明。拒否・結果不明時は再送しない。

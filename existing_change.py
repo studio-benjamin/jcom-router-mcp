@@ -11,6 +11,7 @@ from state_snapshot import snapshot as state_snapshot
 import ipv6_settings
 import wan_settings
 import wireless
+import ssid_access
 import wps
 import channel_usage
 import connected_devices
@@ -103,6 +104,8 @@ def _setting_plan(change, data):
     if kind in wireless.RADIO_FIELDS:
         return Plan(data["endpoint"], data["method"], data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
+    if kind in ssid_access.FIELDS:
+        return Plan(data["endpoint"], data["method"], {}, data["read_path"], data["original"], data["expected"], [])
     if kind == "set_guest_wifi":
         return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
                     data["original"], data["expected"], data["identity"])
@@ -228,7 +231,9 @@ class ChangeSession:
             return result
         try:
             list_response = change["kind"] in ("set_alg", "set_guest_wifi")
-            if change["kind"] == screen_queries.CAPTCHA_CHANGE:
+            if change["kind"] in ssid_access.FIELDS:
+                actual = ssid_access.read(request, CATALOG, change)
+            elif change["kind"] == screen_queries.CAPTCHA_CHANGE:
                 actual = screen_queries.captcha_status(request)
             elif change["kind"] == connected_devices.RENAME:
                 actual = connected_devices.read(request, CATALOG)
@@ -244,7 +249,7 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True)
             if change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
-            elif change["kind"] in ("set_guest_wifi", connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
+            elif change["kind"] in ("set_guest_wifi", *ssid_access.FIELDS, connected_devices.RENAME, firmware_settings.AUTO, *ipv6_settings.FIELDS,
                                    *wan_settings.FIELDS, *wireless.RADIO_FIELDS):
                 verified = _same(plan.expected, state_snapshot(actual))
             elif list_response or change["kind"] in firewall.READS or change["kind"] in dhcp.FIELDS:

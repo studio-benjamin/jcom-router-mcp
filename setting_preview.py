@@ -4,6 +4,7 @@ import re
 from change_contract import FIRMWARE
 from inventory import CATALOG
 import wireless
+import ssid_access
 import wps
 import channel_usage
 import connected_devices
@@ -35,6 +36,7 @@ READS[screen_queries.CAPTCHA_CHANGE] = "get_login_captcha"
 READS[connected_devices.RENAME] = "devices_list"
 READS.update(dict.fromkeys(wps.ACTIONS, "wps_get"))
 READS[channel_usage.ACTION] = "interface_get"
+READS.update(dict.fromkeys(ssid_access.FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wireless.RADIO_FIELDS, "interface_get"))
 READS.update(dict.fromkeys(wan_settings.FIELDS, "wan_get_one"))
 READS.update(dict.fromkeys(ipv6_settings.FIELDS, "lan_get"))
@@ -79,6 +81,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
         return channel_usage.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in wireless.RADIO_FIELDS:
         return wireless.preview_radio(request, CATALOG, change, capture)
+    if isinstance(kind, str) and kind in ssid_access.FIELDS:
+        return ssid_access.preview(request, CATALOG, change, capture)
     if kind == "set_guest_wifi":
         return wireless.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if kind == dmz.KIND:

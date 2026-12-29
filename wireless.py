@@ -195,15 +195,19 @@ def _radio(data):
     return state
 
 
-def _access_summary(data):
+def access_summary(data):
     if (not isinstance(data, dict) or type(data.get("active")) is not bool
             or type(data.get("allow")) is not bool or type(data.get("maxRules")) is not int
             or not isinstance(data.get("rules"), list) or len(data["rules"]) > data["maxRules"]
             or any(not isinstance(row, dict) for row in data["rules"])
             or data.get("error") or data.get("success", True) is not True):
         raise ValueError("SSIDのアクセス制御を確認できません。")
-    return {"active": data["active"], "allow": data["allow"],
-            "rule_count": len(data["rules"]), "max_rules": data["maxRules"]}
+    result = {"active": data["active"], "allow": data["allow"],
+              "rule_count": len(data["rules"]), "max_rules": data["maxRules"]}
+    ids = [row.get("id") for row in data["rules"]]
+    if all(type(i) is int and i >= 0 for i in ids) and len(set(ids)) == len(ids):
+        result["rule_ids"] = ids
+    return result
 
 
 def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
@@ -237,7 +241,7 @@ def read_ssid(request, screen, panels, unavailable, interface_id, ssid_index):
             unavailable.extend(("ssid_get", "ssid_accesscontrol_get"))
             return
     try:
-        panels["ssid_accesscontrol_get"] = dict(scope, **_access_summary(request(path + "/accessControl", auth=True)))
+        panels["ssid_accesscontrol_get"] = dict(scope, **access_summary(request(path + "/accessControl", auth=True)))
     except (ValueError, RuntimeError):
         unavailable.append("ssid_accesscontrol_get")
 

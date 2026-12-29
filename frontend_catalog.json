@@ -1,0 +1,350 @@
+{
+  "gateway": {
+    "GET": [
+      "get_auth",
+      "user_list",
+      "security_level_passoword_get",
+      "about",
+      "connectivity",
+      "reboot_schedule_get",
+      "devices_list",
+      "devices_getOne",
+      "mesh_devices_list",
+      "language_get",
+      "datetime_get",
+      "privacy_policy_get",
+      "cpu_usage",
+      "memory_usage",
+      "powersave_mode_get",
+      "firmware_get",
+      "led_get",
+      "eco_get"
+    ],
+    "POST": [
+      "login",
+      "logout",
+      "user_validate",
+      "change_password",
+      "user_refresh",
+      "user_create",
+      "user_check_default",
+      "user_hide_wizard",
+      "get_login_captcha",
+      "reboot",
+      "backup",
+      "restore",
+      "factory_reset",
+      "upgrade",
+      "upgrade_status",
+      "check_new_update"
+    ],
+    "DELETE": [
+      "user_delete"
+    ],
+    "PUT": [
+      "login_captcha_update",
+      "reboot_schedule_update",
+      "devices_update",
+      "mesh_device_command",
+      "language_change",
+      "datetime_update",
+      "privacy_policy_set",
+      "powersave_mode_change",
+      "firmware_update",
+      "led_update",
+      "eco_update"
+    ]
+  },
+  "network": {
+    "GET": [
+      "frequency_get",
+      "lan_get",
+      "lan_port_get",
+      "wan_get",
+      "wan_get_one",
+      "wan_connection_type_detect",
+      "docsis_get",
+      "docsis_channel_get",
+      "docsis_initial_procedure_get",
+      "network_docsis_mta_get",
+      "network_docsis_mta_line_get",
+      "network_docsis_mta_proceduce_get",
+      "physical_interfaces_get",
+      "dualwan_get",
+      "qmode_get",
+      "macclone_get",
+      "mobile_configuration_get",
+      "gpon_get",
+      "gpon_gem_get",
+      "xpon_get"
+    ],
+    "PUT": [
+      "frequency_update",
+      "lan_update",
+      "lan_ipv6_update",
+      "wan_change",
+      "wan_ipv6_change",
+      "wan_lan_ipv6_change",
+      "physical_interfaces_update",
+      "dualwan_update",
+      "qmode_update",
+      "macclone_set",
+      "mobile_update"
+    ],
+    "POST": [
+      "switchmode_bridge",
+      "switchmode_router",
+      "connect_wan",
+      "disconnect_wan"
+    ]
+  },
+  "wifi": {
+    "GET": [
+      "interface_get",
+      "radio_get",
+      "wps_get",
+      "ssid_list_all",
+      "ssid_get",
+      "ssid_bandsteering_get",
+      "ssid_accesscontrol_get",
+      "deactivation_get",
+      "scan_result",
+      "webaccess_get",
+      "easymesh_get"
+    ],
+    "POST": [
+      "radio_restore_default",
+      "radio_active",
+      "restore",
+      "wps_activate",
+      "wps_cancel",
+      "wps_activate_device_pin",
+      "wps_activate_router_pin",
+      "ssid_active",
+      "ssid_accesscontrol_active",
+      "ssid_accesscontrol_create",
+      "ssid_accesscontrol_delete_all",
+      "ssid_create",
+      "deactivation_create",
+      "deactivation_activate",
+      "restart",
+      "restartAll",
+      "restartIfList",
+      "reset_default",
+      "scan",
+      "scan_ssid",
+      "easymesh_update"
+    ],
+    "PUT": [
+      "radio_change",
+      "ssid_update",
+      "ssid_bandsteering_update",
+      "ssid_accesscontrol_update",
+      "ssid_accesscontrol_patch",
+      "deactivation_update",
+      "network_type_change",
+      "scan_result_ssid",
+      "webaccess_update"
+    ],
+    "DELETE": [
+      "ssid_accesscontrol_delete_one",
+      "ssid_guest_delete",
+      "deactivation_delete_one"
+    ]
+  },
+  "service": {
+    "GET": [
+      "portforwarding_list",
+      "port_ipfiltering_list",
+      "networkOption_get",
+      "macfiltering_list",
+      "porttriggering_list",
+      "reservedip_list",
+      "wol_list",
+      "ddns_get",
+      "upnp_get",
+      "upnp_portmapping_get",
+      "dmz_get",
+      "mac_passthrough_get",
+      "alg_get",
+      "rip_get",
+      "staticroute_list",
+      "staticroute_ipv6_list",
+      "remote_access_allow_list_get",
+      "log_get",
+      "log_get_type",
+      "open_sync_get"
+    ],
+    "POST": [
+      "portforwarding_create",
+      "portforwarding_delete_one",
+      "portforwarding_active",
+      "port_ipfiltering_create",
+      "macfiltering_create",
+      "porttriggering_create",
+      "porttriggering_active",
+      "reservedip_create",
+      "wol_create",
+      "wol_wakeon",
+      "mac_passthrough_create",
+      "staticroute_create",
+      "staticroute_active",
+      "staticroute_ipv6_create",
+      "staticroute_ipv6_active",
+      "diagnostics_ping",
+      "diagnostics_stop_ping",
+      "diagnostics_traceroute",
+      "diagnostics_routehops",
+      "remote_access_allow_create",
+      "remote_access_allow_delete",
+      "log_clear",
+      "log_save"
+    ],
+    "PUT": [
+      "portforwarding_patch",
+      "port_ipfiltering_patch",
+      "networkOption_update",
+      "macfiltering_patch",
+      "macfiltering_update",
+      "porttriggering_patch",
+      "reservedip_patch",
+      "ddns_update",
+      "upnp_update",
+      "dmz_update",
+      "mac_passthrough_patch",
+      "mac_passthrough_active",
+      "alg_update",
+      "rip_update",
+      "staticroute_patch",
+      "staticroute_ipv6_patch",
+      "remote_access_allow_list_update",
+      "remote_access_allow_update",
+      "log_set_filter"
+    ],
+    "DELETE": [
+      "port_ipfiltering_delete_one",
+      "macfiltering_delete_one",
+      "porttriggering_delete_one",
+      "reservedip_delete_one",
+      "wol_delete_one",
+      "mac_passthrough_delete_one",
+      "staticroute_delete_one",
+      "staticroute_ipv6_delete_one"
+    ]
+  },
+  "security": {
+    "GET": [
+      "firewall_get",
+      "firewall_ipv4_get",
+      "firewall_ipv6_get",
+      "vpn_mode_get",
+      "vpn_server_get",
+      "vpn_client_get",
+      "parentalcontrol_get",
+      "parentalcontrol_rule_get",
+      "parentalcontrol_filter_get",
+      "managed_sites_get",
+      "managed_services_get",
+      "managed_devices_get",
+      "access_control_ipv4_get",
+      "access_control_ipv6_get"
+    ],
+    "PUT": [
+      "firewall_update",
+      "firewall_ipv4_update",
+      "firewall_ipv6_update",
+      "vpn_server_update",
+      "vpn_client_update",
+      "parentalcontrol_set",
+      "parentalcontrol_auth_update",
+      "parentalcontrol_update",
+      "managed_sites_set",
+      "managed_sites_update",
+      "managed_services_set",
+      "managed_services_update",
+      "managed_devices_set",
+      "managed_devices_update",
+      "access_control_ipv4_patch",
+      "access_control_ipv6_patch"
+    ],
+    "POST": [
+      "firewall_ipv4_rule_create",
+      "openvpn_download",
+      "openvpn_upload",
+      "parentalcontrol_ask_permission",
+      "parentalcontrol_create",
+      "parentalcontrol_service_create",
+      "managed_sites_create",
+      "managed_sites_trust_computer_add",
+      "managed_services_create",
+      "managed_services_trust_computer_add",
+      "managed_devices_create",
+      "generate_parental_report",
+      "download_parental_report",
+      "access_control_ipv4_create",
+      "access_control_ipv6_create"
+    ],
+    "DELETE": [
+      "firewall_ipv4_rule_delete",
+      "parentalcontrol_delete",
+      "parentalcontrol_filter_delete",
+      "managed_sites_delete",
+      "managed_sites_trust_computer_delete",
+      "managed_services_delete",
+      "managed_services_trust_computer_delete",
+      "managed_devices_delete",
+      "access_control_ipv4_delete_one",
+      "access_control_ipv6_delete_one"
+    ]
+  },
+  "cpe": {
+    "GET": [
+      "legaldoc_privacy_get",
+      "legaldoc_terms_get"
+    ]
+  },
+  "mediashare": {
+    "GET": [
+      "usb_get",
+      "ftp_get",
+      "samba_get",
+      "dlna_get",
+      "printer_get",
+      "customfolder_get",
+      "webdav_get",
+      "torrent_get",
+      "timemachine_get"
+    ],
+    "POST": [
+      "usb_remove",
+      "dlna_scan",
+      "printer_remove"
+    ],
+    "PUT": [
+      "ftp_update",
+      "samba_update",
+      "dlna_update",
+      "webdav_update",
+      "torrent_update",
+      "timemachine_update"
+    ]
+  },
+  "qos": {
+    "GET": [
+      "configuration_list",
+      "service_list",
+      "iptv_get"
+    ],
+    "PUT": [
+      "configuration_update",
+      "rules_change",
+      "iptv_update"
+    ],
+    "POST": [
+      "rules_create"
+    ],
+    "DELETE": [
+      "rules_delete_one"
+    ]
+  }
+}

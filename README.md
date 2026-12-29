@@ -4,6 +4,10 @@
 
 | MCPツール | 機能 |
 |---|---|
+| `get_router_coverage` | 管理画面別・API関数別の対応状況を確認（接続不要） |
+| `read_router_screen` | 画面名から関連する確認済みの読み取りをまとめて実行 |
+| `preview_existing_rule` | 常設転送・IP予約の編集や削除の差分確認（送信不可） |
+| `preview_router_setting` | 再起動予定・UPnPの差分確認（送信不可） |
 | `list_router_operations` | 7カテゴリ・60の読み取り操作の一覧（ネット接続なし） |
 | `read_router_configuration` | 操作を1件指定し、実機の状態・件数を匿名化して確認 |
 | `prepare_router_change` | 2.1.5の常設転送・IP予約のリクエスト形式を実機の状態と照合（下書きのみ） |
@@ -65,6 +69,42 @@ python3 jcom_router.py preview add_static_forward --router 192.168.1.1 --target 
 HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、システム・LAN/WAN・回線・Wi-Fi・転送ルール・セキュリティ・メディア/QoSの7カテゴリから呼べます。表示は真偽値・定型の状態・配列件数が中心です。自由入力された文字列・数値をそのまま返さず、認証や個人情報に関わる項目を除外します。個別ルールのポートや端末の照合は専用の一覧を使います。
 
 `preview` は既存ルールが完全に一致する場合は `already_configured` を返します。IP予約未設定、対象端末が不明、MACの不一致、ポートの重複は警告します。**プレビュー自体では保存しません。**
+
+## 管理画面から操作を探す
+
+`get_router_coverage` に `{"screen":"all"}` を渡すと、[画面別対応表](screen_catalog.json)を取得できます。HGJ310V4 2.1.5の画面コードにある2つのメニュー定義をA・Bと呼び、管理者向けの表示候補を重複を除いて35画面に整理しました。実機での表示は動作モードや権限に依存します。
+
+`read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
+
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、差分確認のみ6、未確認207です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+
+```sh
+python3 jcom_router.py coverage --screen all
+python3 jcom_router.py coverage --section service
+python3 jcom_router.py screen RESERVED_IP --router 192.168.1.1
+```
+
+## 既存設定の変更を事前に確認する
+
+次の6操作は2.1.5向けの読み取り専用です。起動時に新規追加を許可していても、設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+
+| MCPツール | kind | kind以外の必須引数 |
+|---|---|---|
+| `preview_existing_rule` | `edit_forward` | lan_ipv4, external_port, protocol, new_internal_port |
+| `preview_existing_rule` | `delete_forward` | lan_ipv4, external_port, protocol |
+| `preview_existing_rule` | `edit_reservation` | lan_ipv4, new_lan_ipv4 |
+| `preview_existing_rule` | `delete_reservation` | lan_ipv4 |
+| `preview_router_setting` | `reboot_schedule` | active（真偽値）, day（mon〜sun）, start_time（00:00〜23:00の毎正時） |
+| `preview_router_setting` | `upnp` | active（真偽値） |
+
+```sh
+python3 jcom_router.py preview-rule edit_forward --router 192.168.1.1 --target 192.168.1.20 --external-port 55000 --protocol UDP --new-internal-port 55001
+python3 jcom_router.py preview-rule delete_reservation --router 192.168.1.1 --target 192.168.1.20
+python3 jcom_router.py preview-setting reboot_schedule --router 192.168.1.1 --active on --day mon --start-time 04:00
+python3 jcom_router.py preview-setting upnp --router 192.168.1.1 --active off
+```
+
+`preview_only` は変更前後の比較、`already_configured` は同じ設定、`review` は対象の重複や依存関係などの確認が必要な状態です。削除案では変更後が `null` になります。単一ポートの転送のみ対象です。予約の移動では現在の接続端末とDHCP配布範囲、移動先の使用状況を照合します。一覧にない固定IP端末との競合までは判断できません。
 
 ## 常設設定のリクエスト下書き（検証中・送信不可）
 
@@ -150,6 +190,6 @@ python3 jcom_router.py status --router 192.168.1.1
 | security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | 許可リスト、制限、VPNなどの変更は未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
-次の調査では常設転送・IP予約の編集と削除について、管理画面のリクエスト形式、対象行の識別方法、変更後の照合方法を確認します。未確認のAPIは呼び出しません。
+常設転送・IP予約の編集と削除、再起動予定、UPnP全体の変更は差分確認までです。実機での書き込みは未検証です。
 
 - [J:COM公式機種ガイド](https://cs.myjcom.jp/1626_000/articles/jcom-net/高機能wi-fiモデム仕様humax-hgj310v4/6790bebcad2e841b2e3359df)が案内する設定経路は公式アプリです。このツールのローカル診断は非公式で、ファームウェア差異があります。

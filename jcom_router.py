@@ -13,7 +13,10 @@ import urllib.request
 import warnings
 from igd import IGD
 from audit import combine
-from inventory import CATALOG,CATEGORIES,list_reads,read_panel
+from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
+                       coverage, list_reads, read_panel, read_screen)
+from rule_preview import METHODS, preview_rule
+from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
 from change_contract import prepare, apply_creation
 
@@ -91,7 +94,7 @@ class Router:
             raise RuntimeError("対応していないルーター応答です。")
         return value
 
-    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None):
+    def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None):
         challenge = self._request("/gateway/users/login/auth").get("web_key")
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
@@ -103,10 +106,17 @@ class Router:
         if not isinstance(self.token, str) or not self.token:
             raise RuntimeError("ログインできません。管理画面の認証情報を確認してください。")
         try:
-            if operation is not None:
-                model=self._request("/gateway/about",auth=True).get("modelName")
+            if operation is not None or setting is not None or screen is not None:
+                about = self._request("/gateway/about", auth=True)
+                model = about.get("modelName")
                 if model!="HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
+                if screen is not None:
+                    return read_screen(self._request, screen)
+                if setting is not None:
+                    software = about.get("software")
+                    version = software.get("version") if isinstance(software, dict) else None
+                    return preview_setting(self._request, setting, version)
                 return read_panel(self._request,operation)
             res = {}
             for name, path in READ:
@@ -130,10 +140,12 @@ class Router:
                         raise RuntimeError("照合用の一覧を取得できないため、差分を判定できません。")
                     snapshot={"devices":datasets["devices"],"upnp":datasets["upnp"],
                               "reservation":res["reservation"],"forwarded":res["port_forward"]}
-                    if prepare_change or apply_change:
+                    if prepare_change or apply_change or rule_preview:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
                         software=res["about"].get("software")
                         firmware=software.get("version") if isinstance(software,dict) else None
+                        if rule_preview:
+                            return preview_rule(snapshot, change, firmware)
                         if apply_change:
                             return apply_creation(snapshot,change,firmware,self._request,confirm=confirm,rule_label=rule_label)
                         return prepare(snapshot,change,firmware)
@@ -210,7 +222,22 @@ PLAN = tool("plan_port_forwarding", "任意のTCP/UDPポート転送の設定案
             ["port", "protocol"])
 CATALOG_TOOL=tool("list_router_operations","対応する読み取り操作をカテゴリごとに表示。ネットワーク接続なし。",
                    {"category":{"enum":list(CATEGORIES)}})
+COVERAGE = tool("get_router_coverage", "オフラインで管理画面のAPI候補と対応状況を分類別に確認。",
+                {"section": {"enum": list(FRONTEND)}, "screen": {"enum": ["all", *SCREENS]}})
+RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の内部ポート変更・削除、IP予約の移動・削除を照合。送信不可。",
+                    {"kind": {"enum": list(METHODS)}, "lan_ipv4": {"type": "string"},
+                     "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
+                     "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
+                    ["kind", "lan_ipv4"])
+SETTING_PREVIEW = tool("preview_router_setting", "再起動予定またはUPnPの変更前後を比較。再起動や設定送信はしません。",
+                       {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
+                        "day": {"enum": list(DAYS)}, "start_time": {"type": "string", "description": "毎正時 HH:00"}},
+                       ["kind", "active"])
 LIVE = (
+    tool("read_router_screen", "画面に関連する確認済みの読み取りだけをまとめ、匿名化した要約を取得。",
+         {"screen": {"enum": list(READABLE_SCREENS)}}, ["screen"]),
+    SETTING_PREVIEW,
+    RULE_PREVIEW,
     tool("prepare_router_change","実機のLAN・端末識別・重複・上限を厳格に確認し、2.1.5の書込リクエスト形式を匿名化して提示。書込みません。",
          {"kind":{"enum":list(KINDS)},"lan_ipv4":{"type":"string"},"external_port":PORT,
           "internal_port":PORT,"protocol":{"enum":["TCP","UDP"]}},["kind","lan_ipv4"]),
@@ -270,7 +297,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 def mcp(live=None, writers=None):
     writers = writers or {}
-    available=[PLAN,CATALOG_TOOL]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE) if x["name"] in writers]
+    available=[PLAN,CATALOG_TOOL,COVERAGE]+(list(LIVE) if live else [])+[x for x in (WRITE,REMOVE,STATIC_WRITE) if x["name"] in writers]
     versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
     for line in sys.stdin:
         req = None
@@ -306,6 +333,10 @@ def mcp(live=None, writers=None):
                         if set(args)-{"category"}:
                             raise ValueError("categoryのみ指定できます。")
                         value=list_reads(**args)
+                    elif name == COVERAGE["name"]:
+                        if set(args) - {"section", "screen"}:
+                            raise ValueError("sectionまたはscreenを指定してください。")
+                        value = coverage(**args)
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
@@ -313,8 +344,12 @@ def mcp(live=None, writers=None):
                             if set(args)-{"include_local_details","max_devices"}:
                                 raise ValueError("対応するオプションのみ指定してください。")
                             value = live(name,args)
-                        elif name in ("preview_router_change","prepare_router_change"):
+                        elif name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"],SETTING_PREVIEW["name"]):
                             value=live(name,args)
+                        elif name == "read_router_screen":
+                            if set(args) != {"screen"} or args["screen"] not in READABLE_SCREENS:
+                                raise ValueError("読み取りに対応した画面を1件指定してください。")
+                            value = live(name, args)
                         elif name=="read_router_configuration":
                             if set(args)!={"operation"} or not isinstance(args["operation"],str):
                                 raise ValueError("operationを1件指定してください。")
@@ -350,6 +385,30 @@ def main():
     d.add_argument("--http", action="store_true", help="信頼する自宅LANに限り、暗号化されないHTTPを許可")
     l=sub.add_parser("catalog",help="対応する操作の一覧。接続しない")
     l.add_argument("--category",choices=CATEGORIES)
+    sp = sub.add_parser("preview-setting", help="再起動予定・UPnP変更の差分だけを確認", allow_abbrev=False)
+    sp.add_argument("kind", choices=READS)
+    sp.add_argument("--router", required=True)
+    sp.add_argument("--http", action="store_true")
+    sp.add_argument("--active", required=True, choices=("on", "off"))
+    sp.add_argument("--day", choices=DAYS)
+    sp.add_argument("--start-time")
+    screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
+    screen.add_argument("screen", choices=READABLE_SCREENS)
+    screen.add_argument("--router", required=True)
+    screen.add_argument("--http", action="store_true")
+    cov = sub.add_parser("coverage", help="管理画面のAPI候補と対応状況（オフライン）")
+    filters = cov.add_mutually_exclusive_group()
+    filters.add_argument("--section", choices=FRONTEND)
+    filters.add_argument("--screen", choices=["all", *SCREENS])
+    rp = sub.add_parser("preview-rule", help="既存の転送・予約の編集や削除を確認。送信不可", allow_abbrev=False)
+    rp.add_argument("kind", choices=METHODS)
+    rp.add_argument("--router", required=True)
+    rp.add_argument("--http", action="store_true")
+    rp.add_argument("--target", required=True)
+    rp.add_argument("--external-port", type=int)
+    rp.add_argument("--protocol", choices=("TCP", "UDP"))
+    rp.add_argument("--new-internal-port", type=int)
+    rp.add_argument("--new-lan-ipv4")
     g=sub.add_parser("get",help="名前を指定してルーターの設定を読み取り")
     g.add_argument("operation",choices=CATALOG)
     g.add_argument("--router",required=True)
@@ -399,9 +458,11 @@ def main():
                     keychain_password(args.keychain_account, args.keychain_service),
                     include_settings=name=="get_router_settings",extras=name=="get_router_capabilities",
                     audit=(audit or {}) if name=="audit_router_inventory" else None,
+                    screen=audit["screen"] if name == "read_router_screen" else None,
+                    setting=audit if name == SETTING_PREVIEW["name"] else None,
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
-                    change=audit if name in ("preview_router_change","prepare_router_change") else None,
-                    prepare_change=name=="prepare_router_change")
+                    change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
+                    prepare_change=name=="prepare_router_change", rule_preview=name==RULE_PREVIEW["name"])
             def write(**kw):
                 live("get_router_status")
                 return apply_temporary(router,**kw)
@@ -432,6 +493,8 @@ def main():
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         if args.command == "plan":
             value = plan(args.port, args.protocol, args.internal_port)
+        elif args.command == "coverage":
+            value = coverage(args.section, args.screen)
         elif args.command=="catalog":
             value=list_reads(args.category)
         else:
@@ -447,12 +510,24 @@ def main():
                 password = getpass.getpass("管理パスワード: ")
             if not username or not password:
                 raise ValueError("管理ユーザー名とパスワードを入力してください。")
+            setting = None
+            if args.command == "preview-setting":
+                setting = {"kind": args.kind, "active": args.active == "on"}
+                for key in ("day", "start_time"):
+                    if getattr(args, key) is not None:
+                        setting[key] = getattr(args, key)
             change=None
+            if args.command == "preview-rule":
+                change = {"kind": args.kind, "lan_ipv4": args.target}
+                for key in ("external_port", "protocol", "new_internal_port", "new_lan_ipv4"):
+                    if getattr(args, key) is not None:
+                        change[key] = getattr(args, key)
             if args.command in ("preview","prepare","apply"):
                 change={"kind":args.kind,"lan_ipv4":args.target}
                 if args.kind=="add_static_forward":
                     change.update(external_port=args.external_port,internal_port=args.internal_port,protocol=args.protocol)
             value = router.diagnostics(username, password, operation=getattr(args,"operation",None),change=change,
+                                       screen=getattr(args, "screen", None), setting=setting, rule_preview=args.command == "preview-rule",
                                        prepare_change=args.command in ("prepare","apply"),apply_change=apply,confirm=apply,
                                        rule_label=getattr(args,"rule_label",None))
         print(json.dumps(value, indent=2, ensure_ascii=False))

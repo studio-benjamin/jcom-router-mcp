@@ -36,3 +36,63 @@ def read_panel(request, operation):
     return {"operation":operation,"category":CATALOG[operation]["category"],
             "settings":summarize_value(data),"changes_applied":False,
             "note":"自由入力の文字列・数値は伏せ、真偽値・既知の状態・配列件数のみ表示。設定変更は行いません。"}
+
+# Inventory only. Never dispatch from frontend names or HTTP verbs.
+FRONTEND = json.loads(Path(__file__).with_name("frontend_catalog.json").read_text(encoding="utf-8"))
+
+
+SCREENS = json.loads(Path(__file__).with_name("screen_catalog.json").read_text(encoding="utf-8"))
+
+
+def coverage(section=None, screen=None):
+    if screen is not None:
+        if section is not None or not isinstance(screen, str) or (screen != "all" and screen not in SCREENS):
+            raise ValueError("screenには画面名またはallだけを指定してください。")
+        return {"screens": SCREENS if screen == "all" else {screen: SCREENS[screen]},
+                "changes_applied": False,
+                "note": "管理者向けメニュー定義A・Bの表示候補です。実機での表示や全項目の取得は未確認です。"}
+    if section is not None and (not isinstance(section, str) or section not in FRONTEND):
+        raise ValueError("管理画面の分類を指定してください。")
+    operations = []
+    for group, methods in FRONTEND.items():
+        if section is not None and group != section:
+            continue
+        for method, names in methods.items():
+            for name in names:
+                status = "unverified"
+                if method == "GET" and name in CATALOG:
+                    status = "read"
+                elif group == "gateway" and name in ("get_auth", "login", "logout"):
+                    status = "session"
+                elif group == "service" and name in ("portforwarding_create", "reservedip_create"):
+                    status = "experimental_create"
+                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update")):
+                    status = "preview_only"
+                elif group == "service" and name in (
+                        "portforwarding_patch", "portforwarding_delete_one",
+                        "reservedip_patch", "reservedip_delete_one"):
+                    status = "preview_only"
+                operations.append({"section": group, "name": name, "method": method, "status": status})
+    return {"firmware": "2.1.5", "counts": dict(Counter(row["status"] for row in operations)),
+            "operations": operations, "changes_applied": False,
+            "note": "管理画面コード内の関数一覧。未確認の候補を含み、機器で使える機能数とは異なります。"}
+
+
+READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"])
+
+
+def read_screen(request, screen):
+    """Read only individually allowlisted GETs, never dispatch candidate actions."""
+    if screen not in READABLE_SCREENS:
+        raise ValueError("読み取りに対応した画面を指定してください。")
+    page = SCREENS[screen]
+    panels = {}
+    unavailable = []
+    for operation in page["related_reads"]:
+        try:
+            panels[operation] = read_panel(request, operation)["settings"]
+        except RuntimeError:
+            unavailable.append(operation)
+    return {"screen": screen, "title": page["title"], "panels": panels,
+            "unavailable": unavailable, "changes_applied": False,
+            "note": "関連APIの匿名化要約です。画面全体の値や通信品質は判定できません。"}

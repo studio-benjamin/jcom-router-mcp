@@ -1,0 +1,107 @@
+"""Describe changes to one existing rule. No network transport or public rule IDs."""
+from ipaddress import IPv4Address
+
+from audit import ip_address, ports
+from change_contract import FIRMWARE, _check_lan, _mac, _table, prepare
+
+METHODS = {"edit_forward": "PUT", "delete_forward": "POST",
+           "edit_reservation": "PUT", "delete_reservation": "DELETE"}
+
+
+def preview_rule(snapshot, change, firmware):
+    if firmware != FIRMWARE:
+        raise RuntimeError("対象はファームウェア2.1.5のみです。")
+    kind = change.get("kind")
+    if not isinstance(kind, str) or kind not in METHODS:
+        raise ValueError("対応する編集・削除操作を指定してください。")
+    forward = kind.endswith("_forward")
+    expected = {"kind", "lan_ipv4"}
+    if forward:
+        expected.update(("external_port", "protocol"))
+    if kind == "edit_forward":
+        expected.add("new_internal_port")
+    if kind == "edit_reservation":
+        expected.add("new_lan_ipv4")
+    if set(change) != expected:
+        raise ValueError("操作に必要な引数だけ指定してください。")
+    ip = change["lan_ipv4"]
+    if not ip_address({"ipAddress": ip}) or not _check_lan(snapshot["lan"], ip):
+        raise ValueError("対象LANの端末IPv4を指定してください。")
+    result = {"kind": kind, "method": METHODS[kind], "status": "review",
+              "changes_applied": False, "write_attempted": False, "can_apply": False,
+              "write_verified_on_device": False, "warnings": []}
+
+    def stop(message):
+        result["warnings"].append(message)
+        return result
+
+    reservations = _table(snapshot, "reservation")
+    forwards = _table(snapshot, "forwarded")
+    devices = _table(snapshot, "devices")
+    mappings = _table(snapshot, "upnp")
+    table = forwards if forward else reservations
+    ids = [r.get("id") for r in table]
+    if any(type(i) is not int or i < 0 for i in ids) or len(set(ids)) != len(ids):
+        return stop("ルールIDを一意に確認できません。")
+    matches = [r for r in table if r.get("ipAddress") == ip]
+    if forward:
+        port = change["external_port"]
+        protocol = change["protocol"]
+        if type(port) is not int or not 1 <= port <= 65535 or protocol not in ("TCP", "UDP"):
+            raise ValueError("外部ポートとTCPまたはUDPを指定してください。")
+        if any(not ports(r.get("externalPort")) for r in table):
+            return stop("既存の外部ポートを判定できません。")
+        matches = [r for r in matches if ports(r["externalPort"]) == [port, port]
+                   and str(r.get("protocol")).upper() == protocol]
+    if len(matches) != 1:
+        return stop("該当するルールを1件に特定できません。")
+    row = matches[0]
+    before = {"lan_ipv4": ip}
+    after = None
+    if forward:
+        local = ports(row.get("localPort"))
+        if not local or local[0] != local[1] or type(row.get("active")) is not bool:
+            return stop("単一ポートの転送だけを扱えます。")
+        before.update(external_port=port, internal_port=local[0], protocol=protocol, active=row["active"])
+        if kind == "edit_forward":
+            new_port = change["new_internal_port"]
+            candidate = dict(kind="add_static_forward", lan_ipv4=ip, external_port=port,
+                             internal_port=new_port, protocol=protocol)
+            # Reuse creation checks with only the selected row removed.
+            reduced = dict(snapshot, forwarded=dict(snapshot["forwarded"],
+                           rules=[r for r in forwards if r is not row]))
+            checked = prepare(reduced, candidate, firmware)
+            if checked["status"] != "request_draft_only":
+                return stop("変更後の転送先、予約、ポート競合を確認してください。")
+            after = dict(before, internal_port=new_port)
+    else:
+        mac = _mac(row.get("macAddress"))
+        if not mac or sum(_mac(r.get("macAddress")) == mac for r in reservations) != 1:
+            return stop("予約端末を一意に識別できません。")
+        if any(not ip_address(r) or not _mac(r.get("macAddress")) for r in reservations):
+            return stop("予約一覧に未対応の行があります。")
+        if any(r.get("ipAddress") == ip or not ip_address(r) for r in forwards):
+            return stop("この予約を参照する可能性のある常設転送があります。")
+        if any(r.get("ipAddress") == ip or not ip_address(r) for r in mappings):
+            return stop("UPnP転送の依存関係を確認してください。")
+        if kind == "edit_reservation":
+            new_ip = change["new_lan_ipv4"]
+            if not ip_address({"ipAddress": new_ip}) or not _check_lan(snapshot["lan"], new_ip):
+                raise ValueError("変更先に同じLANの端末IPv4を指定してください。")
+            current = [r for r in devices if r.get("ipAddress") == ip and r.get("connected") is True]
+            if len(current) != 1 or _mac(current[0].get("macAddress")) != mac:
+                return stop("予約と接続中の端末が一致しません。")
+            dhcp = snapshot["lan"]["ipv4"].get("dhcp")
+            try:
+                in_pool = (dhcp["active"] is True and IPv4Address(dhcp["startIP"])
+                           <= IPv4Address(new_ip) <= IPv4Address(dhcp["endIP"]))
+            except (ValueError, KeyError, TypeError):
+                in_pool = False
+            if not in_pool:
+                return stop("DHCP配布範囲内であることを確認できません。")
+            if new_ip != ip and any(r.get("ipAddress") == new_ip for r in reservations + devices + forwards + mappings):
+                return stop("変更先IPは端末・予約・転送の一覧で使用中です。")
+            after = {"lan_ipv4": new_ip}
+    result.update(before=before, after_proposed=after,
+                  status="already_configured" if before == after else "preview_only")
+    return result

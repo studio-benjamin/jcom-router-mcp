@@ -285,6 +285,14 @@ CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `r
 
 読み取れない項目は `unavailable` に表示します。使用率は照会時点の値で、継続的な負荷や障害の有無は判定できません。
 
+## メッシュの接続先と電波強度（読み取り専用・実機表示未照合）
+
+CLI の `get mesh_devices_list` と MCP の `read_router_configuration`（`operation=mesh_devices_list`）では `settings`、ホーム画面では `panels.mesh_devices_list` を確認します。端末名、IP、MACアドレスは返しません。
+
+- `nodes` の番号0は親機、1以降は中継機です。番号は今回の応答内だけで有効です。`stations` は接続先を一意に確認できた端末です。ホーム画面で指定端末の一覧と詳細が一致し、メッシュ側でも特定できたときだけ `selected: true` を付けます。
+- `station_rows` はメッシュの端末行数で、全接続端末数とは異なる場合があります。重複や接続先不明の行は `unresolved_rows` に数えます。`format_unavailable` は一覧の形式を確認できなかったことを示します。
+- 2.4GHzと5GHzは `rssi` が −55〜0 なら `very_good`、−75〜−56 なら `good`、−100〜−76 なら `weak` と表示します。`link_mbps` はリンク速度で、実効速度は測定しません。不明な値は `null` とし、有線では電波強度と速度を省きます。
+
 ## 接続端末の照合と表示名（実験機能・実機未検証）
 
 MCPの `read_router_screen` に `{"screen":"HOMEPAGE","lan_ipv4":"192.168.1.20"}` を指定すると、接続中の端末一覧と個別の応答を照合します。`panels.devices_getOne` は接続状態、表示名とIPv6情報の有無だけを返します。対象が一意に決まらない場合や詳細が一致しない場合は `unavailable` に表示します。IPv4を省略すると個別照会は行いません。

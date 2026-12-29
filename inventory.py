@@ -18,6 +18,7 @@ import remote_rules
 import wps
 import channel_usage
 import connected_devices
+import mesh_status
 import firmware_settings
 import operation_mode
 import usb_eject
@@ -87,6 +88,10 @@ def read_panel(request, operation, *, firmware=None, username=None, account_type
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == mesh_status.READ:
+        return {"operation": operation, "category": CATALOG[operation]["category"],
+                "settings": mesh_status.describe(data), "changes_applied": False,
+                "note": "メッシュ一覧内の接続関係です。番号は今回の応答内だけで有効です。"}
     if operation == "wan_get":
         settings = summarize_value(data) if isinstance(data, dict) else {}
         settings.pop("wan0_connectivity", None)
@@ -407,6 +412,7 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
     ipv6_data = {}
     steering = None
     devices = None
+    mesh = mesh_target = None
     for operation in page["related_reads"]:
         try:
             if screen == "HOMEPAGE" and operation == "about":
@@ -418,6 +424,8 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                         unavailable.append("uptime_seconds")
                     else:
                         panels["uptime_seconds"] = seconds
+            elif screen == "HOMEPAGE" and operation == mesh_status.READ:
+                mesh = request(CATALOG[operation]["path"], auth=True, allow_list=True)
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = summarize_value(devices)
@@ -476,8 +484,11 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                     raise ValueError
                 panels["devices_getOne"] = connected_devices.detail(
                     request, CATALOG["devices_list"]["path"], devices, options["lan_ipv4"])
+                mesh_target = connected_devices.resolve(devices, options["lan_ipv4"])["macAddress"].lower()
             except (RuntimeError, ValueError):
                 unavailable.append("devices_getOne")
+        if mesh_status.READ not in unavailable:
+            panels[mesh_status.READ] = mesh_status.describe(mesh, mesh_target)
     if screen == "INTERNET_SETTING":
         summary = {}
         if firmware == "2.1.5":

@@ -36,7 +36,9 @@ def _target(rows, ip):
 def detail(request, path, rows, ip):
     row = _target(rows, ip)
     data = request(f"{path}/{row['id']}", auth=True)
-    if (not isinstance(data, dict) or not _same(data.get("id"), row["id"])
+    if (not isinstance(data, dict) or any(item.get("success", True) is not True
+            or {"error", "errors", "failure", "errorCode"}.intersection(item) for item in (row, data))
+            or not _same(data.get("id"), row["id"])
             or _mac(data.get("macAddress")) != _mac(row["macAddress"])
             or data.get("ipAddress") != ip or data.get("connected") is not True
             or not isinstance(data.get("name"), str) or data["name"] != row.get("name")):

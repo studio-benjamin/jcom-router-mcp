@@ -32,6 +32,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - 端末ごとの保護者制限は `read_router_screen` に `lan_ipv4` を指定する。`MANAGED_DEVICES` は全体モードと例外・予定、`MANAGED_SITES` と `MANAGED_SERVICES` は除外登録の有無と有効状態を照合する。`feature_active` と個別設定を区別し、`unavailable` を登録なしと扱わない。通信可否は断定しない。
 - `PORT_FORWARDING`、`UPNP`、`RESERVED_IP` は `lan_ipv4` で対象を絞り、`panels.target_summary` を確認する。該当件数と有効状態を区別し、`unavailable` を0件と扱わない。転送設定から外部到達性を断定しない。
 - `RESERVED_IP` では予約IPから現在のIPを照合する場合は `reserved_device_location`、現在のIPから予約先を照合する場合は `connected_device_reservation` を読む。`same_ip` は一致、`different_ip` は別IP、`null` は判定不能。指定IPの予約が0件でも別IPに予約があり得る。照合結果だけで予約の有効性を断定したり、変更を実行したりしない。
+- メッシュの接続先は `HOMEPAGE` の `mesh_devices_list.nodes` で確認する。番号0は親機、1以降は中継機。番号を別の照会で再利用しない。`selected` がなければ指定端末の接続先を推測しない。リンク速度から実効速度を断定しない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
 - `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。これらの操作に更新開始や再起動は含めない。
 - 手動更新 `install_firmware_file` は実機書込未検証。起動不能や通信断の危険を説明し、対象機種、電源、有線接続、現地復旧手段を確認する。配布元のファイルと別途公表されたSHA-256を所有者が起動時に `--firmware-file` と `--firmware-sha256` で指定する。照合値を自作しない。HTTPS、通常の変更許可、`--enable-device-action install_firmware_file`、30秒以内のプレビューと所有者の個別承認が必要。応答だけで成功と断定せず、再送・追加再起動をしない。

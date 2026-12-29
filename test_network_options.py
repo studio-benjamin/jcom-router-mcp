@@ -52,6 +52,34 @@ class Tests(MockRouterCase):
                          [("POST", DEFAULT)])
         self.assertFalse(self.writes)
 
+    def test_check_review_screens_cli_mcp(self):
+        self.data[LEVEL + "user"] = {"level": "weak"}
+        self.data[DEFAULT] = {"defaultUsed": True}
+        self.data[PATH] = dict(OPTIONS, remoteAccess=dict(active=True, port=8443))
+        self.data["/service/dmz"] = {"active": True}
+        self.data["/service/portTriggering"] = {"rules": [{"active": True}]}
+        report = self.launch(["screen", "CHECK", *ROUTER])[1]
+        reply, = self.launch(MCP, call("read_router_screen", {"screen": "CHECK"}))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        self.assertEqual(report["review_screens"], ["CHANGE_PASSWORD", "PRIMARYWIRELESS", "REMOTE_ACCESS",
+                                                    "UPNP", "DMZ", "PORT_TRIGGERING", "PORT_FORWARDING"])
+        self.assertEqual([r["ui_security_status"] for r in report["panels"]["ssid_get"]], ["good", "weak"])
+        self.assertFalse(self.writes)
+
+    def test_check_unknown_and_error_data_are_not_findings(self):
+        self.data[DEFAULT] = {"defaultUsed": True, "failure": True}
+        self.data[LEVEL + "user"] = {"level": "weak", "errorCode": 1}
+        self.data[U] = {"active": True, "success": False}
+        self.data[F] = {"rules": [{"active": True, "error": "private-label"}]}
+        self.data[PATH] = dict(OPTIONS, remoteAccess=dict(active=True, errors=[]))
+        self.data["/wifi/1/ssid/0"] = {"active": True, "security": {"type": "private-label"}}
+        report = self.launch(["screen", "CHECK", *ROUTER])[1]
+        self.assertEqual(report["review_screens"], [])
+        self.assertIsNone(report["panels"]["ssid_get"][1]["ui_security_status"])
+        self.assertEqual(set(report["unavailable"]), {"user_check_default", "security_level_passoword_get",
+                         "upnp_get", "portforwarding_list", "networkOption_get", "ssid_get[1]"})
+        self.assertFalse(self.writes)
+
     def test_check_mcp_current_account_only(self):
         self.expected_account = "a&b=c"
         self.data[LEVEL + "a%26b%3Dc"] = {"level": "weak"}

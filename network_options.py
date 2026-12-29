@@ -85,17 +85,47 @@ def preview(request, path, change, capture):
             "warnings": [warning + "リモート管理などの設定値を維持して全項目を送信します。"]}
 
 
+# The CHECK component classifies the authentication mode, not the actual key.
+CHECK_WIFI_STATUS = {
+    "NONE": "weak", "WPA2-PSK": "good", "WPA2/WPA-PSK": "good",
+    "WPA2-ENTERPRISE": "good", "WPA2/WPA-ENTERPRISE": "good",
+    "WPA3-SAE": "good", "WPA3-SAE/WPA2-PSK": "good",
+}
+
+
+def _review_screens(panels):
+    screens = []
+    if (panels.get(ACCOUNT_READS[0], {}).get("default_used") is True
+            or panels.get(ACCOUNT_READS[1], {}).get("level") == "weak"):
+        screens.append("CHANGE_PASSWORD")
+    if any(row["ui_security_status"] == "weak" for row in panels.get("ssid_get", [])):
+        screens.append("PRIMARYWIRELESS")
+    if panels.get(READ, {}).get("remote_access") is True:
+        screens.append("REMOTE_ACCESS")
+    for operation, screen in (("upnp_get", "UPNP"), ("dmz_get", "DMZ")):
+        if panels.get(operation, {}).get("active") is True:
+            screens.append(screen)
+    for operation, screen in (("porttriggering_list", "PORT_TRIGGERING"), ("portforwarding_list", "PORT_FORWARDING")):
+        if panels.get(operation, {}).get("active_rule_count", 0):
+            screens.append(screen)
+    return screens
+
+
 def _check_panel(operation, data):
+    if not response_ok(data):
+        raise ValueError("設定の応答を確認できません。")
     if operation == "interface_get":
         return {"bands": wireless.interfaces(data)}
     if operation == READ:
+        if any(key in data and not response_ok(data[key]) for key in ("remoteAccess", "secureAccess")):
+            raise ValueError("管理設定の応答を確認できません。")
         info = describe(data)
         return {key: info[key] for key in ("remote_access", "secure_access", "wan_ping_blocked") if key in info}
     if operation in ("dmz_get", "upnp_get"):
         return {"active": _flag(data, "active")}
     if operation in ("porttriggering_list", "portforwarding_list"):
         rules = data.get("rules") if isinstance(data, dict) else None
-        if not isinstance(rules, list) or any(_flag(row, "active") is None for row in rules):
+        if not isinstance(rules, list) or any(not response_ok(row) or _flag(row, "active") is None for row in rules):
             raise ValueError("ルールの状態が不明です。")
         return {"active_rule_count": sum(row["active"] for row in rules)}
     raise ValueError("対象外です。")
@@ -115,7 +145,8 @@ def checklist(request, catalog, page, firmware, username):
     if firmware == "2.1.5" and bands:
         panels["ssid_get"] = wireless.read_details(request, "PRIMARYWIRELESS", bands[:2], unavailable)
         for row in panels["ssid_get"]:
-            if row["security"] is None:
+            row["ui_security_status"] = CHECK_WIFI_STATUS.get(row["security"])
+            if row["ui_security_status"] is None:
                 unavailable.append(f"ssid_get[{row['interface_id']}]")
     else:
         unavailable.append("ssid_get")
@@ -124,7 +155,8 @@ def checklist(request, catalog, page, firmware, username):
     unavailable.extend(account["unavailable"])
     return {"screen": "CHECK", "title": page["title"], "panels": panels,
             "unavailable": unavailable, "changes_applied": False,
-            "note": "管理画面の設定状態です。ルール件数は有効な行の数です。外部からの到達性は未確認です。"}
+            "review_screens": _review_screens(panels),
+            "note": "Wi-Fiの判定は管理画面の認証方式別表示です。鍵の強度や外部からの到達性は未確認です。確認先が空でも安全とは限りません。"}
 
 
 def account_status(request, firmware, username):
@@ -134,7 +166,7 @@ def account_status(request, firmware, username):
         try:
             reply = request("/gateway/users/web/checkDefault", {"userName": username}, auth=True, method="POST")
             default = _flag(reply, "defaultUsed")
-            if default is None:
+            if not response_ok(reply) or default is None:
                 raise ValueError
             panels[ACCOUNT_READS[0]] = {"default_used": default}
         except (RuntimeError, ValueError):
@@ -142,7 +174,7 @@ def account_status(request, firmware, username):
         try:
             reply = request("/gateway/users/web/securityLevel?" + urlencode({"name": username}), auth=True)
             level = reply.get("level") if isinstance(reply, dict) else None
-            if level not in ("weak", "medium", "strong", "good", "unknown"):
+            if not response_ok(reply) or level not in ("weak", "medium", "strong", "good", "unknown"):
                 raise ValueError
             panels[ACCOUNT_READS[1]] = {"level": level}
         except (RuntimeError, ValueError):

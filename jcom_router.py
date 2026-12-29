@@ -451,7 +451,7 @@ for _kind, _fields in {**primary_edit.FIELDS, **wifi_schedule.FIELDS, **port_tri
     SETTING_PREVIEW["inputSchema"]["oneOf"].append({
         "properties": {"kind": {"const": _kind}}, "required": list(_fields), "maxProperties": len(_fields) + 1,
     })
-    if _kind == wifi_schedule.EDIT:
+    if _kind in (wifi_schedule.EDIT, "edit_managed_service"):
         SETTING_PREVIEW["inputSchema"]["oneOf"][-1].update(
             required=["kind", "rule_id"], minProperties=3, propertyNames={"enum": ["kind", *_fields]})
     if _kind in dhcp.PREFIXES:
@@ -1098,4 +1098,8 @@ def main():
     return 0
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["mcp"]:
+        # MCP stdio uses UTF-8 independently of the launching client's locale.
+        sys.stdin.reconfigure(encoding="utf-8", errors="strict")
+        sys.stdout.reconfigure(encoding="utf-8", errors="strict")
     sys.exit(main())

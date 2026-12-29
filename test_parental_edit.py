@@ -44,7 +44,12 @@ class Tests(MockRouterCase):
             schema = SETTING_PREVIEW["inputSchema"]
             self.assertIn(kind, schema["properties"]["kind"]["enum"])
             branch, = [x for x in schema["oneOf"] if x["properties"]["kind"].get("const") == kind]
-            self.assertEqual(set(branch["required"]), set(fields))
+            if kind == "edit_managed_service":
+                self.assertEqual(set(branch["required"]), {"kind", "rule_id"})
+                self.assertEqual(branch["minProperties"], 3)
+                self.assertEqual(set(branch["propertyNames"]["enum"]), {"kind", *fields})
+            else:
+                self.assertEqual(set(branch["required"]), set(fields))
 
     def test_site(self):
         first = self.verify_edit(SITE_CHANGE, SITE, type="site", name=SITE_CHANGE["rule_name"])
@@ -136,4 +141,33 @@ class Tests(MockRouterCase):
         first, last = self.perform(dict(kind="schedule_managed_site", rule_id=5, end_time="19:00"))
         self.assertIn("preview_id", first["content"][0]["text"])
         self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
+
+    def test_service_end_only(self):
+        first = self.verify_edit(dict(kind="edit_managed_service", rule_id=5, end_port=140),
+                                 SERVICE, endPort=140)
+        self.assertEqual(first["changed_fields"], ["endPort"])
+        self.assertNotIn("private-label", str(first))
+
+    def test_service_protocol_only_cli(self):
+        args = ["apply-setting", "edit_managed_service", *ROUTER, "--rule-id", "5", "--protocol", "UDP"]
+        code, result = self.launch(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["changed_fields"], ["protocol"])
+        self.assertEqual(result["after_proposed"]["start_port"], 100)
+        self.assertFalse(self.writes)
+
+    def test_service_partial_invalid_or_conflict(self):
+        self.data[SERVICE]["rules"].append(dict(BASE, name="other", id=6, protocol="UDP",
+                                                startPort=120, endPort=150))
+        for patch in ({}, dict(protocol="TCP/UDP"), dict(end_port=99), dict(start_port=True),
+                      dict(rule_name="other"), dict(active=True), dict(end_port=None)):
+            change = dict(kind="edit_managed_service", rule_id=5, **patch)
+            self.assertTrue(self.perform(change)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_service_partial_stale_hidden_name(self):
+        row = dict(self.data[SERVICE]["rules"][0], name="other")
+        self.stale[SERVICE] = dict(self.data[SERVICE], rules=[row])
+        self.assertTrue(self.perform(dict(kind="edit_managed_service", rule_id=5, start_port=110))[1]["isError"])
         self.assertFalse(self.writes)

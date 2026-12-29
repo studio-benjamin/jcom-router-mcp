@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import sys
@@ -42,6 +43,16 @@ class Tests(unittest.TestCase):
         self.assertIsNone(r.token)
         writes = [c.args[0] for c in r._request.call_args_list if len(c.args) > 1]
         self.assertEqual(writes, ["/gateway/users/login", "/gateway/users/logout"])
+
+    def test_mcp_utf8_under_ascii_launcher(self):
+        request = {"jsonrpc": "2.0", "method": "tools/list", "id": "一覧"}
+        p = subprocess.run([sys.executable, "jcom_router.py", "mcp"],
+                           input=json.dumps(request, ensure_ascii=False) + "\n",
+                           encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="ascii"),
+                           capture_output=True, timeout=5, check=True)
+        response = json.loads(p.stdout)
+        self.assertEqual(response["id"], "一覧")
+        self.assertTrue(response["result"]["tools"])
 
     def test_mcp_handshake_and_no_change(self):
         req = [

@@ -467,11 +467,15 @@ EDIT_READS = {key.replace("add_", "edit_"): operation for key, operation in CREA
 
 def preview_edit(request, path, devices_path, change, capture):
     kind = change["kind"]
-    if (set(change) != {"kind", *EDIT_FIELDS[kind]}
-            or type(change["rule_id"]) is not int or change["rule_id"] < 0):
+    service = kind == "edit_managed_service"
+    allowed = {"kind", *EDIT_FIELDS[kind]}
+    if (type(change.get("rule_id")) is not int or change["rule_id"] < 0
+            or (service and not ({"kind", "rule_id"} < change.keys() <= allowed))
+            or (not service and set(change) != allowed)):
         raise ValueError("変更するルールIDと新しい対象を確認してください。")
     operation = EDIT_READS[kind]
-    target = _target(change, kind.replace("edit_", "add_"))
+    if not service:
+        target = _target(change, kind.replace("edit_", "add_"))
     table = request(path, auth=True)
     summarize_table(operation, table)
     expected = deepcopy(table)
@@ -481,6 +485,11 @@ def preview_edit(request, path, devices_path, change, capture):
         raise ValueError("指定した制限ルールが見つかりません。")
     fields = _checked_fields(operation, row, table)
     before = _summary(operation, row)
+    if service:
+        merged = dict(rule_name=row["name"], protocol=before["protocol"],
+                      start_port=before["start_port"], end_port=before["end_port"])
+        merged.update(change)
+        target = _target(merged, "add_managed_service")
     identity = []
     if kind == "edit_managed_device":
         if target["type"] != row["type"]:

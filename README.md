@@ -1253,7 +1253,7 @@ python3 jcom_router.py preview-setting trust_managed_site --router 192.168.1.1 -
 | `preview_router_setting` の kind | `rule_id` に加える引数 |
 |---|---|
 | `edit_managed_site` | `site_type`（site または keyword）と `rule_name`。新規登録と同じ入力条件です |
-| `edit_managed_service` | `rule_name`、`protocol`、`start_port`、`end_port`。他のルールとのポート範囲の重複を同じプロトコルで拒否します |
+| `edit_managed_service` | `rule_name`、`protocol`、`start_port`、`end_port` のうち変更する項目だけ指定します。例として `{"kind":"edit_managed_service","rule_id":5,"end_port":120}` は終了ポートだけを変更します。他のルールとのポート範囲の重複を同じプロトコルで拒否します |
 | `edit_managed_device` | 接続中の変更先の `lan_ipv4` と既存の例外の `effect`（allow または block）。サービス一覧は維持します |
 
 変更後は元の対象から制限や許可が外れます。端末の通信が切れる場合があります。既定は比較のみで、実機書き込みは未検証です。

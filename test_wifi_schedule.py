@@ -109,10 +109,57 @@ class Tests(MockRouterCase):
                        dict(CREATE, start_time="22:00"), dict(CREATE, rule_id=3), dict(UPDATE, rule_id=8),
                        dict(UPDATE, rule_id=True), dict(CREATE, active=1), dict(CREATE, days=["private-label"])):
             self.assertTrue(self.perform(change)[0]["isError"])
-        for table in (dict(TABLE, maxRules=1), dict(TABLE, rules=[]), dict(TABLE, rules=[ROW, ROW]),
+        for table in (dict(TABLE, maxRules=1), dict(TABLE, rules=[], maxRules=0), dict(TABLE, rules=[ROW, ROW]),
                       dict(TABLE, rules=[dict(ROW, day="mon")]), dict(TABLE, rules=[dict(ROW, extra=1)])):
             self.data[PATH] = table
             self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_first_schedule_review_only(self):
+        self.data[PATH] = dict(TABLE, rules=[])
+        change = dict(CREATE, active=True)
+        first, reply, replay = self.perform(change)
+        self.assertTrue(reply["isError"] and replay["isError"])
+        code, cli = self.launch(["apply-setting", ADD, *ROUTER, "--days", "mon", "tue", "--active", "on",
+                                 "--start-time", "01:00", "--end-time", "03:00", ENABLE, FLAG, ADD, "--confirm"])
+        self.assertEqual(code, 1)
+        for plan in (cli, json.loads(first["content"][0]["text"])):
+            self.assertEqual(plan["status"], "review")
+            self.assertNotIn("preview_id", plan)
+            self.assertFalse(plan["write_attempted"] or plan["can_apply"])
+            self.assertEqual(plan["weekly_hours"]["before"]["scheduled_total"], 0)
+            self.assertEqual(plan["weekly_hours"]["after"]["scheduled_total"], 4)
+            self.assertNotIn("private-label", str(plan))
+        self.assertFalse(self.writes)
+
+    def test_weekly_hours_union_and_global_switch(self):
+        rows = [ROW, dict(ROW, id=4, startTime="04:00", endTime="07:00"),
+                dict(ROW, id=5, active=False, day=["wed"])]
+        self.data[PATH] = dict(TABLE, rules=rows, active=False)
+        code, cli = self.launch(["get", READ, *ROUTER])
+        reply, = self.launch(MCP, call("read_router_configuration", dict(operation=READ)))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        hours = cli["settings"]["weekly_hours"]
+        self.assertEqual(hours["configured_by_day"]["tue"], 4)
+        self.assertEqual(hours["configured_total"], 4)
+        self.assertEqual(hours["scheduled_total"], 0)
+        self.assertFalse(self.writes)
+
+    def test_initial_read_and_partial_edit_hours(self):
+        empty = read_panel(Mock(return_value=dict(TABLE, rules=[])), READ, firmware="2.1.5")
+        self.assertEqual(empty["settings"]["schedules"], [])
+        self.assertEqual(empty["settings"]["weekly_hours"]["scheduled_total"], 0)
+        _, plan = self.launch(["preview-setting", EDIT, *ROUTER, "--rule-id", "3", "--days", "mon", "fri"])
+        self.assertEqual(plan["weekly_hours"]["before"]["scheduled_total"], 2)
+        self.assertEqual(plan["weekly_hours"]["after"]["scheduled_total"], 4)
+        self.assertFalse(self.writes)
+
+    def test_empty_on_approval_cancels_add(self):
+        self.stale[PATH] = dict(TABLE, rules=[])
+        first, reply, replay = self.perform()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(reply["isError"] and replay["isError"])
         self.assertFalse(self.writes)
 
     def test_stale(self):

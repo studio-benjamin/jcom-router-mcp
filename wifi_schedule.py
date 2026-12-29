@@ -21,11 +21,11 @@ def _validate(row):
         raise ValueError("曜日は重複なく、開始・終了は同日内の毎正時で指定してください。")
 
 
-def _rows(data):
+def _rows(data, *, allow_empty=False):
     if (not isinstance(data, dict) or {"error", "failure", "errorCode"}.intersection(data) or data.get("errors")
             or data.get("success", True) is not True or "list" in data
             or type(data.get("active")) is not bool or not isinstance(data.get("rules"), list)
-            or not data["rules"]):
+            or (not allow_empty and not data["rules"])):
         raise ValueError("既存のWi-Fi停止予定で形式を確認できません。")
     rows = {}
     for row in data["rules"]:
@@ -37,9 +37,23 @@ def _rows(data):
     return rows
 
 
+def _weekly_hours(rows, enabled):
+    """Count distinct configured hours, independent of router clock and timezone."""
+    slots = {day: set() for day in DAYS}
+    for row in rows:
+        if row["active"]:
+            for day in row["day"]:
+                slots[day].update(range(int(row["startTime"][:2]), int(row["endTime"][:2])))
+    daily = {day: len(hours) for day, hours in slots.items()}
+    total = sum(daily.values())
+    return {"configured_by_day": daily, "configured_total": total,
+            "scheduled_total": total if enabled else 0}
+
+
 def describe(data):
     try:
-        return {"schedules": list(_rows(data).values())}
+        rows = list(_rows(data, allow_empty=True).values())
+        return {"schedules": rows, "weekly_hours": _weekly_hours(rows, data["active"])}
     except ValueError:
         return {}
 
@@ -53,7 +67,7 @@ def preview(request, path, change, capture):
     if kind == ADD:
         _validate(supplied)
     data = request(path, auth=True)
-    rows = _rows(data)
+    rows = _rows(data, allow_empty=kind == ADD)
     if kind == EDIT and key not in rows:
         raise ValueError("指定された停止予定がありません。")
     # The endpoint accepts a complete PUT. Never fill missing fields with defaults.
@@ -71,18 +85,26 @@ def preview(request, path, change, capture):
             raise ValueError("ほかの停止予定と曜日・時間帯が重複しています。")
     if kind == EDIT and rows[key] == dict(body, id=key):
         raise ValueError("停止予定に変更がありません。")
-    if capture is not None:
+    first = kind == ADD and not rows
+    if capture is not None and not first:
         capture.update(endpoint=path if kind == ADD else f"{path}/{key}",
                        method="POST" if kind == ADD else "PUT", body=body, read_path=path,
                        original=snapshot(data), schedule_table=data)
-    return dict(kind=kind, status="preview_only", write_attempted=False, changes_applied=False,
-                can_apply=False, write_verified_on_device=False,
-                before={"schedule_enabled": data["active"], "rule_count": len(rows), "rule": rows.get(key)},
-                after_proposed=body,
-                changed_fields=[field for field, wire in WIRE_FIELDS.items()
-                                if kind == ADD or rows[key][wire] != body[wire]],
-                warnings=["予定時刻にWi-Fiが切断される可能性があります。機器の日時と有線復旧手段を確認してください。"
-                          "停止予定全体の有効状態は変更しません。実機書込未検証です。"])
+    proposed = [row for i, row in rows.items() if i != key] + [body]
+    result = dict(kind=kind, status="preview_only", write_attempted=False, changes_applied=False,
+                  weekly_hours={"before": _weekly_hours(rows.values(), data["active"]),
+                                "after": _weekly_hours(proposed, data["active"])},
+                  can_apply=False, write_verified_on_device=False,
+                  before={"schedule_enabled": data["active"], "rule_count": len(rows), "rule": rows.get(key)},
+                  after_proposed=body,
+                  changed_fields=[field for field, wire in WIRE_FIELDS.items()
+                                  if kind == ADD or rows[key][wire] != body[wire]],
+                  warnings=["予定時刻にWi-Fiが切断される可能性があります。機器の日時と有線復旧手段を確認してください。"
+                            "停止予定全体の有効状態は変更しません。実機書込未検証です。"])
+    if first:
+        result.update(status="review", blocked_by="no_existing_schedule_to_compare")
+        result["warnings"].append("初回の予定は比較専用です。既存の行と形式を照合できないため送信しません。")
+    return result
 
 
 def execute(request, plan, result, original):

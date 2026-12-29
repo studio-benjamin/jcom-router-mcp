@@ -14,6 +14,47 @@ FIELDS = frozenset("type postData interfaceId ssid activeData ruleId key id cate
                    "countryCode priorityType index options".split())
 
 
+HTTP_SITE = re.compile(
+    r'Object\(G\["a"\]\)\("(get|post|put|delete)",'
+    r'("/[A-Za-z0-9_/?=]+"(?:\.concat\(\w+(?:,"/[A-Za-z0-9_/]*")?\))*)'
+    r'(?:,(?:\w+|\{\}))*\)')
+LOG_BRANCHES = {"log_clear": "clear", "log_save": "save"}
+
+
+def verify_http_sites(source, reads):
+    """Account for both log branches and compare fixed GET paths without emitting URLs."""
+    sites = set()
+    checked = set()
+    for wrapper in WRAPPER.finditer(source):
+        name = wrapper[1]
+        start = source.index('Object(G["a"])(', wrapper.start(), wrapper.end())
+        conditional = source[start - 1] == "?"
+        if conditional != (name in LOG_BRANCHES):
+            raise ValueError("HTTP呼び出しの分岐が一致しません。")
+        for branch in range(2 if conditional else 1):
+            call = HTTP_SITE.match(source, start)
+            if not call or start in sites or call[1] != wrapper[2]:
+                raise ValueError("HTTP呼び出しの形式が不明です。")
+            sites.add(start)
+            if conditional:
+                path = "/service/log/" + LOG_BRANCHES[name]
+                expected = f'"{path}"' if branch else f'"{path}?logName=".concat(e)'
+                if call[1] != "post" or call[2] != expected:
+                    raise ValueError("ログ操作の分岐が一致しません。")
+            if name in reads:
+                if name in checked or call[1] != "get" or call[2] != json.dumps(reads[name]["path"]):
+                    raise ValueError("固定の読み取り先が一致しません。")
+                checked.add(name)
+            end = call.end()
+            if not source.startswith(":" if conditional and branch == 0 else "}", end):
+                raise ValueError("HTTP呼び出しの終端が不明です。")
+            start = end + 1
+    literal_sites = {m.start() for m in re.finditer(r'Object\([\w$]+\["a"\]\)\("(?:get|post|put|delete)","/', source)}
+    if checked != reads.keys() or sites != literal_sites or len(sites) != source.count('Object(G["a"])('):
+        raise ValueError("未照合の読み取り先またはHTTP呼び出しがあります。")
+    return {"http_sites": len(sites), "verified_read_paths": len(checked)}
+
+
 def inspect_bundle(source, catalog, pending):
     expected = Counter((section, method, name) for section, verbs in catalog.items()
                        for method, names in verbs.items() for name in names)
@@ -306,6 +347,7 @@ def main():
         catalog = load("frontend_catalog.json")
         source = args.bundle.read_text(encoding="utf-8")
         fields = inspect_bundle(source, catalog, load("unverified.json"))
+        http = verify_http_sites(source, load("read_catalog.json"))
         # Keep checking the four shared-profile call sites after partial implementation.
         shared = "ssid_bandsteering_update"
         calls = inspect_ui_calls(source, {**fields, shared: ["postData"]})
@@ -332,7 +374,7 @@ def main():
             raise ValueError("引数の記録が一致しません。")
     except (OSError, ValueError):
         parser.error("管理画面JSとメニュー・API定義または引数の記録を照合できません。版とファイルを確認してください。")
-    print(json.dumps({"screens": screen_count, "definitions": sum(len(v) for group in catalog.values() for v in group.values()),
+    print(json.dumps({**http, "screens": screen_count, "definitions": sum(len(v) for group in catalog.values() for v in group.values()),
                       "dispatch_sites": dispatch["total_sites"],
                       "dispatch_state_sites": len(state_keys),
                       "dispatch_api_sites": sum(sum(group.values()) for group in direct.values()),

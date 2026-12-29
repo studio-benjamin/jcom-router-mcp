@@ -13,6 +13,30 @@ CALL = ('Object(R["a"])(o,N["a"],function(e,t){var a=t.options,i=t.postData,n=t.
 
 
 class Tests(unittest.TestCase):
+    def test_fixed_reads_and_http_sites(self):
+        from verify_frontend import verify_http_sites
+        source = 'about:function(e){return Object(G["a"])("get","/gateway/about",{},e)}'
+        reads = {"about": {"path": "/gateway/about"}}
+        self.assertEqual(verify_http_sites(source, reads), {"http_sites": 1, "verified_read_paths": 1})
+        for changed in (source.replace("/about", "/other"), source.replace('"get"', '"post"'),
+                        source.replace('about",', 'about".concat(e),'), source + source, "",
+                        source + 'Object(H["a"])("get","/private",{})',
+                        source + 'Object(G["a"])("get","/private",{})'):
+            with self.assertRaises(ValueError):
+                verify_http_sites(changed, reads)
+
+    def test_log_http_sites_include_unqualified_branch(self):
+        from verify_frontend import verify_http_sites
+        for name in ("save", "clear"):
+            source = ('log_NAME:function(e,t){return e?Object(G["a"])("post","/service/log/NAME?logName=".concat(e),{},t)'
+                      ':Object(G["a"])("post","/service/log/NAME",{},t)}').replace("NAME", name)
+            self.assertEqual(verify_http_sites(source, {})["http_sites"], 2)
+            for changed in (source.replace('logName=', 'other='), source.replace('):Object', '):other'),
+                            source.replace('):Object(G["a"])("post"', '):Object(G["a"])("get"'),
+                            source.replace(f'/{name}"', '/other"'), source.split('):Object')[0] + ')}'):
+                with self.assertRaises(ValueError):
+                    verify_http_sites(changed, {})
+
     def test_order_and_no_execution(self):
         source = SOURCE + CALL + 'throw new Error("private-label");'
         self.assertEqual(inspect_bundle(source, CATALOG, PENDING), {"edit": ["interfaceId", "postData"]})

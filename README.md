@@ -299,6 +299,8 @@ CLI の `coverage` と MCP の `get_router_coverage` が返す全API定義の [`
 
 この照合は保存したJSの特定の記法に限定しています。別ファイル、動的な呼び出し、別の記法は網羅しません。画面の表示条件、送信データの妥当性や機器の対応は別に確認が必要です。
 
+オフライン検証の `http_sites` は保存済みJSで確認したHTTP呼び出し箇所数です。278定義のうちログ保存とログ消去にはログ名を指定する場合と省略する場合があるため、合計280か所です。`verified_read_paths` は実機応答を確認済みの固定読み取り60件について、関数名・GETメソッド・パスが [読み取り一覧](read_catalog.json) と一致した件数です。ログ消去の実行可否や実機での再検証を示す値ではありません。
+
 開発時は手元に保存済みの2.1.5の管理画面JSを使い、`python3 verify_frontend.py /path/to/admin.js` で分類・HTTPメソッド・関数名と[未確認分の引数一覧](frontend_arguments.json)、HTTP関数への引数の渡し方、画面メソッドの呼び出し箇所数を照合できます。JSの実行やルーターとの通信は行いません。現行の記録は全278定義、未確認64件のうち62件に直接呼び出しがあり、`managed_services_trust_computer_add` と `managed_services_trust_computer_delete` の2件は呼び出し未特定です。圧縮形式が異なる版は照合に失敗することがあります。元のJSや実機の通信内容はリポジトリに含めないでください。
 
 Wi-Fiに絞る場合はCLIで `coverage --unverified-only --section wifi`、MCPで `{"unverified_only":true,"section":"wifi"}` を指定します。分類の `section` と画面名の `screen` は同時に指定できません。未対応の関数名は操作の引数として実行できません。

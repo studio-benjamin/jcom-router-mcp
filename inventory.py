@@ -598,6 +598,19 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             panels["ipv6_summary"] = ipv6_settings.describe(ipv6_data)
         except ValueError:
             unavailable.append("ipv6_summary")
+    if screen == "IPV6" and "lan_ipv4" in options:
+        try:
+            if firmware != "2.1.5" or "ipv6_summary" not in panels:
+                raise ValueError
+            devices = request(CATALOG["devices_list"]["path"], auth=True, allow_list=True)
+            ip = options["lan_ipv4"]
+            device = connected_devices._target(devices, ip)
+            if (not all(connected_devices._valid_device(row) for row in devices)
+                    or sum(row.get("ipAddress") == ip for row in devices) != 1):
+                raise ValueError
+            panels["target_summary"] = ipv6_settings.target_summary(ipv6_data, panels["ipv6_summary"], device)
+        except (RuntimeError, ValueError):
+            unavailable.append("target_summary")
     if screen in wireless.SCREENS:
         bands = panels.get("interface_get", {}).get("bands")
         operation = wireless.SCREENS[screen]

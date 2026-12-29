@@ -76,6 +76,13 @@ def describe(data):
     if (type(wan.get("active")) is not bool or lan.get("mode") not in (*MODES[:3], "", "pass-through")
             or wan.get("mode") not in ("dhcpv6", "static", "pass-through", "")):
         raise ValueError("IPv6の動作モードが不明です。")
+    records = [data["lan"], data["wan"], data["wan"]["interfaces"][0], lan, wan]
+    if lan["mode"] == "dhcpv6":
+        records.append(lan.get("dhcpv6"))
+    for record in records:
+        if (not isinstance(record, dict) or record.get("success", True) is not True
+                or {"error", "errors", "errorCode", "failure"}.intersection(record)):
+            raise ValueError("IPv6設定の応答を確認できません。")
     result = {"wan_active": wan["active"], "wan_mode": wan["mode"], "lan_mode": lan["mode"] or "off"}
     for side, keys, name in (
             (wan, ("address", "gateway", "dnsServer1", "dnsServer2"), "wan_address_states"),
@@ -109,6 +116,28 @@ def describe(data):
             pass
         result.update(start_byte=start[2:].lower(), end_byte=end[2:].lower(),
                       address_count=int(end, 16) - int(start, 16) + 1)
+    return result
+
+
+def target_summary(data, summary, device):
+    """Compare reported addresses to the configured pool without inferring leases."""
+    lan, _ = _parts(data)
+    addresses = device.get("ipv6Address")
+    if isinstance(addresses, str):
+        addresses = [addresses] if addresses else []
+    if not isinstance(addresses, list) or any(address_state(a) in ("empty", "invalid") for a in addresses):
+        raise ValueError("端末のIPv6アドレスを確認できません。")
+    unique = {IPv6Address(a) for a in addresses}
+    counts = {}
+    for addr in unique:
+        state = address_state(str(addr))
+        counts[state] = counts.get(state, 0) + 1
+    result = {"address_count": len(unique), "address_states": counts,
+              "in_pool_count": None, "lease_verified": False}
+    if summary["lan_mode"] == "dhcpv6" and summary.get("router_in_pool") is not None:
+        base = int(_pool_base(lan["prefix"]))
+        start, end = (int(_suffix(lan["dhcpv6"], key), 16) for key in ("startIP", "endIP"))
+        result["in_pool_count"] = sum(start <= int(a) - base <= end for a in unique)
     return result
 
 

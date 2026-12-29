@@ -99,6 +99,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - WAN側IPv4は `wan_get.wan0_connectivity` と `unavailable` を確認し、接続表示から外部疎通を断定しない。固定IPの `gateway_in_subnet` と手動DNSの `manual_dns_count` は不明なら `null`。変更前に `INTERNET_SETTING` の `wan_summary` と利用者の指定を照合する。`set_wan_static` は固定IPと手動DNS、`set_wan_dynamic` はDNS方式を維持した動的IP、`set_wan_dns` は手動DNS、`use_automatic_dns` は動的IPでのDNS自動取得。通信断や名前解決停止の可能性と実機書き込み未検証を伝える。手動DNS設定済みなら `set_wan_dns` は片方のみ、さらに固定IPなら `set_wan_static` は1項目から指定できる。省略値は維持する。各方式への切り替え時は全項目を指定し、復旧に必要な値を推測しない。
 - WAN側MACクローンは `set_wan_mac_clone` に利用者が指定した接続中の端末の `lan_ipv4` を渡す。無効化は `disable_wan_mac_clone` で登録値を残す。端末の選び直しも通信断のリスクがあるため、対象と影響を提示する。IPv4・DNS変更は同時に送らない。実機書き込みは未検証。
 - IPv6全体の切替は `set_ipv6_active` の `active` だけを指定する。単一WAN 0のdhcpv6・staticが対象。再起動や通信断、実機書き込み未検証を説明し、現地復旧手段を確認する。適用にはHTTPSと実験機能の有効化、`--enable-device-action set_ipv6_active`、30秒以内の個別承認が必要。結果不明時は再送しない。
+- 接続端末のIPv6を確認するには `read_router_screen` の `IPV6` に対象端末の `lan_ipv4` を渡す。`target_summary.in_pool_count` は設定上のDHCPv6範囲内の件数。取得方式やリースの有効性は断定せず、`null` や取得失敗を0件と扱わない。
 - IPv6のDNS自動取得、プレフィックス委任の要求、WAN・LANのプレフィックス長は `IPV6` の `ipv6_summary` を参照する。省略された値は不明として扱う。
 - `read_router_screen` の `IPV6` で `panels.ipv6_summary.router_in_pool` を確認する。DHCPv6でルーター自身が配布範囲に含まれる場合は true、範囲外は false、照合不能は null。ほかの端末との競合や実際の配布状況は判断できない。
 - LAN側が無効・SLAAC・ステートレスのときにDHCPv6への切替と配布範囲を同時指定する場合は、HTTPSで `enable_dhcpv6_with_pool` に `start_byte` と `end_byte` を16進数2桁で指定する。上位部分は保持する。他の配布元や固定アドレスとの競合と通信断の可能性を説明する。実機書き込み未検証。明示承認前は比較のみ。切替と範囲を別々に送信しない。

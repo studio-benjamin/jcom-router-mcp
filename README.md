@@ -1098,6 +1098,10 @@ CLIでの比較例は `python3 jcom_router.py preview-setting set_ipv6_active --
 
 DHCPv6では `router_in_pool` が `true` なら設定上の配布範囲にルーター自身のIPv6アドレスが含まれ、`false` なら範囲外です。プレフィックスとルーターのアドレスを照合できない場合は `null` です。配布範囲の開始・終了を含め、IPv6アドレス全体で比較します。実際のリースやほかの端末との重複は判定しません。
 
+接続端末のIPv6アドレスと設定上の配布範囲を照合するには、CLIで `python3 jcom_router.py screen IPV6 --router 192.168.1.1 --target 192.168.1.20`、MCPで `read_router_screen` に `{"screen":"IPV6","lan_ipv4":"192.168.1.20"}` を指定します。IPv4は例です。対象指定時に限り、2.1.5の端末一覧を追加で読み取ります。
+
+`panels.target_summary` の `address_count` は同じIPv6アドレスをまとめた件数、`address_states` は種類別の内訳、`in_pool_count` は配布範囲内の件数です。DHCPv6以外の方式やプレフィックスの照合不能時は範囲内件数が `null` です。端末のIPv6欄が空なら0件、欄の欠落・不正な値・端末の重複時は `unavailable` に `target_summary` が入ります。アドレス自体は表示しません。範囲内でもDHCPv6で取得した証明にはなりません（`lease_verified: false`）。
+
 管理画面の配布範囲欄に合わせ、末尾が `::` のプレフィックスと、16進数の区画を7つ並べたプレフィックスに対応します。例として `2001:db8::` と `2001:db8:0:0:0:0:0` は同じ範囲を表します。送信時は元の表記を維持し、配布先の組み立てが曖昧な形式では範囲を変更しません。保存済みの2.1.5の画面コードではWAN側のDNSは表示欄で、LAN側のIPv6アドレスとプレフィックス長は入力無効です。WAN方式を変更する関数はありますが、画面からの呼び出しは確認できません。これらの変更には対応していません。
 
 | `preview_router_setting` の kind | 引数と条件 |

@@ -547,7 +547,7 @@ for operation, field in ssid_access.FIELDS.items():
 
 SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を取得。HOMEPAGEはCPU・メモリ使用率と稼働時間を含みます。FIRMWARE_UPDATE・DIAGNOSTICS・CHECK・CHANGE_PASSWORD・CAPTCHA・REPORTSは照会用POSTを含みます。種類と期間はREPORTS専用です。",
          {"screen": {"enum": list(READABLE_SCREENS)},
-          "lan_ipv4": {"type": "string", "format": "ipv4", "description": "HOMEPAGE、DMZ、PORT_FORWARDING、UPNP、RESERVED_IP、MANAGED_DEVICES、MANAGED_SITES、MANAGED_SERVICES、WOL、MAC_FILTERING、MAC_PASSTHROUGHで対象を照合"},
+          "lan_ipv4": {"type": "string", "format": "ipv4", "description": "HOMEPAGE、IPV6、DMZ、PORT_FORWARDING、UPNP、RESERVED_IP、MANAGED_DEVICES、MANAGED_SITES、MANAGED_SERVICES、WOL、MAC_FILTERING、MAC_PASSTHROUGHで対象を照合"},
           "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "無線詳細で共有測定結果を照会。メイン・ゲストではSSID番号と併用"},
           "ssid_index": {"type": "integer", "minimum": 0, "description": "メインは0、ゲストは一覧の正の番号"},
           "named_log": {"type": "boolean", "const": True, "description": "LOG_ANALYSISのみ。ローカル指定のログと通常の抽出条件を比較"},
@@ -567,6 +567,7 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["named_log"]}, {"required": ["ssid_index"]}]}},
     {"properties": {"screen": {"enum": list(TARGET_SCREENS)}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "DMZ"}}, "required": ["lan_ipv4"], "maxProperties": 2},
+    {"properties": {"screen": {"const": "IPV6"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "HOMEPAGE"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "ADVANCED_SETTING"}}, "required": ["interface_id"], "maxProperties": 2},
     {"properties": {"screen": {"enum": [s for s in READABLE_SCREENS if s != "REPORTS"]}}, "maxProperties": 1},
@@ -990,7 +991,7 @@ def main():
     sp.add_argument("--start-time")
     screen = sub.add_parser("screen", help="管理画面別に関連設定の要約を取得")
     screen.add_argument("screen", choices=READABLE_SCREENS)
-    screen.add_argument("--target", dest="lan_ipv4", help="ホーム・DMZ・常設転送・UPnP・IP予約・保護者制限・WOL・MACフィルター・MACパススルーで照合する端末のIPv4")
+    screen.add_argument("--target", dest="lan_ipv4", help="ホーム・IPv6・DMZ・常設転送・UPnP・IP予約・保護者制限・WOL・MACフィルター・MACパススルーで照合する端末のIPv4")
     screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細の測定結果またはSSID別照会の対象")
     screen.add_argument("--ssid-index", type=int, help="メインは0、ゲストは一覧の正の番号")
     screen.add_argument("--named-log", action="store_true", default=None, help="LOG_ANALYSISでローカル指定のログを比較")

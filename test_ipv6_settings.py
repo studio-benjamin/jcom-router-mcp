@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import ipv6_settings
 from inventory import coverage, read_screen
 from jcom_router import SETTING_PREVIEW
-from test_existing_change import MockRouterCase, MCP, ROUTER, ENABLE, call, approval
+from test_existing_change import DEV, IP, MockRouterCase, MCP, ROUTER, ENABLE, call, approval
 
 LAN = "/network/lan"
 WAN = "/network/wan"
@@ -98,6 +98,44 @@ class Tests(MockRouterCase):
         self.assertNotIn("2001:", json.dumps(result))
         self.assertEqual(result["panels"]["ipv6_summary"]["start_byte"], "10")
         self.assertEqual(result["panels"]["ipv6_summary"]["address_count"], 240)
+        self.assertEqual(request.call_count, 2)
+
+    def test_target_cli_mcp_pool_boundaries(self):
+        path = "/gateway/devices"
+        self.data[path] = [dict(DEV, ipv6Address=["2001:db8::ab10", "2001:0db8::AB10",
+                               "2001:db8::abff", "2001:db8::ac10", "fe80::1"])]
+        code, cli = self.launch(["screen", "IPV6", *ROUTER, "--target", IP])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", dict(screen="IPV6", lan_ipv4=IP)))
+        self.assertEqual(json.loads(reply["content"][0]["text"]), cli)
+        self.assertEqual(cli["panels"]["target_summary"], dict(address_count=4, in_pool_count=2,
+                         address_states=dict(other_ipv6=3, link_local=1), lease_verified=False))
+        for private in (IP, DEV["macAddress"], DEV["name"], "2001:", "fe80:"):
+            self.assertNotIn(private, str(cli))
+        self.assertEqual(self.calls.count(("GET", path)), 2)
+        self.assertFalse(self.writes)
+
+    def test_target_unknown_pool_and_empty_addresses(self):
+        for value, mode, count in (("2001:db8::ab11", "slaac", 1), ("", "dhcpv6", 0)):
+            lan = dict(self.data[LAN], ipv6=dict(LOCAL, mode=mode))
+            request = Mock(side_effect=[lan, self.data[WAN], [dict(DEV, ipv6Address=value)]])
+            output = read_screen(request, "IPV6", firmware="2.1.5", lan_ipv4=IP)
+            target = output["panels"]["target_summary"]
+            self.assertEqual(target["address_count"], count)
+            self.assertEqual(target["in_pool_count"], None if mode == "slaac" else 0)
+
+    def test_target_incomplete_or_ambiguous(self):
+        row = dict(DEV, ipv6Address="2001:db8::ab10")
+        for devices in ([DEV], [row, dict(row, connected=False)], [dict(row, errorCode=1)],
+                        [dict(row, ipv6Address=["fe80::1", "private-label"])], RuntimeError("private-label")):
+            request = Mock(side_effect=[self.data[LAN], self.data[WAN], devices])
+            output = read_screen(request, "IPV6", firmware="2.1.5", lan_ipv4=IP)
+            self.assertEqual(output["unavailable"], ["target_summary"])
+            self.assertIn("ipv6_summary", output["panels"])
+            self.assertNotIn("private-label", str(output))
+        request = Mock(side_effect=[dict(self.data[LAN], failure=True), self.data[WAN]])
+        output = read_screen(request, "IPV6", firmware="2.1.5", lan_ipv4=IP)
+        self.assertIn("target_summary", output["unavailable"])
         self.assertEqual(request.call_count, 2)
 
     def test_cli_mcp_summary(self):

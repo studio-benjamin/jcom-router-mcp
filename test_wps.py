@@ -147,6 +147,38 @@ class Tests(MockRouterCase):
         self.assertFalse(self.writes)
         return json.loads(result["content"][0]["text"])["panels"]["wps_readiness"]
 
+    def test_air_mode_preflight_matches_start(self):
+        for mode, expected in ((3, "wlan_restricted"), (True, "air_mode_unknown"),
+                               ("private-label", "air_mode_unknown")):
+            self.data["/wifi/0/radio"] = dict(active=True, olsWifi=dict(airMode=mode))
+            panel = self.readiness()
+            self.assertEqual(panel["bands"][0]["condition"], expected)
+            self.assertFalse(panel["start_conditions_met"])
+            self.assertTrue(self.perform(START)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_cli_restricted_second_band_blocks_start(self):
+        self.data["/wifi/1/radio"] = dict(active=True, olsWifi=dict(airMode=2))
+        code, _ = self.launch(["apply-setting", START, *ROUTER, ENABLE, "--confirm"])
+        self.assertNotEqual(code, 0)
+        self.assertFalse(self.writes)
+
+    def test_air_mode_change_after_start_no_retry(self):
+        self.data["/wifi/0/radio"] = dict(active=True, olsWifi=dict(airMode=2))
+        self.after["/wifi/0/radio"] = dict(active=True, olsWifi=dict(airMode=3))
+        self.after[PATH] = RUNNING
+        _, last = self.perform(START)
+        self.assertIn("wps_outcome_uncertain", str(last))
+        self.assertEqual(self.writes, [("POST", PATH + "/activate", {})])
+
+    def test_cancel_does_not_depend_on_air_mode(self):
+        self.data[PATH] = RUNNING
+        self.data["/wifi/0/radio"] = dict(active=True, olsWifi=dict(airMode=3))
+        self.after[PATH] = dict(status="Cancel")
+        self.assertIn("wps_state_observed", str(self.perform(CANCEL)[1]))
+        self.assertNotIn(("GET", "/wifi/0/radio"), self.calls)
+        self.assertEqual(self.writes, [("POST", PATH + "/cancel", {})])
+
     def test_readiness_cli(self):
         code, report = self.launch(["screen", "PRIMARYWIRELESS", *ROUTER, "--wps-readiness"])
         self.assertEqual(code, 0)

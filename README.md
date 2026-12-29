@@ -860,6 +860,7 @@ MCPの比較例は `{"kind":"isolate_shared_wifi"}` です。追加引数はあ�
 | `eligible` | この帯域の開始条件を満たす |
 | `radio_off`、`ssid_off` | 無線またはメインSSIDが停止中。判定対象から除外 |
 | `hidden`、`unsupported_security` | 非公開またはツールの対応外の認証方式 |
+| `wlan_restricted`、`air_mode_unknown` | 有効な帯域の利用制限あり、または無線モードを判定できないためWPS開始不可 |
 | `radio_unknown`、`ssid_unknown`、`visibility_unknown`、`security_unknown` | 無線、メインSSID、公開状態、認証方式のいずれかが不明 |
 
 | `preview_router_setting` の kind | 動作 |
@@ -894,7 +895,7 @@ python3 jcom_router.py preview-setting measure_wifi_channels --router 192.168.1.
 
 `ADVANCED_SETTING` の `panels.radio_get` で帯域を確認し、`preview_router_setting` に `interface_id` と次の引数を指定します。ルーターモード限定で、対象帯域の全SSIDに影響します。
 
-`olsWifi` がある場合は、`air_mode` とホーム画面の帯域制限の判定 `wlan_restricted` を表示します。モード2は5GHz、モード3は2.4GHzと5GHzの両方で制限あり、モード4は両方で制限なしです。制限なしでも電波の稼働や接続は保証されません。判定できない帯域や値では `null` を返します。制限あり・判定不能のときは対象帯域の無線切替と詳細変更を中止します。詳細変更では確認済みのモード値を保持し、項目がない場合は補いません。
+`olsWifi` がある場合は、`air_mode` とホーム画面の帯域制限の判定 `wlan_restricted` を表示します。モード2は5GHz、モード3は2.4GHzと5GHzの両方で制限あり、モード4は両方で制限なしです。制限なしでも電波の稼働や接続は保証されません。判定できない帯域や値では `null` を返します。制限あり・判定不能のときは対象帯域の無線切替、詳細変更、有効なメインSSIDの編集を中止します。共通SSID編集では両帯域、WPS開始では有効な全帯域を確認します。WPS取消は帯域制限の影響を受けません。詳細変更では確認済みのモード値を保持し、項目がない場合は補いません。
 
 | kind | 指定内容 |
 |---|---|

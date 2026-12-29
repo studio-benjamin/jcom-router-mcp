@@ -1,7 +1,7 @@
 """Standalone radio restart requests, never chained to a configuration change."""
 import operation_mode
 from state_snapshot import snapshot
-from wireless import interfaces, guests, valid_record
+from wireless import air_mode_summary, interfaces, guests, valid_record
 import wps
 
 ONE = "restart_wifi_interface"
@@ -34,7 +34,8 @@ def radio_state(request, catalog, *, ssid_lists=None):
             raise ValueError("メインSSIDを確認できません。")
         if ssid_lists is not None:
             ssid_lists.append(rows)
-        overview.append({"interface_id": index, "band": band, "active": radio["active"]})
+        overview.append({"interface_id": index, "band": band, "active": radio["active"],
+                         **air_mode_summary(radio, band)})
         records.append({"radio": snapshot(radio), "ssid": snapshot(rows)})
     return overview, {"context": snapshot([bands, mode, pairing]), "records": records}
 

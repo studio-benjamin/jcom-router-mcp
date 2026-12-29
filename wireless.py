@@ -277,8 +277,8 @@ def _basic_change(radio, before, index, band, field, value):
         raise ValueError("拡張方向は2.4GHzの固定チャネル・40MHzで指定してください。")
 
 
-def _radio(data, band):
-    state = _state(data)
+def air_mode_summary(data, band):
+    state = {}
     if "olsWifi" in data:
         ols = data["olsWifi"]
         mode = ols.get("airMode") if valid_record(ols) else None
@@ -289,6 +289,12 @@ def _radio(data, band):
         state["wlan_restricted"] = None
         if known and band in ("2.4g", "5g"):
             state["wlan_restricted"] = mode == 3 or (band == "5g" and mode == 2)
+    return state
+
+
+def _radio(data, band):
+    state = _state(data)
+    state.update(air_mode_summary(data, band))
     basic = data.get("basic")
     if isinstance(basic, dict):
         for key, allowed in (("channel", range(1, 234)), ("bandwidth", (20, 40, 80, 160, 320))):

@@ -1,6 +1,6 @@
 """One confirmed WPS push-button action. Never use PINs or response-supplied URLs."""
 from state_snapshot import snapshot
-from wireless import interfaces, primary_summary, valid_record
+from wireless import air_mode_summary, interfaces, primary_summary, valid_record
 
 START = "start_wps_button"
 CANCEL = "cancel_wps_button"
@@ -20,11 +20,16 @@ def describe(data):
     return state
 
 
-def _condition(radio, primary):
+def _condition(radio, primary, band):
     if not valid_record(radio) or type(radio.get("active")) is not bool:
         return "radio_unknown"
     if not radio["active"]:
         return "radio_off"
+    restricted = air_mode_summary(radio, band).get("wlan_restricted", False)
+    if restricted is None:
+        return "air_mode_unknown"
+    if restricted:
+        return "wlan_restricted"
     if primary is None:
         return "ssid_unknown"
     if not primary["active"]:
@@ -48,7 +53,7 @@ def readiness(request, bands, details, status):
             radio = request(f"/wifi/{index}/radio", auth=True)
         except RuntimeError:
             radio = None
-        rows.append(dict(interface_id=index, band=band, condition=_condition(radio, primary.get(index))))
+        rows.append(dict(interface_id=index, band=band, condition=_condition(radio, primary.get(index), band)))
     reasons = {row["condition"] for row in rows}
     ready = (status.get("status") in ("canceled", "failed", "succeeded")
              and "eligible" in reasons and reasons <= {"eligible", "radio_off", "ssid_off"})
@@ -70,9 +75,11 @@ def _eligible(request, path):
             detail = request(base + "/ssid/0", auth=True)
             records.append(detail)
             primary = primary_summary(detail)
-        condition = _condition(radio, primary)
+        condition = _condition(radio, primary, band)
         if condition in ("radio_off", "ssid_off"):
             continue
+        if condition in ("wlan_restricted", "air_mode_unknown"):
+            raise ValueError("有効な帯域に利用制限があるか、無線モードが不明なためWPSを開始できません。")
         if condition != "eligible":
             raise ValueError("有効な無線とメインSSIDの公開状態・WPS対応の認証方式を確認できません。")
         eligible.append(band)

@@ -7,7 +7,7 @@ from guest_delete import _check
 from guest_edit import _matches, REQUIRED, OPTIONAL
 import operation_mode
 from state_snapshot import snapshot
-from wireless import (access_summary, guests, interfaces, protected_profile, protected_review,
+from wireless import (access_summary, air_mode_summary, guests, interfaces, protected_profile, protected_review,
                       profile_switch, review_only)
 import wps
 import wifi_restart
@@ -68,6 +68,8 @@ def _shared_state(request, catalog, kind, *, readback=False):
     radios, state = wifi_restart.radio_state(request, catalog, ssid_lists=lists)
     if len(radios) != 2 or {r["band"] for r in radios} != {"2.4g", "5g"} or not all(r["active"] for r in radios):
         raise ValueError("有効な2.4GHzと5GHzの2帯域だけに対応しています。")
+    if any(r.get("wlan_restricted", False) is not False for r in radios):
+        raise ValueError("共通設定の対象帯域に利用制限があるか、無線モードが不明です。")
     details, controls = [], []
     for radio, rows in zip(radios, lists):
         for row in rows:
@@ -212,6 +214,8 @@ def _read(request, catalog, index, *, live, allow_review=False):
     radio = None
     if live:
         radio = get(f"/wifi/{index}/radio")
+        if air_mode_summary(radio, bands[index]).get("wlan_restricted", False) is not False:
+            raise ValueError("メインSSIDの対象帯域に利用制限があるか、無線モードが不明です。")
         if radio.get("active") is not True or (detail["internetOnly"] and not detail["APIsolate"]):
             raise ValueError("対象の無線帯域が停止中か、端末間分離の状態が不整合です。")
     return dict(bands=bands, mode=mode, pairing=pairing, steering=steering, lists=lists, detail=detail, acl=acl, radio=radio)

@@ -1,13 +1,12 @@
 """One inactive guest SSID, identified locally by the list and detail views."""
 from state_snapshot import snapshot
-from wireless import access_summary, guests, interfaces
+from wireless import access_summary, guests, interfaces, valid_record
 
 KIND = "delete_guest_wifi"
 
 
 def _check(row):
-    if (not isinstance(row, dict) or "error" in row or row.get("errors")
-            or row.get("success", True) is not True):
+    if not valid_record(row):
         raise ValueError("無線設定の応答を確認できません。")
 
 

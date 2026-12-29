@@ -230,6 +230,13 @@ class Tests(MockRouterCase):
                 self.assertTrue(self.perform(change)[0]["isError"])
         self.assertFalse(self.writes)
 
+    def test_active_primary_radio_restrictions(self):
+        self.live_setup()
+        for extra in (dict(olsWifi=dict(airMode=3)), dict(olsWifi=dict(airMode=True)), dict(errorCode=1)):
+            self.data["/wifi/0/radio"] = dict(active=True, **extra)
+            self.assertTrue(self.perform(dict(NAME, kind="isolate_active_primary"))[0]["isError"])
+        self.assertFalse(self.writes)
+
     def test_active_radio_changed_before_approval(self):
         self.live_setup()
         self.stale["/wifi/0/radio"] = {"active": True, "channel": 6}
@@ -412,6 +419,13 @@ class SharedTests(MockRouterCase):
             with patch.dict(self.data, {path: bad}):
                 self.assertTrue(self.perform()[0]["isError"])
         self.assertTrue(self.perform(active=False)[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_shared_restricted_band_before_approval(self):
+        self.stale["/wifi/1/radio"] = dict(active=True, olsWifi=dict(airMode=2))
+        first, last = self.perform()
+        self.assertIn("preview_id", str(first))
+        self.assertTrue(last["isError"])
         self.assertFalse(self.writes)
 
     def test_inconsistent_band_list(self):

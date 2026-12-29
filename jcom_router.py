@@ -8,6 +8,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import math
 import sys
 import subprocess
 import time
@@ -69,6 +70,30 @@ READ = (
     ("port_forward", "/service/portForwarding"), ("reservation", "/service/reservedIP"),
 )
 JCOM = "https://cs.myjcom.jp/1627_234/articles/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi/%E3%83%A1%E3%83%83%E3%82%B7%E3%83%A5wi-fi%E3%82%A2%E3%83%97%E3%83%AA%E3%81%94%E5%88%A9%E7%94%A8%E3%82%AC%E3%82%A4%E3%83%89/6790bf1a63f0175c4c0eda06"
+
+MAX_RESPONSE_BYTES = 256 * 1024
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _finite_number(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite JSON number")
+    return value
+
+
+def _load_json(data):
+    return json.loads(data, object_pairs_hook=_unique_object,
+                      parse_constant=_finite_number, parse_float=_finite_number)
+
 
 def local_ip(value):
     try:
@@ -177,7 +202,10 @@ class Router:
             with self.opener.open(req, timeout=8) as response:
                 if require_ok and response.status != 200:
                     raise RuntimeError("測定結果が未取得です。")
-                value = json.loads(response.read(262145))
+                data = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(data) > MAX_RESPONSE_BYTES:
+                    raise ValueError("Response too large")
+                value = _load_json(data)
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"ルーターが HTTP {exc.code} を返しました。") from None
         except (OSError, ValueError, http.client.HTTPException, RecursionError):
@@ -866,7 +894,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
     for line in sys.stdin:
         req = None
         try:
-            req = json.loads(line)
+            req = _load_json(line)
             if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
                 raise ValueError()
             if "id" not in req:
@@ -953,7 +981,7 @@ def mcp(live=None, writers=None, candidate_summary=None):
                 err = {"code": -32601, "message": "Method not found"}
             response = {"jsonrpc": "2.0", "id": req["id"]}
             response.update({"error": err} if err else {"result": result})
-        except (ValueError, AttributeError, TypeError):
+        except (ValueError, AttributeError, TypeError, RecursionError):
             response = {"jsonrpc": "2.0", "id": req.get("id") if isinstance(req, dict) else None,
                         "error": {"code": -32600, "message": "Invalid request"}}
         print(json.dumps(response, ensure_ascii=False), flush=True)

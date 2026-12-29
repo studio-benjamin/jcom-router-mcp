@@ -1,6 +1,9 @@
+import io
 import json
-from unittest.mock import Mock
+import os
+from unittest.mock import Mock, patch
 
+import ddns
 from existing_change import ChangeSession
 from inventory import coverage, read_panel
 from test_existing_change import MockRouterCase, MCP, ENABLE, ROUTER, approval, call, preview
@@ -106,4 +109,126 @@ class Tests(MockRouterCase):
         self.assertFalse(result["write_response_received"])
         self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(self.calls.count(("GET", PATH)), 3)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_toggle_timeout_matching_readback_is_uncertain(self):
+        self.fail_write = True
+        self.after[PATH] = dict(DATA, active=True)
+        result = json.loads(self.apply(ON)["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
+        self.assertEqual(len(self.writes), 1)
+
+
+@patch.dict(os.environ, JCOM_DDNS_HOSTNAME="new-label.example")
+class HostnameTests(MockRouterCase):
+    change = {"kind": ddns.HOSTNAME}
+    flags = [ENABLE, "--enable-device-action", ddns.HOSTNAME]
+
+    def setUp(self):
+        super().setUp()
+        self.about = self.data["/gateway/about"]
+        self.about["serialNo"] = "private-label"
+        self.data[PATH] = dict(DATA, active=True)
+        self.new = dict(PROFILE, hostname="new-label.example")
+        self.after[PATH] = dict(self.data[PATH], configuration=self.new)
+
+    def perform(self, **fields):
+        first, last, replay = self.launch(MCP + self.flags, call("preview_router_setting", dict(self.change, **fields)),
+                                          approval(), approval())
+        self.assertTrue(replay["isError"])
+        for value in ("private-label", "new-label"):
+            self.assertNotIn(value, str((first, last, replay)))
+        return first, last
+
+    def test_mcp_preserves_form(self):
+        first, last = self.perform()
+        self.assertEqual(json.loads(first["content"][0]["text"])["expires_in_seconds"], 30)
+        self.assertIn("applied_readback_verified", str(last))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+        self.assertIn(ddns.HOSTNAME, coverage(screen="DDNS")["screens"]["DDNS"]["experimental_change"])
+
+    def test_no_secrets_in_plan(self):
+        session = ChangeSession(device_action=ddns.HOSTNAME)
+        result = session.evaluate(Mock(return_value=self.data[PATH]), self.change, "2.1.5",
+                                  username="user", about=self.about)
+        for value in ("private-label", "new-label"):
+            self.assertNotIn(value, repr((result, session.pending[2], vars(session.pending[3]))))
+        self.assertEqual(session.pending[3].body, {})
+
+    def test_cli_gates(self):
+        args = ["apply-setting", ddns.HOSTNAME, *ROUTER]
+        for flags in ([], self.flags, ["--confirm"], [*self.flags, "--http", "--confirm"],
+                      [ENABLE, "--confirm", "--enable-device-action", "export_router_log"]):
+            self.launch(args + flags)
+        self.assertFalse(self.writes)
+        code, result = self.launch(args + self.flags + ["--confirm"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("new-label", str(result))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=self.new))])
+
+    def test_no_remote_value_or_inactive_profile(self):
+        self.assertTrue(self.perform(hostname="bad.example")[0]["isError"])
+        self.data[PATH] = DATA
+        self.assertTrue(self.perform()[0]["isError"])
+        self.data[PATH] = dict(DATA, active=True, configuration=dict(PROFILE, password="********"))
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_invalid_and_unchanged(self):
+        for name in ("", "a"*33, "bad..host", ".host", "host-", "a.-b", "bad/name", "1.2.3.4", "a\n"):
+            os.environ["JCOM_DDNS_HOSTNAME"] = name
+            self.assertTrue(self.perform()[0]["isError"])
+        os.environ["JCOM_DDNS_HOSTNAME"] = PROFILE["hostname"].upper()
+        self.assertIn("already_configured", str(self.perform()[0]))
+        self.assertFalse(self.writes)
+
+    def test_token_provider_single_label(self):
+        config = dict(PROFILE, currentProvider=2, hostname="private-label", username="", password="", token="private-label")
+        self.data[PATH] = dict(DATA, active=True, configuration=config, supportingProvider=DATA["supportingProvider"] * 3)
+        self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+        os.environ["JCOM_DDNS_HOSTNAME"] = "new-label"
+        updated = dict(config, hostname="new-label")
+        self.after[PATH] = dict(self.data[PATH], configuration=updated)
+        self.assertIn("applied_readback_verified", str(self.perform()[1]))
+        self.assertEqual(self.writes, [("PUT", PATH, dict(active=True, configuration=updated))])
+
+    def test_local_drift(self):
+        original = self.transport
+        def transport(req, timeout):
+            response = original(req, timeout)
+            if req.full_url.endswith(PATH) and self.calls.count(("GET", PATH)) == 2:
+                os.environ["JCOM_DDNS_HOSTNAME"] = "other.example"
+            return response
+        self.transport = transport
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_timeout_no_retry(self):
+        self.fail_write = True
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.calls.count(("GET", PATH)), 3)
+
+    def test_credential_drift_after(self):
+        self.after[PATH]["configuration"] = dict(self.new, password="changed")
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
+
+    def test_rejected_put_with_matching_readback(self):
+        original = self.transport
+
+        def reject(req, timeout):
+            response = original(req, timeout)
+            if req.get_method() == "PUT":
+                return io.BytesIO(b'{"success":false}')
+            return response
+
+        self.transport = reject
+        result = json.loads(self.perform()[1]["content"][0]["text"])
+        self.assertTrue(result["settings_match"])
+        self.assertIsNone(result["changes_applied"])
+        self.assertEqual(result["status"], "write_outcome_uncertain")
         self.assertEqual(len(self.writes), 1)

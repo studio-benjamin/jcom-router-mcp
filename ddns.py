@@ -1,8 +1,12 @@
 """Existing DDNS profile only. Never accept credentials from CLI or MCP."""
+import os
+import re
+
 from state_snapshot import snapshot
 
 READ = "ddns_get"
 KIND = "set_ddns_active"
+HOSTNAME = "set_ddns_hostname"
 STATUS = ("disconnected", "normal", "failed", "error", "duplicate_host", "unknown_host",
           "incorrect_user", "other")
 FIELDS = {"currentProvider", "hostname", "password", "token", "username"}
@@ -64,3 +68,60 @@ def preview(request, path, change, capture):
 
 def verify(data, expected):
     return snapshot(_state(data)) == expected
+
+
+def _hostname(provider):
+    value = os.environ.get("JCOM_DDNS_HOSTNAME", "")
+    labels = value.split(".")
+    if (not 1 <= len(value) <= 32 or not re.search("[A-Za-z]", value)
+            or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", label)
+                   for label in labels)
+            or (provider in (2, 3) and len(labels) != 1)):
+        raise ValueError("JCOM_DDNS_HOSTNAME にサービスに対応するホスト名を設定してください。")
+    return value
+
+
+def preview_hostname(request, path, capture):
+    data = request(path, auth=True)
+    state = _state(data)
+    if not state["active"]:
+        raise ValueError("有効な既存DDNS設定だけが対象です。")
+    profile = state["configuration"]
+    name = _hostname(profile["currentProvider"])
+    changed = name.casefold() != profile["hostname"].casefold()
+    proposed = dict(profile, hostname=name)
+    if capture is not None:
+        # Never put either the hostname or the credentials in the approval plan.
+        capture.update(endpoint=path, method="PUT", read_path=path, original=snapshot(state),
+                       expected=snapshot(dict(state, configuration=proposed)),
+                       ddns_payload={"active": True, "configuration": proposed})
+    return dict(kind=HOSTNAME, before=describe(data), after_proposed={"active": True, "hostname_changed": changed},
+                status="preview_only" if changed else "already_configured",
+                changes_applied=False, can_apply=False, write_attempted=False, write_verified_on_device=False,
+                warnings=["登録済みの外部DDNSサービスにIPアドレスが通知され、旧ホスト名での接続が切れる場合があります。",
+                          "登録先と新しい名前をローカルで確認してください。既存の認証項目もルーターに送信します。"])
+
+
+def execute(request, plan, result, body):
+    result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
+                  write_response_received=False, settings_match=None)
+    accepted = False
+    try:
+        reply = request(plan.path, body, auth=True, method="PUT")
+        result["write_response_received"] = True
+        accepted = (isinstance(reply, dict) and "error" not in reply and not reply.get("errors")
+                    and reply.get("success", True) is True)
+    except RuntimeError:
+        pass
+    try:
+        actual = request(plan.read_path, auth=True)
+        result["settings_match"] = verify(actual, plan.expected)
+        result["connection_status_after"] = describe(actual)["connection_status"]
+    except (RuntimeError, ValueError, RecursionError):
+        pass
+    if accepted and result["settings_match"]:
+        result.update(status="applied_readback_verified", changes_applied=True)
+    else:
+        result["warnings"].append("結果不明です。再送せず管理画面で確認してください。")
+    result["warnings"].append("設定の照合結果は、外部サービスへの接続やDNS更新の成功を保証しません。")
+    return result

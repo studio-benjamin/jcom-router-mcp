@@ -266,6 +266,8 @@ class ChangeSession:
             return ipv6_settings.execute(request, CATALOG, plan, result)
         if change["kind"] in wifi_restart.ACTIONS:
             return wifi_restart.execute(request, CATALOG, plan, result)
+        if change["kind"] == ddns.KIND:
+            return ddns.execute(request, plan, result, captured["body"])
         if change["kind"] == channel_usage.ACTION:
             return channel_usage.execute(request, plan, result)
         if change["kind"] in link_diagnostics.ACTIONS:
@@ -276,8 +278,6 @@ class ChangeSession:
             body = plan.body
             if change["kind"] == admin_language.CHANGE:
                 body = dict(body, id=username)
-            elif change["kind"] == ddns.KIND:
-                body = captured["body"]  # Freshly re-read and compared above.
             reply = request(plan.path, body, auth=True, method=plan.method)
             result["write_response_received"] = True
         except RuntimeError:
@@ -316,10 +316,6 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True)
             if change["kind"] in remote_rules.FIELDS:
                 verified = remote_rules.verify(actual, change["kind"], plan)
-            elif change["kind"] == ddns.KIND:
-                verified = ddns.verify(actual, plan.expected)
-                result["connection_status_after"] = ddns.describe(actual)["connection_status"]
-                result["warnings"].append("設定の照合結果は、外部サービスへの接続やDNS更新の成功を保証しません。")
             elif change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
             elif change["kind"] in ("set_guest_wifi", *supplemental_reads.DELETIONS, *ssid_access.FIELDS,

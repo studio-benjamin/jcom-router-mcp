@@ -44,6 +44,51 @@ class Tests(MockRouterCase):
         for suffix in ("delete", "update", "list_update"):
             self.assertEqual(ops["remote_access_allow_" + suffix], "experimental_change")
 
+    def check_source(self, address):
+        args = dict(screen="REMOTE_ACCESS", remote_source=address)
+        code, report = self.launch(["screen", "REMOTE_ACCESS", *ROUTER, "--remote-source", address])
+        self.assertEqual(code, 0)
+        reply, = self.launch(MCP, call("read_router_screen", args))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        for value in (address, RULE["startIP"], BODY["startIP"], BODY["endIP"]):
+            self.assertNotIn(value, str(report))
+            self.assertNotIn(value, str(self.calls))
+        self.assertFalse(self.writes)
+        return report
+
+    def test_source_check_inclusive_ranges_and_families(self):
+        v6 = dict(id=8, ipType=1, option=1, startIP="2001:db8::1", endIP="2001:db8::f")
+        self.data[PATH] = dict(TABLE, rules=[RULE, dict(BODY, id=5), v6])
+        for address, version, matches in ((RULE["startIP"], 4, [4]), (BODY["startIP"], 4, [5]),
+                                          (BODY["endIP"], 4, [5]), ("1.1.1.6", 4, []),
+                                          ("2001:0db8::a", 6, [8]), ("2001:db8::10", 6, [])):
+            self.calls.clear()
+            report = self.check_source(address)
+            check = report["panels"]["remote_access_allow_list_get"]["source_check"]
+            self.assertEqual(check, dict(ip_version=version, matching_rule_ids=matches,
+                                         allowed_by_list=bool(matches), external_reachability_tested=False))
+            self.assertFalse(report["panels"]["networkOption_get"]["remote_access"])
+            self.assertEqual(self.calls.count(("GET", PATH)), 2)
+            self.assertEqual(self.calls.count(("GET", NETWORK)), 2)
+
+    def test_allow_any_and_invalid_rules(self):
+        self.data[PATH] = dict(TABLE, active=True)
+        check = self.check_source("1.1.1.6")["panels"]["remote_access_allow_list_get"]["source_check"]
+        self.assertTrue(check["allowed_by_list"])
+        self.assertEqual(check["matching_rule_ids"], [])
+        self.data[PATH] = dict(TABLE, rules=[RULE, RULE])
+        report = self.check_source("1.1.1.6")
+        self.assertIn("remote_access_allow_list_get", report["unavailable"])
+        self.assertNotIn("source_check", str(report))
+
+    def test_invalid_source_before_login(self):
+        for value in (None, True, "localhost", "127.0.0.1", "1.1.1.0/24", "fe80::1%en0"):
+            reply, = self.launch(MCP, call("read_router_screen", dict(screen="REMOTE_ACCESS", remote_source=value)))
+            self.assertTrue(reply["isError"])
+        for screen in ("REPORTS", "HOMEPAGE"):
+            self.assertNotEqual(self.launch(["screen", screen, *ROUTER, "--remote-source", "1.1.1.1"])[0], 0)
+        self.assertFalse(self.calls or self.writes)
+
     def test_add_accepts_assigned_id_only(self):
         self.check_write(ADD, dict(TABLE, rules=[dict(BODY, id=7), RULE]), "POST", PATH, BODY)
 

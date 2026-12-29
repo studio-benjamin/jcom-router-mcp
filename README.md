@@ -1345,6 +1345,10 @@ python3 jcom_router.py preview-setting set_secure_management_port --router 192.1
 
 `screen REMOTE_ACCESS` またはMCPの `read_router_screen` に `{"screen":"REMOTE_ACCESS"}` を指定すると、許可元ルールの番号・IPバージョン・範囲指定の有無と登録上限を確認できます。`allow_any=true` は管理画面の「すべての接続を許可」を表します。リモート管理自体の有効状態は `networkOption_get.remote_access` で別に確認します。
 
+接続元のIPが一覧に含まれるかを調べるには、CLIで `python3 jcom_router.py screen REMOTE_ACCESS --router 192.168.1.1 --remote-source 192.0.2.25`、MCPで `read_router_screen` に `{"screen":"REMOTE_ACCESS","remote_source":"192.0.2.25"}` を指定します。アドレスは例です。IPv4またはIPv6を1件指定します。ホスト名やCIDRは指定できません。
+
+`panels.remote_access_allow_list_get.source_check` に、範囲の両端を含めて一致した全ルール番号 `matching_rule_ids` と、許可一覧上の判定 `allowed_by_list` を返します。全端末許可の場合は一致が0件でも真です。リモート管理が無効でも一覧だけを評価します。取得失敗やルール番号の重複時は `unavailable` を確認してください。指定IPは取得した一覧との照合にのみ使い、ルーターへの要求や結果には含めません。CLIの履歴やMCPの入力には残る場合があります。外部から接続できるかは検査しません。
+
 以下はリモート管理が無効な場合に限定しています。管理機能の有効化、ポート変更、全端末の許可は行いません。MCPでは `preview_router_setting` の `kind` として指定します。
 
 | kind | 引数と動作 |

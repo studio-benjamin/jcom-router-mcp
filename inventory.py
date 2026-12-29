@@ -529,6 +529,14 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
             elif screen == "HOMEPAGE" and operation == "devices_list" and "lan_ipv4" in options:
                 devices = request(CATALOG[operation]["path"], auth=True, allow_list=True)
                 panels[operation] = connected_devices.summarize_connections(devices)
+            elif operation == remote_rules.READ and "remote_source" in options:
+                try:
+                    if firmware != "2.1.5":
+                        raise ValueError
+                    table = request(CATALOG[operation]["path"], auth=True)
+                    panels[operation] = remote_rules.describe(table, remote_source=options["remote_source"])
+                except ValueError:
+                    unavailable.append(operation)
             elif screen == "DMZ" and operation == "dmz_get" and options:
                 current = options.get("current_destination")
                 panel = "dmz_current" if current else "dmz_target"

@@ -12,7 +12,7 @@ RESTRICT = "restrict_remote_access"
 FIELDS = {ADD: {"remote_start"}, EDIT: {"rule_id", "remote_start"}, DELETE: {"rule_id"}, RESTRICT: set()}
 
 
-def _ip(value):
+def source_address(value):
     try:
         if isinstance(value, str) and "%" not in value:
             addr = ip_address(value)
@@ -25,8 +25,8 @@ def _ip(value):
 
 
 def _interval(row):
-    first = _ip(row.get("startIP"))
-    last = first if row.get("endIP") == "" else _ip(row.get("endIP"))
+    first = source_address(row.get("startIP"))
+    last = first if row.get("endIP") == "" else source_address(row.get("endIP"))
     if (type(row.get("ipType")) is not int or row["ipType"] != int(first.version == 6)
             or type(row.get("option")) is not int or row["option"] != int(row["endIP"] != "")
             or first.version != last.version or last < first):
@@ -34,20 +34,29 @@ def _interval(row):
     return first, last
 
 
-def describe(table):
+def describe(table, *, remote_source=None):
     if (not isinstance(table, dict) or set(table) != {"active", "maxRules", "rules"}
             or type(table["active"]) is not bool or type(table["maxRules"]) is not int
             or not isinstance(table["rules"], list) or len(table["rules"]) > table["maxRules"]):
         raise ValueError("リモート管理の許可一覧を確認できません。")
+    source = source_address(remote_source) if remote_source is not None else None
+    matches = []
     rules, ids = [], set()
     for row in table["rules"]:
         if (not isinstance(row, dict) or set(row) != {"id", "ipType", "option", "startIP", "endIP"}
                 or type(row["id"]) is not int or row["id"] < 0 or row["id"] in ids):
             raise ValueError("リモート管理の許可ルールを一意に確認できません。")
         ids.add(row["id"])
-        first, _ = _interval(row)
+        first, last = _interval(row)
+        if source is not None and source.version == first.version and first <= source <= last:
+            matches.append(row["id"])
         rules.append({"rule_id": row["id"], "ip_version": first.version, "range": bool(row["option"])})
-    return {"allow_any": table["active"], "max_rules": table["maxRules"], "rules": rules}
+    result = {"allow_any": table["active"], "max_rules": table["maxRules"], "rules": rules}
+    if source is not None:
+        result["source_check"] = {"ip_version": source.version, "matching_rule_ids": matches,
+                                  "allowed_by_list": table["active"] or bool(matches),
+                                  "external_reachability_tested": False}
+    return result
 
 
 def read(request, catalog):
@@ -66,8 +75,8 @@ def read(request, catalog):
 
 
 def _body(change, others):
-    first = _ip(change["remote_start"])
-    last = _ip(change["remote_end"]) if "remote_end" in change else first
+    first = source_address(change["remote_start"])
+    last = source_address(change["remote_end"]) if "remote_end" in change else first
     if (first.version != last.version or last < first or not first.is_global or not last.is_global
             or int(last) - int(first) >= 256):
         raise ValueError("同じIPバージョンのグローバルアドレスを昇順で最大256個まで指定してください。")

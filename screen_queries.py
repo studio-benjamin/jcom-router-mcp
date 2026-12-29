@@ -1,4 +1,5 @@
 """Fixed status queries from the 2.1.5 UI. No file downloads or raw report data."""
+import remote_rules
 from audit import TARGET_SCREENS, ip_address
 from link_diagnostics import POLL_LIMIT
 from system_settings import PERIODS
@@ -35,6 +36,9 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "REMOTE_ACCESS" and isinstance(options, dict) and set(options) == {"remote_source"}:
+        remote_rules.source_address(options["remote_source"])
+        return
     if screen == "DMZ" and isinstance(options, dict) and set(options) == {"current_destination"}:
         if options["current_destination"] is not True:
             raise ValueError("現在のDMZ転送先の照合にはtrueを指定してください。")

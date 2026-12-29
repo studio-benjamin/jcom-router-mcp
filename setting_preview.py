@@ -7,6 +7,7 @@ import wireless
 import remote_rules
 import supplemental_reads
 import admin_language
+import ddns
 import ssid_access
 import wps
 import channel_usage
@@ -35,6 +36,7 @@ READS.update(dict.fromkeys(link_diagnostics.ACTIONS, "wan_get_one"))
 READS.update(dict.fromkeys(firmware_settings.FIELDS, "firmware_get"))
 READS.update({kind: spec[0] for kind, spec in supplemental_reads.DELETIONS.items()})
 READS.update(dict.fromkeys(remote_rules.FIELDS, remote_rules.READ))
+READS[ddns.KIND] = ddns.READ
 READS[admin_language.CHANGE] = admin_language.READ
 READS[dmz.KIND] = "dmz_get"
 READS.update(dict.fromkeys(network_options.SWITCHES, network_options.READ))
@@ -61,6 +63,8 @@ def preview_setting(request, change, firmware, *, capture=None, diagnostic_targe
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if kind == ddns.KIND:
+        return ddns.preview(request, CATALOG[ddns.READ]["path"], change, capture)
     if kind == admin_language.CHANGE:
         return admin_language.preview(request, change, username, capture)
     if isinstance(kind, str) and kind in link_diagnostics.ACTIONS:

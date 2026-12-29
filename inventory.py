@@ -6,6 +6,7 @@ from pathlib import Path
 
 import supplemental_reads
 import admin_language
+import ddns
 import gateway_usage
 import wireless
 import remote_rules
@@ -68,6 +69,13 @@ def read_panel(request, operation, *, firmware=None, username=None):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == ddns.READ:
+        try:
+            settings = ddns.describe(data)
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "rules", "settings": settings,
+                "changes_applied": False, "note": "ホスト名と認証情報は非表示です。"}
     if operation == remote_rules.READ:
         try:
             settings = remote_rules.describe(data)
@@ -228,7 +236,7 @@ def coverage(section=None, screen=None):
                 elif group == "service" and name in ("remote_access_allow_delete", "remote_access_allow_update",
                                                       "remote_access_allow_list_update"):
                     status = "experimental_change"
-                elif (group, name) in (("service", "networkOption_update"), ("service", "dmz_update"),
+                elif (group, name) in (("service", "networkOption_update"), ("service", "dmz_update"), ("service", "ddns_update"),
                                        ("gateway", "datetime_update"), ("service", "log_set_filter"),
                                        ("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "macclone_set"), ("network", "wan_change"), ("network", "wan_lan_ipv6_change"), ("network", "lan_update"), ("network", "frequency_update")):

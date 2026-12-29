@@ -14,6 +14,7 @@ import wireless
 import remote_rules
 import supplemental_reads
 import admin_language
+import ddns
 import ssid_access
 import wps
 import channel_usage
@@ -101,6 +102,9 @@ def _setting_plan(change, data):
     if kind in supplemental_reads.DELETIONS:
         return Plan(data["endpoint"], "DELETE", {}, data["read_path"], data["original"], data["expected"], [])
     path = CATALOG[READS[kind]]["path"]
+    if kind == ddns.KIND:
+        # Bind the full configuration via digests. Never retain the DDNS form in the ticket.
+        return Plan(path, "PUT", {"active": change["active"]}, path, data["original"], data["expected"], [])
     if kind == connected_devices.RENAME:
         return Plan(data["endpoint"], "PUT", data["body"], path, data["original"], data["expected"], [])
     if kind in firmware_settings.FIELDS:
@@ -224,7 +228,11 @@ class ChangeSession:
             return link_diagnostics.execute(request, plan, result)
         result.update(write_attempted=True, changes_applied=None, status="write_outcome_uncertain")
         try:
-            body = dict(plan.body, id=username) if change["kind"] == admin_language.CHANGE else plan.body
+            body = plan.body
+            if change["kind"] == admin_language.CHANGE:
+                body = dict(body, id=username)
+            elif change["kind"] == ddns.KIND:
+                body = captured["body"]  # Freshly re-read and compared above.
             request(plan.path, body, auth=True, method=plan.method)
             result["write_response_received"] = True
         except RuntimeError:
@@ -265,6 +273,10 @@ class ChangeSession:
                 actual = request(plan.read_path, auth=True)
             if change["kind"] in remote_rules.FIELDS:
                 verified = remote_rules.verify(actual, change["kind"], plan)
+            elif change["kind"] == ddns.KIND:
+                verified = ddns.verify(actual, plan.expected)
+                result["connection_status_after"] = ddns.describe(actual)["connection_status"]
+                result["warnings"].append("設定の照合結果は、外部サービスへの接続やDNS更新の成功を保証しません。")
             elif change["kind"] in system_settings.READS:
                 verified = _same(plan.expected, system_settings.settings(READS[change["kind"]], actual))
             elif change["kind"] in ("set_guest_wifi", *supplemental_reads.DELETIONS, *ssid_access.FIELDS,

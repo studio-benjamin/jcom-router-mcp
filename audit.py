@@ -55,6 +55,37 @@ def _target_rows(data, ip):
     return [row for row in data if ip_address(row) == ip]
 
 
+def _binding_key(row, id_field):
+    identifier, mac = row.get(id_field), row.get("macAddress")
+    if (type(identifier) is not int or identifier < 0 or not isinstance(mac, str)
+            or not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac)
+            or mac == "00:00:00:00:00:00" or int(mac[:2], 16) & 1):
+        return None
+    return identifier, mac.lower()
+
+
+def _binding_location(source, id_field, devices, reservations):
+    """Compare by both identifiers, without returning the peer address."""
+    if len(source) != 1:
+        return None
+    key = _binding_key(source[0], id_field)
+    if key is None:
+        return None
+    addresses = []
+    for rows, field in ((devices, "id"), (reservations, "deviceId")):
+        candidates = [r for r in rows if r.get(field) == key[0]
+                      or str(r.get("macAddress", "")).lower() == key[1]]
+        if len(candidates) != 1 or _binding_key(candidates[0], field) != key:
+            return None
+        row = candidates[0]
+        address = ip_address(row)
+        if (not address or sum(ip_address(r) == address for r in rows) != 1
+                or (field == "id" and row.get("connected") is not True)):
+            return None
+        addresses.append(address)
+    return "same_ip" if addresses[0] == addresses[1] else "different_ip"
+
+
 def target_summary(screen, values, ip):
     """Project only the selected IP. Missing or malformed tables are never empty matches."""
     operation = {"UPNP": "upnp_get", "PORT_FORWARDING": "portforwarding_list",
@@ -73,28 +104,23 @@ def target_summary(screen, values, ip):
     devices = values["devices_list"]
     lan = values["lan_get"]
     if (not isinstance(devices, list) or not all(_valid_object(d) for d in devices)
-            or not _valid_object(lan) or not isinstance(lan.get("ipv4"), dict)):
+            or not _valid_object(lan) or not _valid_object(lan.get("ipv4"))):
         raise ValueError("接続端末またはLANの設定を確認できません。")
     dhcp = lan["ipv4"].get("dhcp")
-    result["dhcp_active"] = truth(dhcp.get("active")) if isinstance(dhcp, dict) else None
+    result["dhcp_active"] = truth(dhcp.get("active")) if _valid_object(dhcp) else None
     result["reservation_active"] = truth(matches[0].get("active")) if len(matches) == 1 else None
     selected = [d for d in devices if ip_address(d) == ip]
     result["connected"] = truth(selected[0].get("connected")) if len(selected) == 1 else None
+    result["reserved_device_location"] = _binding_location(matches, "deviceId", devices, data)
+    result["connected_device_reservation"] = _binding_location(selected, "id", devices, data)
     result["device_matches_reservation"] = None
     if len(matches) == len(selected) == 1 and result["connected"]:
-        device, reservation = selected[0], matches[0]
-        mac, reserved = device.get("macAddress"), reservation.get("macAddress")
-        if (type(device.get("id")) is int and device["id"] >= 0
-                and type(reservation.get("deviceId")) is int and reservation["deviceId"] >= 0
-                and all(isinstance(v, str) and re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", v)
-                        for v in (mac, reserved))):
-            if mac.lower() != reserved.lower() or device["id"] != reservation["deviceId"]:
-                result["device_matches_reservation"] = False
-            elif (sum(d.get("id") == device["id"] or str(d.get("macAddress")).lower() == mac.lower()
-                      for d in devices) == 1
-                  and sum(r.get("deviceId") == device["id"] or str(r.get("macAddress")).lower() == mac.lower()
-                          for r in table["rules"]) == 1):
-                result["device_matches_reservation"] = True
+        client = _binding_key(selected[0], "id")
+        reserved = _binding_key(matches[0], "deviceId")
+        if client and reserved and client != reserved:
+            result["device_matches_reservation"] = False
+        elif result["reserved_device_location"] == "same_ip":
+            result["device_matches_reservation"] = True
     return result
 
 

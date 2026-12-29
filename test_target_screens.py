@@ -84,3 +84,53 @@ class Tests(MockRouterCase):
         report = read_screen(request, "UPNP", firmware="2.1.5", lan_ipv4=IP)
         self.assertEqual(report["unavailable"], ["upnp_get", "upnp_portmapping_get"])
         self.assertEqual(report["panels"], {})
+
+    def test_reservation_location_from_either_address(self):
+        path = "/gateway/devices"
+        self.data[path] = [dict(self.data[path][0], ipAddress=OTHER)]
+        old = self.target("RESERVED_IP")["panels"]["target_summary"]
+        self.assertEqual(old["reserved_device_location"], "different_ip")
+        self.assertIsNone(old["connected_device_reservation"])
+        self.assertIsNone(old["device_matches_reservation"])
+        code, report = self.launch(["screen", "RESERVED_IP", *ROUTER, "--target", OTHER])
+        self.assertEqual(code, 0)
+        for private in (IP, OTHER, self.data[path][0]["name"], RESERVATION["macAddress"]):
+            self.assertNotIn(private, str(report))
+        current = report["panels"]["target_summary"]
+        self.assertEqual(current["matching_rows"], 0)
+        self.assertEqual(current["connected_device_reservation"], "different_ip")
+        self.assertIsNone(current["reserved_device_location"])
+        for route in (R, path, "/network/lan"):
+            self.assertEqual(self.calls.count(("GET", route)), 2)
+        self.assertFalse(self.writes)
+
+    def test_reservation_location_same_ip(self):
+        report = self.target("RESERVED_IP")["panels"]["target_summary"]
+        self.assertEqual(report["reserved_device_location"], "same_ip")
+        self.assertEqual(report["connected_device_reservation"], "same_ip")
+
+    def test_reservation_location_unknown(self):
+        path = "/gateway/devices"
+        client = dict(self.data[path][0], ipAddress=OTHER)
+        for devices in ([dict(client, connected=False)], [dict(client, id=True)],
+                        [dict(client, macAddress="02:00:00:00:00:09")],
+                        [client, dict(client, id=23, ipAddress="192.168.1.45")],
+                        [client, dict(client, id=33, macAddress="02:00:00:00:00:10")],
+                        [dict(client, ipAddress="203.0.113.4")]):
+            self.data[path] = devices
+            report = self.target("RESERVED_IP")["panels"]["target_summary"]
+            self.assertIsNone(report["reserved_device_location"])
+        self.assertFalse(self.writes)
+
+    def test_duplicate_reservation_id_or_mac_is_not_a_match(self):
+        for extra in (dict(RESERVATION, deviceId=27, ipAddress=OTHER),
+                      dict(RESERVATION, macAddress="02:00:00:00:00:07", ipAddress=OTHER)):
+            self.data[R] = dict(active=True, rules=[RESERVATION, extra])
+            report = self.target("RESERVED_IP")["panels"]["target_summary"]
+            self.assertIsNone(report["connected_device_reservation"])
+            self.assertIsNone(report["reserved_device_location"])
+            self.assertIsNone(report["device_matches_reservation"])
+
+    def test_dhcp_error_is_not_enabled(self):
+        self.data["/network/lan"] = {"ipv4": {"dhcp": {"active": True, "success": False}}}
+        self.assertIsNone(self.target("RESERVED_IP")["panels"]["target_summary"]["dhcp_active"])

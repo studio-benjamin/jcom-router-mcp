@@ -259,6 +259,10 @@ CLIでは `python3 jcom_router.py screen PORT_FORWARDING --router 192.168.1.1 --
 
 `matching_rows` は無効な行も含みます。機能が無効な場合、転送行の `enabled` は偽です。`null` は判定不能を表します。一覧が取得できない場合や対象を判別できない行がある場合は `unavailable` を確認してください。外部からの到達性は検査しません。
 
+`RESERVED_IP` では、指定IPに予約された端末の現在地を `reserved_device_location`、指定IPで接続中の端末の予約先を `connected_device_reservation` で確認できます。端末IDとMACが両方の一覧で一意に一致し、接続中と確認できた場合に、指定IPと同じなら `same_ip`、異なれば `different_ip` を返します。重複や未接続などで照合できない場合は `null` です。相手側のIPは返しません。
+
+例えば、現在のIPを指定して `matching_rows` が0でも、`connected_device_reservation` が `different_ip` なら、その端末の予約行は別のIPにあります。予約の有効状態や次回の割り当てはこの判定だけでは分かりません。照会による設定変更はありません。
+
 ## ホームの使用率と稼働時間（実験機能・実機未検証）
 
 CLIは `python3 jcom_router.py screen HOMEPAGE --router 192.168.1.1`、MCPは `read_router_screen` に `{"screen":"HOMEPAGE"}` を指定します。2.1.5では機器情報を再利用し、CPUとメモリをそれぞれ1回GETします。

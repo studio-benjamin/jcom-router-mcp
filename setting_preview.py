@@ -3,12 +3,13 @@ import re
 
 from change_contract import FIRMWARE
 from inventory import CATALOG
+import alg
 import port_trigger
 from device_rules import DEVICE_READS, preview_device
 from docsis import frequency_mhz
 from parental import ACTIONS, CREATIONS, DAYS, TRUST_ACTIONS, preview_add, preview_managed, preview_trust
 
-READS = {**DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
+READS = {"set_alg": "alg_get", **DEVICE_READS, **ACTIONS, **CREATIONS, **TRUST_ACTIONS, "reboot_schedule": "reboot_schedule_get", "upnp": "upnp_get", "initial_frequency": "frequency_get"}
 
 
 READS.update(dict.fromkeys(port_trigger.OPERATIONS, port_trigger.READ))
@@ -22,6 +23,8 @@ def preview_setting(request, change, firmware, *, capture=None):
     if firmware != FIRMWARE:
         raise RuntimeError("対象はファームウェア2.1.5のみです。")
     kind = change.get("kind")
+    if kind == "set_alg":
+        return alg.preview(request, CATALOG[READS[kind]]["path"], change, capture)
     if isinstance(kind, str) and kind in port_trigger.OPERATIONS:
         return port_trigger.preview_trigger(request, CATALOG, change, capture)
     if isinstance(kind, str) and kind in DEVICE_READS:

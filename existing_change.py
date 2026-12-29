@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import secrets
 import time
+from typing import Union
 
 from change_contract import _mac, _same
 from inventory import CATALOG
@@ -17,10 +18,10 @@ from setting_preview import READS, preview_setting
 class Plan:
     path: str
     method: str
-    body: dict
+    body: Union[dict, list]
     read_path: str
-    original: dict
-    expected: dict
+    original: Union[dict, list]
+    expected: Union[dict, list]
     identity: list
 
 
@@ -63,6 +64,8 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind == "set_alg":
+        return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if kind in DEVICE_READS or kind in port_trigger.OPERATIONS:
         read_path = CATALOG["devices_list"]["path"] if kind == "wake_device" else path
         return Plan(data["endpoint"], data["method"], data["body"], read_path, data["original"],
@@ -161,8 +164,11 @@ class ChangeSession:
                 result["warnings"].append("送信結果は不明です。再送せず端末の状態を確認してください。")
             return result
         try:
-            actual = request(plan.read_path, auth=True)
-            if change["kind"] == "add_port_trigger" or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
+            is_alg = change["kind"] == "set_alg"
+            actual = request(plan.read_path, auth=True, allow_list=True) if is_alg else request(plan.read_path, auth=True)
+            if is_alg:
+                verified = _same(plan.expected, actual)
+            elif change["kind"] == "add_port_trigger" or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
                 verified = verify_add(plan.original, actual, "rules", plan.body)
             elif change["kind"] in CREATIONS:
                 key = TABLES[CREATIONS[change["kind"]]]

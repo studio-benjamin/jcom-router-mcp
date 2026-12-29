@@ -18,7 +18,7 @@
   "PORT_TRIGGERING": {"title": "ポートトリガー", "menus": ["A", "B"], "related_reads": ["porttriggering_list"], "remaining": "全体の有効切替・実機書込検証", "experimental_creation": "add_port_trigger", "experimental_change": ["edit_port_trigger", "set_port_trigger", "delete_port_trigger"]},
   "DMZ": {"title": "DMZ", "menus": ["A", "B"], "related_reads": ["dmz_get"], "remaining": "設定変更"},
   "WOL": {"title": "Wake-on-LAN", "menus": ["A"], "related_reads": ["wol_list"], "remaining": "実機での登録・起動検証", "experimental_creation": "add_wol", "experimental_change": ["delete_wol"], "experimental_action": "wake_device"},
-  "NETWORK": {"title": "ネットワーク詳細", "menus": ["A", "B"], "related_reads": ["networkOption_get", "alg_get", "physical_interfaces_get"], "remaining": "詳細設定変更"},
+  "NETWORK": {"title": "ネットワーク詳細", "menus": ["A", "B"], "related_reads": ["networkOption_get", "alg_get", "physical_interfaces_get"], "experimental_change": ["set_alg"], "remaining": "ALG以外の詳細設定変更・実機書込検証"},
   "MAC_PASSTHROUGH": {"title": "MACパススルー", "menus": ["B"], "related_reads": ["mac_passthrough_get"], "remaining": "全体の有効化・実機書込検証", "experimental_creation": "add_mac_passthrough", "experimental_change": ["replace_mac_passthrough", "delete_mac_passthrough"]},
   "CABLEMODEM": {"title": "ケーブルモデム", "menus": ["A", "B"], "related_reads": ["docsis_get", "docsis_channel_get", "docsis_initial_procedure_get"], "detail_tool": "read_docsis_signal", "remaining": "信号値の実機照合"},
   "MTA": {"title": "音声回線", "menus": ["A"], "related_reads": ["network_docsis_mta_get", "network_docsis_mta_line_get", "network_docsis_mta_proceduce_get"], "detail_tool": "read_mta_status", "remaining": "回線状態の実機照合"},

@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import alg
 import port_trigger
 from parental import TABLES, summarize_table
 from device_rules import DEVICE_READS, DEVICE_STATUS, describe
@@ -37,6 +38,13 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "alg_get":
+        try:
+            states = alg.describe(data)
+        except ValueError:
+            states = {"format_unavailable": True}
+        return {"operation": operation, "category": "rules", "settings": states, "changes_applied": False,
+                "note": "対応サービスの有効状態のみ表示します。"}
     if operation == port_trigger.READ:
         try:
             settings = port_trigger.describe(data)
@@ -104,7 +112,7 @@ def coverage(section=None, screen=None):
                     status = DEVICE_STATUS[name]
                 elif group == "service" and name in ("portforwarding_create", "reservedip_create", "porttriggering_create"):
                     status = "experimental_create"
-                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"),
+                elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"), ("service", "alg_update"),
                                        ("network", "frequency_update")):
                     status = "experimental_change"
                 elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):

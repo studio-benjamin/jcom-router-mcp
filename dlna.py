@@ -45,6 +45,7 @@ def preview(request, kind, capture):
 
 
 def execute(request, plan, result, payload):
+    """Send one media share form or DLNA scan and compare the full settings digest."""
     scan = result["kind"] == SCAN
     result.update(status="write_outcome_uncertain", write_attempted=True, changes_applied=None,
                   write_response_received=False, settings_match=None)
@@ -58,7 +59,7 @@ def execute(request, plan, result, payload):
     except RuntimeError:
         pass
     try:
-        result["settings_match"] = snapshot(_form(request(PATH, auth=True))) == plan.expected
+        result["settings_match"] = snapshot(request(plan.read_path, auth=True)) == plan.expected
     except (RuntimeError, ValueError, RecursionError):
         pass
     if accepted and result["settings_match"]:

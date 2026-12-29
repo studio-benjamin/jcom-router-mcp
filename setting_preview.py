@@ -17,6 +17,7 @@ import guest_delete
 import usb_eject
 import private_export
 import dlna
+import anonymous_sharing
 import operation_mode
 import device_actions
 import wan_connection
@@ -56,6 +57,7 @@ READS.update(dict.fromkeys(device_actions.ACTIONS, "about"))
 READS.update(dict.fromkeys(operation_mode.TARGETS, operation_mode.READ))
 READS.update(dict.fromkeys(wan_connection.ACTIONS, "wan_get"))
 READS.update(dict.fromkeys(dlna.ACTIONS, dlna.READ))
+READS.update({kind: service + "_get" for kind, (service, _) in anonymous_sharing.ACTIONS.items()})
 READS[private_export.LOG] = "log_get"
 READS[usb_eject.KIND] = usb_eject.READ
 READS[guest_delete.KIND] = "interface_get"

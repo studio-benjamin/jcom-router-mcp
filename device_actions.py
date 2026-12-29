@@ -8,12 +8,13 @@ import usb_eject
 import private_export
 import device_upload
 import dlna
+import anonymous_sharing
 import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, private_export.LOG, private_export.BACKUP)
+NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, *anonymous_sharing.ACTIONS, private_export.LOG, private_export.BACKUP)
 ACTIONS = (*NO_ARGUMENTS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -51,6 +52,8 @@ def preview(request, catalog, change, about, username, capture, selected_file=No
         return device_upload.preview(kind, selected_file, device, capture)
     if kind in private_export.PATHS:
         return private_export.preview(request, catalog, change, capture)
+    if kind in anonymous_sharing.ACTIONS:
+        return anonymous_sharing.preview(request, kind, capture)
     if kind in dlna.ACTIONS:
         return dlna.preview(request, kind, capture)
     if kind in operation_mode.TARGETS:
@@ -80,6 +83,8 @@ def execute(request, catalog, plan, result, captured, fetch=None):
         return usb_eject.execute(request, plan, result, captured["usb_payload"])
     if result["kind"] == firewall.DELETE:
         return firewall.execute_delete(request, plan, result)
+    if result["kind"] in anonymous_sharing.ACTIONS:
+        return dlna.execute(request, plan, result, captured["share_payload"])
     if result["kind"] in dlna.ACTIONS:
         return dlna.execute(request, plan, result, captured["dlna_payload"])
     if result["kind"] == guest_delete.KIND:

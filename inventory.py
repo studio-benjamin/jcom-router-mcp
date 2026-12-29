@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import anonymous_sharing
 import supplemental_reads
 import admin_language
 import ddns
@@ -236,7 +237,7 @@ def coverage(section=None, screen=None):
                     status = "experimental_read"
                 elif (group, name) in (("network", "wan_get_one"), ("network", "macclone_get"), ("service", "diagnostics_routehops")):
                     status = "experimental_read"
-                elif group == "mediashare" and name == "dlna_update":
+                elif group == "mediashare" and name in ("dlna_update", *anonymous_sharing.UPDATES):
                     status = "experimental_change"
                 elif group == "mediashare" and name in ("dlna_scan", "usb_remove"):
                     status = "experimental_action"

@@ -43,6 +43,7 @@ class Tests(MockRouterCase):
 
     def test_rule_capacity_and_delete_guards(self):
         self.data["/wifi/1/ssid"] = []
+        self.data.update({"/wifi/0/radio": dict(active=True), "/wifi/1/radio": dict(active=True)})
         self.data[PATH + "/1"] = dict(GUEST, security={"type": "WPA2-PSK"})
         args = dict(screen="GUESTWIRELESS", interface_id=0, ssid_index=1)
         for active, rules, count, protected in ((True, [FIRST], None, True),

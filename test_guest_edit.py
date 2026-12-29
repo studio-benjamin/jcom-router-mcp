@@ -234,6 +234,7 @@ class ActiveGuestTests(MockRouterCase):
     def setUp(self):
         super().setUp()
         self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data["/wifi/0/radio"] = dict(active=True)
         self.row = dict(ROW, active=True)
         self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN], THIRD: [MAIN], TARGET: self.row, ACL: EMPTY})
         self.change = dict(RENAME, kind="restrict_active_guest_to_internet")
@@ -245,6 +246,25 @@ class ActiveGuestTests(MockRouterCase):
         self.assertNotIn("private-label", json.dumps(replies))
         self.assertTrue(replies[2]["isError"])
         return replies[:2]
+
+    def test_active_guest_rejects_unavailable_band(self):
+        for radio in (dict(active=False), dict(active=True, olsWifi={"airMode": 3}),
+                      dict(active=True, olsWifi={"airMode": True}), dict(active=True, failure=True)):
+            self.data["/wifi/0/radio"] = radio
+            self.assertTrue(self.perform()[0]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_active_guest_radio_changed_before_write(self):
+        self.stale["/wifi/0/radio"] = dict(active=True, olsWifi={"airMode": 4})
+        self.assertTrue(self.perform()[1]["isError"])
+        self.assertFalse(self.writes)
+
+    def test_active_guest_radio_changed_after_write(self):
+        expected = dict(self.row, APIsolate=True, internetOnly=True)
+        self.after.update({PATH: [MAIN, expected], TARGET: expected,
+                           "/wifi/0/radio": dict(active=True, olsWifi={"airMode": 2})})
+        self.assertIn("write_outcome_uncertain", str(self.perform()[1]))
+        self.assertEqual(len(self.writes), 1)
 
     def test_internet_only_and_isolation(self):
         expected = dict(self.row, APIsolate=True, internetOnly=True)
@@ -349,6 +369,7 @@ class GuestIsolationOffTests(MockRouterCase):
         super().setUp()
         self.change = dict(RENAME, kind=self.kind)
         self.data["/gateway/about"]["serialNo"] = "private-label"
+        self.data["/wifi/0/radio"] = dict(active=True)
         self.row = dict(ROW, active=True, APIsolate=True, webUIAccess=False, internetOnly=self.internet_only)
         self.data.update({"/wifi": BANDS, PATH: [MAIN, self.row], OTHER: [MAIN],
                           THIRD: [MAIN], TARGET: self.row, ACL: EMPTY})

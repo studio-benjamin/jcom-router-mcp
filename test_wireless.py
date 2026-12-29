@@ -19,6 +19,7 @@ class Tests(MockRouterCase):
         self.data["/wifi/0/radio"] = dict(active=True)
         self.data[PATH] = [MAIN, GUEST]
         self.data["/wifi/1/ssid"] = [MAIN]
+        self.data["/wifi/1/radio"] = dict(active=True, olsWifi={"airMode": 2}, name="private-label")
 
     def perform(self, change=CHANGE):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
@@ -36,7 +37,21 @@ class Tests(MockRouterCase):
         first, second = report["panels"]["ssid_list_all"]
         self.assertEqual(first["guests"], [dict(active=False, ssid_index=1, security="WPA2-PSK")])
         self.assertEqual(second["guests"], [])
+        self.assertEqual(first["radio"], dict(active=True))
+        self.assertEqual(second["radio"], dict(active=True, air_mode=2, wlan_restricted=True))
+        self.assertNotIn("private-label", str(report))
+        self.assertNotIn(("GET", "/wifi/2/radio"), self.calls)
         self.assertNotIn(("GET", "/wifi/2/ssid"), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_cli_guest_list_survives_failed_radio(self):
+        self.data["/wifi/0/radio"] = dict(active=True, errorCode=1)
+        _, report = self.launch(["screen", "GUESTWIRELESS", *ROUTER])
+        first, second = report["panels"]["ssid_list_all"]
+        self.assertNotIn("radio", first)
+        self.assertEqual(first["guests"][0]["ssid_index"], 1)
+        self.assertTrue(second["radio"]["wlan_restricted"])
+        self.assertIn("radio_get[0]", report["unavailable"])
         self.assertFalse(self.writes)
 
     def selected_guest(self, index=1):

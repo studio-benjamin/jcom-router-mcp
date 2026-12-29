@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from guest_delete import _check, _lists, checked_guest
 from state_snapshot import snapshot
-from wireless import protected_review, profile_switch, review_only
+from wireless import guest_radio_identity, protected_review, profile_switch, review_only
 
 INTERNET_ONLY = "set_guest_internet_only"
 FLAGS = {"set_guest_hidden": "hiddenSSID", "set_guest_isolation": "APIsolate", INTERNET_ONLY: "internetOnly"}
@@ -93,6 +93,7 @@ def preview(request, path, change, capture):
         if kind in RELEASE:
             warning = "ゲスト端末からLAN内の機器や他の端末への通信範囲が広がる可能性があります。"
         return review_only(kind, before, after, row["security"]["type"], warning)
+    radio = guest_radio_identity(request, bands, interface) if live else None
     if live:
         warning += "接続中の端末や管理画面との通信が途切れる可能性があります。別の管理経路を確保してください。認証なしの状態は変わりません。"
     else:
@@ -103,8 +104,8 @@ def preview(request, path, change, capture):
         expected_row = expected[interface][lists[interface].index(summary)]
         expected_row.update({field: v for field, v in edits.items() if field in summary})
         capture.update(endpoint=endpoint, method="PUT", read_path=path, guest_payload=body,
-                       original=snapshot([bands, lists, row, acl]),
-                       expected=snapshot([bands, expected, body, acl]))
+                       original=snapshot([bands, lists, row, acl, radio]),
+                       expected=snapshot([bands, expected, body, acl, radio]))
     return dict(kind=kind, status="preview_only", can_apply=False, write_attempted=False,
                 write_verified_on_device=False, changes_applied=False,
                 before=before, after_proposed=after, warnings=[warning])
@@ -125,7 +126,9 @@ def execute(request, plan, result, body):
         bands, lists = _lists(request, plan.read_path, all_bands=result["kind"] in ALL_BANDS)
         detail = request(plan.path, auth=True)
         acl = request(plan.path + "/accessControl", auth=True)
-        result["settings_match"] = snapshot([bands, lists, detail, acl]) == plan.expected
+        before = result["before"]
+        radio = guest_radio_identity(request, bands, before["interface_id"]) if before["active"] else None
+        result["settings_match"] = snapshot([bands, lists, detail, acl, radio]) == plan.expected
     except (RuntimeError, ValueError, RecursionError):
         pass
     if accepted and result["settings_match"]:

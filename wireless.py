@@ -446,6 +446,11 @@ def read_details(request, screen, bands, unavailable, *, steering=None):
         try:
             if screen == "GUESTWIRELESS":
                 value = {"guests": guests(request(base + "/ssid", auth=True, allow_list=True))}
+                try:
+                    radio = request(base + "/radio", auth=True)
+                    value["radio"] = dict(_state(radio), **air_mode_summary(radio, band))
+                except (ValueError, RuntimeError):
+                    unavailable.append(f"radio_get[{index}]")
             elif screen == "PRIMARYWIRELESS":
                 detail = request(base + "/ssid/0", auth=True)
                 value = primary_summary(detail)
@@ -461,13 +466,13 @@ def read_details(request, screen, bands, unavailable, *, steering=None):
     return details
 
 
-def guest_activation_identity(request, bands, interface):
+def guest_radio_identity(request, bands, interface):
     if interface >= len(bands) or bands[interface] != ("2.4g", "5g")[interface]:
         raise ValueError("ゲストの対象帯域を照合できません。")
     radio = request(f"/wifi/{interface}/radio", auth=True)
     if (not _state(radio)["active"]
             or air_mode_summary(radio, bands[interface]).get("wlan_restricted", False) is not False):
-        raise ValueError("対象帯域の無線が無効、制限中、または状態不明のためゲストを有効化できません。")
+        raise ValueError("対象帯域の無線が無効、制限中、または状態不明のためゲストを有効化・編集できません。")
     return [snapshot([bands, radio])]
 
 
@@ -491,7 +496,7 @@ def preview(request, path, change, capture):
         raise ValueError("対応するWPA2/WPA3の認証方式を確認できないため有効化できません。")
     identity = bands
     if active and not before["active"]:
-        identity = guest_activation_identity(request, bands, interface)
+        identity = guest_radio_identity(request, bands, interface)
     if capture is not None:
         expected = deepcopy(rows)
         next(r for r in expected if r["index"] == index)["active"] = active

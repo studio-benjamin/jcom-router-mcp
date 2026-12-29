@@ -228,6 +228,11 @@ class ChangeSession:
         self.device_action = device_action
         self.pending = None
 
+    def remember(self, result, change, comparison, ttl):
+        ticket = secrets.token_hex(16)
+        self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(comparison))
+        return dict(result, preview_id=ticket, expires_in_seconds=ttl)
+
     def consume(self, preview_id=None, confirm=False, **extra):
         pending, self.pending = self.pending, None
         if (extra or confirm is not True or not pending or not isinstance(preview_id, str)
@@ -255,12 +260,10 @@ class ChangeSession:
         # payload on approval and compare the digest before using that fresh plan.
         comparison = state_snapshot(vars(plan)) if snapshot is not None else plan
         if approved is None:
-            ticket = secrets.token_hex(16)
             ttl = result["before"]["seconds_remaining"] if change["kind"] == wps.CANCEL else 300
             if change["kind"] in (link_diagnostics.STOP, *wifi_restart.ACTIONS, *device_actions.ACTIONS):
                 ttl = 30
-            self.pending = (ticket, time.monotonic() + ttl, deepcopy(change), deepcopy(comparison))
-            return dict(result, preview_id=ticket, expires_in_seconds=ttl)
+            return self.remember(result, change, comparison, ttl)
         old, deadline = approved
         unchanged = (_same(old, comparison) if snapshot is not None
                      else _same(vars(old), vars(comparison)))

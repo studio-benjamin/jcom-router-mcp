@@ -165,7 +165,12 @@ class IGD:
                     enabled=enabled in ("1", "true"), targets_this_host=client == self.local,
                     reported_lease_seconds=int(lease), reports_permanent=int(lease) == 0)
 
-    def add_mapping(self, port, protocol, internal_port, seconds):
+    @staticmethod
+    def _check_deadline(deadline):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("期限付き転送の確認期限が切れました。")
+
+    def add_mapping(self, port, protocol, internal_port, seconds, *, deadline=None):
         if type(seconds) is not int or not 60 <= seconds <= 3600:
             raise ValueError("期限は60〜3600秒に限定しています。")
         if self.get(port,protocol) is not None:
@@ -173,6 +178,7 @@ class IGD:
         args = self.fields(port,protocol)
         args.update({"NewInternalPort":internal_port,"NewInternalClient":self.local,"NewEnabled":1,
                      "NewPortMappingDescription":f"jcom-router-mcp-{protocol}-{port}","NewLeaseDuration":seconds})
+        self._check_deadline(deadline)
         current = self._send_and_read("AddPortMapping", args, port, protocol)
         if (not current["mapping_exists"] or not current["targets_this_host"]
                 or current["internal_port"] != internal_port or not current["matches_tool_label"]):
@@ -214,7 +220,7 @@ class IGD:
                 or not current["matches_tool_label"] or current["internal_port"] < 1024):
             raise RuntimeError("転送先または当ツールの識別名を確認できないため、削除しません。")
 
-    def remove_own_mapping(self, port, protocol, *, expected=None):
+    def remove_own_mapping(self, port, protocol, *, expected=None, deadline=None):
         current = self.inspect_mapping(port, protocol)
         if not current["mapping_exists"] and expected is None:
             return {"changes_applied": False, "mapping_exists": False}
@@ -223,5 +229,6 @@ class IGD:
             lease = current["reported_lease_seconds"]
             if lease > expected["reported_lease_seconds"] or current != dict(expected, reported_lease_seconds=lease):
                 raise RuntimeError("確認後に転送内容が変わったため、削除しません。")
+        self._check_deadline(deadline)
         self._delete_and_check(port, protocol)
         return {"changes_applied": True, "mapping_exists": False, "verified": True}

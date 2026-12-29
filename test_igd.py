@@ -93,7 +93,7 @@ class Tests(unittest.TestCase):
             x.send.assert_called_once()
 
     def test_protected_calls(self):
-        with self.assertRaises(ValueError): apply_temporary(None,port=55000,protocol="UDP",internal_port=55000,seconds=300,confirm=False)
+        with self.assertRaises(ValueError): apply_temporary(None, {}, {}, None, confirm=False)
         with self.assertRaises(RuntimeError): parse(b"<!DOCTYPE lol [ <!ENTITY d 'bad'> ]><doc>&d;</doc>")
 
 if __name__=="__main__":

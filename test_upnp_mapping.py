@@ -4,7 +4,7 @@ from unittest.mock import patch
 from xml.etree.ElementTree import fromstring
 
 from igd import ENV, SERVICES, Fault
-from test_existing_change import MockRouterCase, MCP, ROUTER, call
+from test_existing_change import MockRouterCase, MCP, ROUTER, TICKET, call
 
 CLI = ["upnp-mapping", *ROUTER, "--protocol", "TCP", "--port", "55000"]
 ARGS = {"port": 55000, "protocol": "TCP"}
@@ -168,13 +168,69 @@ class TemporaryTests(MockRouterCase):
         self.discovery.assert_not_called()
 
     def test_mcp_add_uses_same_admin_gate(self):
-        msg = call("apply_temporary_port_forward", dict(ARGS, internal_port=5000, seconds=300, confirm=True))
-        self.send.side_effect = [Fault(714), ack("AddPortMapping"), own()]
+        change = dict(ARGS, operation="add", internal_port=5000, seconds=300)
+        preview = call("preview_upnp_change", change)
+        msg = call("apply_temporary_port_forward", dict(preview_id=TICKET, confirm=True))
+        self.send.side_effect = [Fault(714), Fault(714), ack("AddPortMapping"), own()]
         self.assertTrue(self.launch(MCP + FLAGS[:1] + ["--http"], msg)[0]["isError"])
         self.assertFalse(self.calls)
-        result, = self.launch(MCP + FLAGS[:1], msg)
+        first, result, replay = self.launch(MCP + FLAGS[:1], preview, msg, msg)
+        self.assertEqual(json.loads(first["content"][0]["text"])["preview_id"], TICKET)
         self.assertTrue(json.loads(result["content"][0]["text"])["verified"])
+        self.assertTrue(replay["isError"])
         self.assertEqual(self.actions().count("AddPortMapping"), 1)
+
+    def test_mcp_preview_without_opt_in_matches_cli(self):
+        self.send.side_effect = [own(), own()]
+        _, cli = self.launch(["preview-upnp", *REMOVE[1:]])
+        msg = call("preview_upnp_change", dict(ARGS, operation="remove"))
+        result, = self.launch(MCP, msg)
+        self.assertEqual(json.loads(result["content"][0]["text"]), cli)
+        self.assertNotIn("preview_id", str(result))
+        self.assertFalse(self.calls)
+
+    def test_mcp_remove_and_stale_target(self):
+        preview = call("preview_upnp_change", dict(ARGS, operation="remove"))
+        apply = call("remove_own_port_forward", dict(preview_id=TICKET, confirm=True))
+        self.send.side_effect = [own(), own("250"), own(), own("230"), ack("DeletePortMapping"), Fault(714)]
+        _, stale, _, result = self.launch(MCP + FLAGS[:1], preview, apply, preview, apply)
+        self.assertTrue(stale["isError"])
+        self.assertTrue(json.loads(result["content"][0]["text"])["verified"])
+        self.assertEqual(self.actions().count("DeletePortMapping"), 1)
+
+    def test_mcp_rejects_retarget_and_consumes_ticket(self):
+        preview = call("preview_upnp_change", dict(ARGS, operation="remove"))
+        valid = dict(preview_id=TICKET, confirm=True)
+        remove = call("remove_own_port_forward", valid)
+        for bad in (call("apply_temporary_port_forward", valid),
+                    call("remove_own_port_forward", dict(valid, port=55001)),
+                    call("remove_own_port_forward", dict(valid, confirm=1)),
+                    call("remove_own_port_forward", dict(valid, preview_id="x" * 32)),
+                    call("preview_upnp_change", dict(ARGS, operation="add"))):
+            self.send.side_effect = [own()]
+            _, error, replay = self.launch(MCP + FLAGS[:1], preview, bad, remove)
+            self.assertTrue(error["isError"] and replay["isError"])
+        self.assertFalse(self.calls)
+        self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"] * 5)
+
+    def test_mcp_gateway_changed(self):
+        self.discovery.side_effect = [("192.168.1.2", SERVICES[0], "mock"),
+                                      ("192.168.1.2", SERVICES[0], "other")]
+        self.send.side_effect = [own()]
+        preview = call("preview_upnp_change", dict(ARGS, operation="remove"))
+        apply = call("remove_own_port_forward", dict(preview_id=TICKET, confirm=True))
+        _, result = self.launch(MCP + FLAGS[:1], preview, apply)
+        self.assertTrue(result["isError"])
+        self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"])
+
+    def test_mcp_expiry_during_recheck(self):
+        self.send.side_effect = [own(), own("220")]
+        preview = call("preview_upnp_change", dict(ARGS, operation="remove"))
+        apply = call("remove_own_port_forward", dict(preview_id=TICKET, confirm=True))
+        with patch("existing_change.time.monotonic", side_effect=[0, 59, 60]):
+            _, result = self.launch(MCP + FLAGS[:1], preview, apply)
+        self.assertTrue(result["isError"])
+        self.assertEqual(self.actions(), ["GetSpecificPortMappingEntry"] * 2)
 
     def test_wrong_version_never_writes(self):
         self.data["/gateway/about"]["software"]["version"] = "other"

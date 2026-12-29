@@ -530,7 +530,19 @@ CONFIGURATION_READ["inputSchema"]["oneOf"] = [
      "maxProperties": 1},
 ]
 
+UPNP_PORT = dict(PORT, minimum=1024)
+UPNP_PREVIEW = tool("preview_upnp_change", "期限付きUPnP転送の追加・削除を比較。送信せず、変更許可時のみ使い切りIDを発行。",
+                    {"operation": {"enum": ["add", "remove"]}, "port": UPNP_PORT,
+                     "protocol": {"enum": ["TCP", "UDP"]}, "internal_port": UPNP_PORT,
+                     "seconds": {"type": "integer", "minimum": 60, "maximum": 3600}},
+                    ["operation", "port", "protocol"])
+UPNP_PREVIEW["inputSchema"]["oneOf"] = [
+    {"properties": {"operation": {"const": "add"}}, "required": ["internal_port", "seconds"]},
+    {"properties": {"operation": {"const": "remove"}}, "maxProperties": 3},
+]
+
 LIVE = (
+    UPNP_PREVIEW,
     tool("read_upnp_mapping", "UPnP転送を外部ポートとプロトコルで1件照会。期限と自端末宛かを表示。",
          {"port": PORT, "protocol": {"enum": ["TCP", "UDP"]}}, ["port", "protocol"]),
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
@@ -554,33 +566,6 @@ LIVE = (
           "max_devices":{"type":"integer","minimum":1,"maximum":100,"default":40}}),
     tool("get_router_capabilities", "Wi-Fi、メッシュ、DOCSIS、ファイアウォール、DDNS、UPnP等の応答と設定状況を要約。"),
 )
-
-WRITE = {"name":"apply_temporary_port_forward",
-         "description":"所有者の明示承認がある場合のみ。設定済みLANルーターに、このMCPを実行中の端末向けの期限付きUPnPルールを1件追加します。既存ルールを上書きしません。",
-         "inputSchema":{"type":"object","additionalProperties":False,
-           "properties":{"port":{"type":"integer","minimum":1024,"maximum":65535},
-                         "internal_port":{"type":"integer","minimum":1024,"maximum":65535},
-                         "protocol":{"enum":["TCP","UDP"]},
-                         "seconds":{"type":"integer","minimum":60,"maximum":3600},
-                         "confirm":{"const":True}},
-           "required":["port","internal_port","protocol","seconds","confirm"]},
-         "annotations":{"readOnlyHint":False,"destructiveHint":False,"idempotentHint":False,"openWorldHint":False}}
-
-REMOVE = {"name":"remove_own_port_forward",
-         "description":"この端末に当ツールが作った指定ポートのUPnPルールのみ削除して再読取。",
-         "inputSchema":{"type":"object","additionalProperties":False,
-           "properties":{"port":{"type":"integer","minimum":1024,"maximum":65535},
-                         "protocol":{"enum":["TCP","UDP"]},"confirm":{"const":True}},
-           "required":["port","protocol","confirm"]},
-         "annotations":{"readOnlyHint":False,"destructiveHint":True}}
-
-def apply_temporary(router, **args):
-    if set(args) != {"port","protocol","internal_port","seconds","confirm"} or args["confirm"] is not True:
-        raise ValueError("変更内容と所有者の承認を確認してください。")
-    p=plan(args["port"],args["protocol"],args["internal_port"])
-    if min(p["external_port"],p["internal_port"])<1024 or type(args["seconds"]) is not int or not 60<=args["seconds"]<=3600:
-        raise ValueError("ポートは1024〜65535、期限は60〜3600秒に限定しています。")
-    return IGD(router.gateway,router.opener).add_mapping(p["external_port"],p["protocol"],p["internal_port"],args["seconds"])
 
 STATIC_WRITE = {"name":"apply_router_creation",
     "description":"実験的・本番利用不可。所有者の明示承認後、2.1.5のIP予約/常設転送の新規1件だけ追加。再照合し、1回だけ送信後に読み戻す。実機書込未検証。",
@@ -609,6 +594,12 @@ EXISTING_WRITE = {
                     "required": ["preview_id", "confirm"]},
     "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
                     "openWorldHint": True}}
+
+
+WRITE = dict(EXISTING_WRITE, name="apply_temporary_port_forward",
+             description="preview_upnp_change の追加案を所有者が承認した場合だけ、実行端末宛ての転送を追加します。")
+REMOVE = dict(EXISTING_WRITE, name="remove_own_port_forward",
+              description="preview_upnp_change の削除案を所有者が承認した場合だけ、再照合して転送を削除します。")
 
 
 def apply_existing(router, session, username, password, **approval):
@@ -641,7 +632,7 @@ def router_coverage(section=None, screen=None, *, unverified_only=False, changes
          EXISTING_WRITE["name"], "--enable-experimental-changes"),
         (KINDS, "prepare", "apply", "prepare_router_change",
          STATIC_WRITE["name"], "--enable-experimental-creation"),
-        ((WRITE["name"], REMOVE["name"]), "preview-upnp", "apply-upnp", None, None, "--enable-temporary-forwarding"),
+        ((WRITE["name"], REMOVE["name"]), "preview-upnp", "apply-upnp", UPNP_PREVIEW["name"], None, "--enable-temporary-forwarding"),
     ):
         entries = []
         for kind in sorted(kinds):
@@ -711,7 +702,9 @@ def mcp(live=None, writers=None):
                     elif name in writers:
                         value = writers[name](**args)
                     elif live is not None and name in {t["name"] for t in LIVE}:
-                        if name == "read_upnp_mapping":
+                        if name == UPNP_PREVIEW["name"]:
+                            value = live(name, args)
+                        elif name == "read_upnp_mapping":
                             if set(args) != {"port", "protocol"}:
                                 raise ValueError("portとprotocolだけを指定してください。")
                             plan(**args)
@@ -763,34 +756,54 @@ def prompt_credentials():
     return username, password
 
 
-def temporary_cli(args):
-    adding = args.operation == "add"
-    port, protocol = args.port, args.protocol
-    plan(port, protocol, args.internal_port)
+def temporary_preview(router, change):
+    if change.get("operation") not in ("add", "remove"):
+        raise ValueError("転送の追加または削除を指定してください。")
+    fields = {"operation", "port", "protocol"}
+    if change["operation"] == "add":
+        fields.update(("internal_port", "seconds"))
+    if set(change) != fields:
+        raise ValueError("期限付き転送の引数を確認してください。")
+    adding = change["operation"] == "add"
+    port, protocol = change["port"], change["protocol"]
+    internal, seconds = change.get("internal_port"), change.get("seconds")
+    plan(port, protocol, internal)
     if port < 1024:
         raise ValueError("外部ポートは1024以上を指定してください。")
-    if adding:
-        if (args.internal_port is None or args.internal_port < 1024
-                or args.seconds is None or not 60 <= args.seconds <= 3600):
-            raise ValueError("内部ポートは1024〜65535、期限は60〜3600秒で指定してください。")
-    elif args.internal_port is not None or args.seconds is not None:
-        raise ValueError("削除では内部ポートと期限を指定できません。")
-    router = Router(args.router, https=True)
+    if adding and (internal is None or internal < 1024 or type(seconds) is not int or not 60 <= seconds <= 3600):
+        raise ValueError("内部ポートは1024〜65535、期限は60〜3600秒で指定してください。")
     igd = IGD(router.gateway, router.opener)
     before = igd.inspect_mapping(port, protocol)
     if adding and before["mapping_exists"]:
         raise ValueError("既存の転送を上書きできません。")
     if not adding:
         igd.check_removal(before)
-    preview = dict(operation=args.operation, before=before, status="preview_only",
+    preview = dict(operation=change["operation"], before=before, status="preview_only",
                    changes_applied=False, write_attempted=False, write_verified_on_device=False,
                    after_proposed=dict(mapping_exists=adding, external_port=port, protocol=protocol))
     if adding:
-        preview["after_proposed"].update(internal_port=args.internal_port, seconds=args.seconds,
+        preview["after_proposed"].update(internal_port=internal, seconds=seconds,
                                          targets_this_host=True)
         preview["warnings"] = ["実行端末のサービスを外部に公開します。期限が守られず無期限に残る可能性があります。"]
     else:
         preview["warnings"] = ["転送先と識別名の一致だけでは作成者を証明できません。転送中の通信が切れる可能性があります。"]
+    return preview, igd
+
+
+def apply_temporary(igd, change, before, deadline, *, confirm=False):
+    if confirm is not True:
+        raise ValueError("期限付き転送の変更には明示承認が必要です。")
+    if change["operation"] == "add":
+        return igd.add_mapping(change["port"], change["protocol"], change["internal_port"],
+                               change["seconds"], deadline=deadline)
+    return igd.remove_own_mapping(change["port"], change["protocol"], expected=before, deadline=deadline)
+
+
+def temporary_cli(args):
+    router = Router(args.router, https=True)
+    change = {key: getattr(args, key) for key in ("operation", "port", "protocol", "internal_port", "seconds")
+              if getattr(args, key) is not None}
+    preview, igd = temporary_preview(router, change)
     if not (args.command == "apply-upnp" and args.enable_temporary_forwarding and args.confirm):
         return preview
     username, password = prompt_credentials()
@@ -799,9 +812,7 @@ def temporary_cli(args):
     print("この差分を送信する場合のみ APPLY と入力してください。", file=sys.stderr)
     if input().strip() != "APPLY":
         raise ValueError("期限付き転送の変更を中止しました。")
-    if adding:
-        return igd.add_mapping(port, protocol, args.internal_port, args.seconds)
-    return igd.remove_own_mapping(port, protocol, expected=before)
+    return apply_temporary(igd, change, preview["before"], None, confirm=True)
 
 
 def main():
@@ -1014,7 +1025,17 @@ def main():
                 raise ValueError("実機MCPでは --router, --keychain-account, --keychain-service をすべて指定してください。")
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
+            temporary = ChangeSession() if args.enable_temporary_forwarding and not args.http else None
+
             def live(name, audit=None):
+                if name == UPNP_PREVIEW["name"]:
+                    if temporary:
+                        temporary.pending = None
+                    preview, igd = temporary_preview(router, audit)
+                    if not temporary:
+                        return preview
+                    identity = (igd.local, igd.service, igd.control)
+                    return temporary.remember(preview, audit, (identity, preview["before"]), 60)
                 if name == "read_upnp_mapping":
                     return IGD(router.gateway, router.opener).inspect_mapping(**audit)
                 if name == "read_router_screen" and audit.get("named_log"):
@@ -1038,25 +1059,21 @@ def main():
                     operation=audit.get("operation") if name=="read_router_configuration" else None,
                     change=audit if name in ("preview_router_change","prepare_router_change",RULE_PREVIEW["name"]) else None,
                     prepare_change=name=="prepare_router_change", rule_preview=name==RULE_PREVIEW["name"])
-            def write(**kw):
-                if kw.get("confirm") is not True:
-                    raise ValueError("期限付き転送の追加を明示承認してください。")
+            def approve_temporary(operation, /, **approval):
+                change, (identity, before), deadline = temporary.consume(**approval)
+                if change["operation"] != operation:
+                    raise ValueError("期限付き転送の操作がプレビューと一致しません。")
                 router.diagnostics(args.keychain_account, keychain_password(args.keychain_account, args.keychain_service),
                                    temporary=True)
-                return apply_temporary(router,**kw)
-            def remove(port=None,protocol=None,confirm=False,**extra):
-                if extra or confirm is not True:
-                    raise ValueError("指定ルールの削除を明示承認してください。")
-                p=plan(port,protocol)
-                if p["external_port"]<1024:
-                    raise ValueError("ポートは1024〜65535に限定しています。")
-                router.diagnostics(args.keychain_account, keychain_password(args.keychain_account, args.keychain_service),
-                                   temporary=True)
-                return IGD(router.gateway,router.opener).remove_own_mapping(port,protocol)
+                igd = IGD(router.gateway, router.opener)
+                if identity != (igd.local, igd.service, igd.control):
+                    raise ValueError("UPnPの接続先が変わったため、変更を中止しました。")
+                return apply_temporary(igd, change, before, deadline, confirm=True)
+
             writers={}
-            if args.enable_temporary_forwarding:
-                writers[WRITE["name"]]=write
-                writers[REMOVE["name"]]=remove
+            if temporary:
+                writers[WRITE["name"]] = lambda **kw: approve_temporary("add", **kw)
+                writers[REMOVE["name"]] = lambda **kw: approve_temporary("remove", **kw)
             if args.enable_experimental_creation:
                 def create(confirm=False, **change):
                     if confirm is not True:

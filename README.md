@@ -18,6 +18,7 @@
 | `preview_router_change` | IP予約・常設転送の差分、既存ルールとの重複、対象端末を実機と照合（変更なし） |
 | `get_router_status` | 機種、WAN側IPv4の種別、設定の登録件数を取得 |
 | `get_router_settings` | IP予約・ポート転送の有効状態、登録件数、上限を取得 |
+| `preview_upnp_change` | 期限付きUPnP転送の追加・削除の差分を照会。変更許可時は60秒間有効な使い切りIDを発行 |
 | `read_upnp_mapping` | 外部ポートとプロトコルでUPnP転送の有効状態・期限を照会 |
 | `audit_router_inventory` | 接続端末・IP予約・常設転送・UPnP転送を1件ずつ照合 |
 | `get_router_capabilities` | 接続機器・Wi-Fi・メッシュ・回線・セキュリティ等の設定状況を要約 |
@@ -1461,7 +1462,13 @@ python3 jcom_router.py preview-upnp remove --router 192.168.1.1 --protocol TCP -
 
 CLI・MCPとも変更にはHGJ310V4 2.1.5のHTTPS管理者認証が必要です。UPnP通信自体は暗号化されません。今回のCLI書き込みは実機未検証です。
 
-既にUPnPが有効で期限付きルールをサポートする機器に限り、実機MCPの起動引数に `--enable-temporary-forwarding` を追加すると、`apply_temporary_port_forward` と `remove_own_port_forward` を明示的に使えます。自分が管理するLANでのみ利用してください。
+**MCPの呼び出し方法が変わりました。** 変更ツールにポート番号を直接渡す旧形式は拒否します。既にUPnPが有効で期限付きルールに対応する、自分が管理するLANだけで使用してください。実機書き込みは新しい承認手順では未検証です。
+
+1. 実機用MCPの `preview_upnp_change` に、追加なら `{"operation":"add","protocol":"TCP","port":55000,"internal_port":5000,"seconds":300}`、削除なら `{"operation":"remove","protocol":"TCP","port":55000}` を渡します。既定は比較だけです。
+2. HTTPSで起動し、`--enable-temporary-forwarding` を指定した場合だけ、差分とともに `preview_id` が返ります。転送先、ポート、期限と警告を所有者が確認し、対象の変更を明示承認した場合だけ次に進みます。
+3. 同じMCPプロセスで追加は `apply_temporary_port_forward`、削除は `remove_own_port_forward` に `preview_id` と `confirm: true` だけを渡します。IDは60秒以内の1回限りです。次のUPnP変更プレビューや承認失敗でも失効します。送信直前に期限を再確認します。
+
+承認時には実行端末の送信元IP、UPnPサービスと制御先、対象ルールを再照合します。IPや制御先URLは結果に表示しません。通信失敗時は再送せず、管理画面を確認してください。
 
 - 開くのは1ルールずつ、CLIまたはMCPが動く端末宛てのみです。1024〜65535のポートとTCP/UDPの片方、60〜3600秒の有効期間を指定。既存ルールの上書き、人の端末への転送、UPnPの有効化、DMZ・WAN管理・ファイアウォールの変更は行いません。
 - 追加の正常応答後に転送先・識別名・期限を読み直し、対象が一致して期限が0または指定秒数を超える場合に限り、既存の取り消し処理で削除して停止します。HGJ310V4の検証機（2.1.5）では**期限付きとして維持できず、取り消しを確認済み**です。恒久的な転送とIP予約はJ:COM公式アプリで設定してください。

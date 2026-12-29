@@ -82,6 +82,7 @@ class Tests(MockRouterCase):
                 group = data["groups"][-1]
                 self.assertEqual((group["cli_preview"], group["cli_apply"]), ("preview-upnp", "apply-upnp"))
                 self.assertEqual({r["cli_operation"] for r in group["entries"]}, {"add", "remove"})
+                self.assertEqual(group["mcp_preview"], "preview_upnp_change")
                 self.assertEqual(group["opt_in"], "--enable-temporary-forwarding")
                 self.assertEqual({r["mcp_apply"] for r in group["entries"]},
                                  {"apply_temporary_port_forward", "remove_own_port_forward"})

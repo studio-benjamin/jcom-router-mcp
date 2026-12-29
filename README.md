@@ -1439,6 +1439,10 @@ python3 jcom_router.py preview-setting restrict_remote_access --router 192.168.1
 
 `read_router_screen` の `PORT_TRIGGERING` でルールID、有効状態、きっかけになる送信ポート（trigger）と着信を許可するポート（forward）を確認できます。説明欄は表示しません。該当する通信があると着信を許可する可能性があるため、範囲を必要最小限にしてください。
 
+CLI では `python3 jcom_router.py screen PORT_TRIGGERING --router 192.168.1.1 --port 3050 --protocol TCP`、MCP では `read_router_screen` に `{"screen":"PORT_TRIGGERING","port":3050,"protocol":"TCP"}` を指定すると、登録ルールを絞り込めます。ポート番号は1〜65535、プロトコルは TCP または UDP です。対象ポートへの通信は行いません。
+
+`panels.rule_matches.active` は全体の有効状態（不明なら null）です。`matches` は無効な登録も含み、各行の `matched_ranges` に送信側の `trigger`、着信側の `forward`、またはその両方を示します。一致がなければ空配列、一覧を確認できない場合は `unavailable` に `porttriggering_list` を返します。現在の開放状態は判定できません。
+
 `preview_router_setting` の `kind` に次の操作を指定します。編集と有効切替は同じ更新APIを使います。
 
 | kind | kind以外の必須引数 |

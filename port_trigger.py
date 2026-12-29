@@ -66,6 +66,18 @@ def overlaps(a, b):
             and bool(set(a["protocol"].split("/")) & set(b["protocol"].split("/"))))
 
 
+def port_matches(data, port, protocol):
+    """Match both directions in the validated table, including disabled entries."""
+    table = describe(data)
+    query = {"start": port, "end": port, "protocol": protocol}
+    matches = []
+    for row in table["entries"]:
+        directions = [key for key in RANGES if overlaps(row[key], query)]
+        if directions:
+            matches.append(dict(row, matched_ranges=directions))
+    return {"active": table["active"], "matches": matches}
+
+
 def check_external(request, catalog, forwarded):
     static = request(catalog["portforwarding_list"]["path"], auth=True)
     mappings = request(catalog["upnp_portmapping_get"]["path"], auth=True, allow_list=True)

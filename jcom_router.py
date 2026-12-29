@@ -602,6 +602,7 @@ SCREEN_TOOL["inputSchema"]["oneOf"] = [
     {"properties": {"screen": {"const": "MANAGED_SITES"}}, "required": ["site_type", "rule_name"], "maxProperties": 3},
     {"properties": {"screen": {"const": "MANAGED_SERVICES"}}, "required": ["rule_name"], "maxProperties": 2},
     {"properties": {"screen": {"const": "FIREWALL"}}, "required": ["port", "protocol"], "maxProperties": 3},
+    {"properties": {"screen": {"const": "PORT_TRIGGERING"}}, "required": ["port", "protocol"], "maxProperties": 3},
     {"properties": {"screen": {"const": "MANAGED_SERVICES"}}, "required": ["port", "protocol"], "maxProperties": 3},
     {"properties": {"screen": {"enum": list(TARGET_SCREENS)}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "REMOTE_ACCESS"}}, "required": ["remote_source"], "maxProperties": 2},
@@ -1151,7 +1152,7 @@ def main():
     screen.add_argument("--named-log", action="store_true", default=None, help="LOG_ANALYSISでローカル指定のログを比較")
     screen.add_argument("--rule-name", help="サイト・キーワードまたはサービスの登録名を照合")
     screen.add_argument("--site-type", choices=("site", "keyword"))
-    screen.add_argument("--port", type=int, help="サービス制限またはファイアウォールの照合対象ポート")
+    screen.add_argument("--port", type=int, help="サービス制限、ファイアウォール、ポートトリガーの照合対象ポート")
     screen.add_argument("--protocol", choices=("TCP", "UDP"))
     screen.add_argument("--remote-source", help="REMOTE_ACCESSで許可一覧と照合する接続元の単一IPv4またはIPv6")
     screen.add_argument("--current-destination", action="store_true", default=None,

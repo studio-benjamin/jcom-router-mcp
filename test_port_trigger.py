@@ -29,6 +29,45 @@ class Tests(MockRouterCase):
     def perform(self, change):
         return self.launch(MCP + [ENABLE], call("preview_router_setting", change), approval())
 
+    def test_lookup_both_directions_cli_mcp(self):
+        both = dict(ROW["triggered"], protocol="TCP/UDP")
+        self.data[PATH] = dict(TABLE, active=False, rules=[
+            ROW, dict(ROW, id=8, active=False, forwarded=both),
+            dict(ROW, id=9, triggered=ROW["forwarded"], forwarded=both)])
+        code, report = self.launch(["screen", "PORT_TRIGGERING", *ROUTER, "--port", "3050", "--protocol", "TCP"])
+        self.assertEqual(code, 0)
+        args = dict(screen="PORT_TRIGGERING", port=3050, protocol="TCP")
+        reply, = self.launch(MCP, call("read_router_screen", args))
+        self.assertEqual(report, json.loads(reply["content"][0]["text"]))
+        panel = report["panels"]["rule_matches"]
+        self.assertFalse(panel["active"])
+        self.assertEqual([(r["rule_id"], r["matched_ranges"]) for r in panel["matches"]],
+                         [(7, ["trigger"]), (8, ["trigger", "forward"]), (9, ["forward"])])
+        self.assertFalse(panel["matches"][1]["active"])
+        self.assertNotIn("private-label", str(report))
+        self.assertEqual(self.calls.count(("GET", PATH)), 2)
+        self.assertNotIn(("GET", STATIC), self.calls)
+        self.assertNotIn(("GET", UPNP), self.calls)
+        self.assertFalse(self.writes)
+
+    def test_lookup_distinguishes_no_match_from_bad_table(self):
+        args = ["screen", "PORT_TRIGGERING", *ROUTER, "--port", "3040", "--protocol", "UDP"]
+        self.data[PATH] = {"rules": [ROW]}
+        report = self.launch(args)[1]
+        self.assertEqual(report["panels"]["rule_matches"], dict(active=None, matches=[]))
+        self.data[PATH] = dict(TABLE, rules=[ROW, ROW])
+        report = self.launch(args)[1]
+        self.assertEqual(report["unavailable"], [READ])
+        self.assertFalse(report["panels"] or self.writes)
+
+    def test_invalid_lookup_rejected_before_login(self):
+        for fields in (dict(port=80), dict(protocol="TCP"), dict(port=0, protocol="TCP"),
+                       dict(port=True, protocol="UDP"), dict(port=80, protocol="TCP/UDP")):
+            args = dict(screen="PORT_TRIGGERING", **fields)
+            reply, = self.launch(MCP, call("read_router_screen", args))
+            self.assertTrue(reply["isError"])
+        self.assertFalse(self.calls)
+
     def test_metadata(self):
         screen = SCREENS["PORT_TRIGGERING"]
         self.assertEqual({screen["experimental_creation"], *screen["experimental_change"]}, set(OPERATIONS))

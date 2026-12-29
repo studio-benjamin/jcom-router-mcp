@@ -36,7 +36,7 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
-    if screen == "FIREWALL" and options:
+    if screen in ("FIREWALL", "PORT_TRIGGERING") and options:
         if (not isinstance(options, dict) or set(options) != {"port", "protocol"}
                 or type(options["port"]) is not int or not 1 <= options["port"] <= 65535
                 or options["protocol"] not in ("TCP", "UDP")):

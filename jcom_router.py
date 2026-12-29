@@ -150,6 +150,8 @@ class Router:
         return value
 
     def diagnostics(self, username, password, include_settings=False, extras=False, audit=None, operation=None, change=None, prepare_change=False, apply_change=False, confirm=False, rule_label=None, *, rule_preview=False, setting=None, screen=None, screen_options=None, changes=None, approved=None, line_report=None, account_type=None):
+        if screen == "LOG_ANALYSIS" and (screen_options or {}).get("named_log"):
+            scoped_reads.path_for("log_get_type", https=self.base.startswith("https://"))
         if operation in scoped_reads.READS:
             scoped_reads.path_for(operation, https=self.base.startswith("https://"))
         challenge = self._request("/gateway/users/login/auth").get("web_key")
@@ -469,19 +471,21 @@ SCREEN_TOOL = tool("read_router_screen", "画面別に匿名化した要約を�
           "lan_ipv4": {"type": "string", "format": "ipv4", "description": "HOMEPAGE、DMZ、PORT_FORWARDING、UPNP、RESERVED_IPで対象を照合"},
           "interface_id": {"type": "integer", "enum": [0, 1, 2], "description": "無線詳細で共有測定結果を照会。メイン・ゲストではSSID番号と併用"},
           "ssid_index": {"type": "integer", "minimum": 0, "description": "メインは0、ゲストは一覧の正の番号"},
+          "named_log": {"type": "boolean", "const": True, "description": "LOG_ANALYSISのみ。ローカル指定のログと通常の抽出条件を比較"},
           "wps_readiness": {"type": "boolean", "const": True, "description": "PRIMARYWIRELESSでWPSボタン開始条件を帯域別に照合"},
           "route_checks": {"type": "integer", "minimum": 1, "maximum": link_diagnostics.POLL_LIMIT,
                            "description": "DIAGNOSTICSのみ。経路共有結果の最大照会回数。既定1回"},
           "report_type": {"enum": list(screen_queries.TYPES), "description": "REPORTSのみ。省略時はall"},
           "period": {"enum": list(screen_queries.PERIODS), "description": "REPORTSのみ。省略時はtoday"}}, ["screen"])
 SCREEN_TOOL["inputSchema"]["oneOf"] = [
+    {"properties": {"screen": {"const": "LOG_ANALYSIS"}}, "required": ["named_log"], "maxProperties": 2},
     {"properties": {"screen": {"const": "PRIMARYWIRELESS"}}, "required": ["wps_readiness"], "maxProperties": 2},
     {"properties": {"screen": {"const": "PRIMARYWIRELESS"}, "ssid_index": {"const": 0}},
      "required": ["interface_id", "ssid_index"], "maxProperties": 3},
     {"properties": {"screen": {"const": "GUESTWIRELESS"}, "interface_id": {"enum": [0, 1]},
                     "ssid_index": {"minimum": 1}}, "required": ["interface_id", "ssid_index"], "maxProperties": 3},
     {"properties": {"screen": {"const": "DIAGNOSTICS"}}, "required": ["route_checks"], "maxProperties": 2},
-    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["ssid_index"]}]}},
+    {"properties": {"screen": {"const": "REPORTS"}}, "not": {"anyOf": [{"required": ["interface_id"]}, {"required": ["lan_ipv4"]}, {"required": ["route_checks"]}, {"required": ["wps_readiness"]}, {"required": ["named_log"]}, {"required": ["ssid_index"]}]}},
     {"properties": {"screen": {"enum": list(TARGET_SCREENS)}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "DMZ"}}, "required": ["lan_ipv4"], "maxProperties": 2},
     {"properties": {"screen": {"const": "HOMEPAGE"}}, "required": ["lan_ipv4"], "maxProperties": 2},
@@ -748,6 +752,7 @@ def main():
     screen.add_argument("--target", dest="lan_ipv4", help="ホーム・DMZ・常設転送・UPnP・IP予約で照合する端末のIPv4")
     screen.add_argument("--interface-id", type=int, choices=(0, 1, 2), help="無線詳細の測定結果またはSSID別照会の対象")
     screen.add_argument("--ssid-index", type=int, help="メインは0、ゲストは一覧の正の番号")
+    screen.add_argument("--named-log", action="store_true", default=None, help="LOG_ANALYSISでローカル指定のログを比較")
     screen.add_argument("--wps-readiness", action="store_true", default=None, help="メインWi-FiのWPS開始条件を確認")
     screen.add_argument("--route-checks", type=int, choices=range(1, link_diagnostics.POLL_LIMIT + 1),
                         help="診断の共有経路結果を照会する最大回数（既定1）")
@@ -858,6 +863,8 @@ def main():
             router = Router(args.router, https=not args.http, diagnostic_target=diagnostic_target, selected_file=selected_file, selected_account=selected_account)
             changes = ChangeSession(device_action=getattr(args, "enable_device_action", None)) if args.enable_experimental_changes else None
             def live(name, audit=None):
+                if name == "read_router_screen" and audit.get("named_log"):
+                    scoped_reads.path_for("log_get_type", https=not args.http)
                 if name == "read_router_configuration" and audit["operation"] in scoped_reads.READS:
                     scoped_reads.path_for(audit["operation"], https=not args.http)
                 if name == "read_router_configuration" and audit["operation"] == supplemental_reads.USER_LIST and args.http:
@@ -914,8 +921,10 @@ def main():
             return mcp(live,writers)
         screen_options = {}
         if args.command == "screen":
-            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness") if getattr(args, k) is not None}
+            screen_options = {k: getattr(args, k) for k in ("report_type", "period", "interface_id", "ssid_index", "lan_ipv4", "route_checks", "wps_readiness", "named_log") if getattr(args, k) is not None}
             screen_queries.validate(args.screen, screen_options)
+            if screen_options.get("named_log"):
+                scoped_reads.path_for("log_get_type", https=not args.http)
         apply = args.command == "apply" and args.enable_experimental_creation and args.confirm
         update_enabled = (args.command in ("apply-rule", "apply-setting")
                           and args.enable_experimental_changes and args.confirm)

@@ -2,6 +2,8 @@
 import os
 import re
 
+import system_settings
+
 READS = {
     "log_get_type": ("/service/log?logName=", "JCOM_UI_LOG_NAME"),
     "legaldoc_privacy_get": ("/cpe/legaldoc/privacy/", "JCOM_UI_COUNTRY_CODE"),
@@ -24,7 +26,7 @@ def path_for(operation, *, https):
     return READS[operation][0] + selector(operation, https=https)
 
 
-def read(request, operation, firmware):
+def read(request, operation, firmware, *, compare_filters=False):
     if firmware != "2.1.5":
         raise ValueError("この照会は2.1.5専用です。")
     path = path_for(operation, https=True)  # Router checks transport before login.
@@ -40,6 +42,11 @@ def read(request, operation, firmware):
             if not isinstance(data.get("log"), list):
                 raise ValueError
             result["settings"] = {"log_count": len(data["log"])}
+            if compare_filters:
+                try:
+                    result["settings"]["filters"] = system_settings.summary(system_settings.settings("log_get", data))
+                except ValueError:
+                    result["settings"]["filters"] = None
         else:
             if not set(data).difference({"success", "status", "message", "code"}):
                 raise ValueError

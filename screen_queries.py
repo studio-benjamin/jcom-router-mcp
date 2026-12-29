@@ -35,6 +35,10 @@ def preview_captcha(request, change, capture):
 
 
 def validate(screen, options):
+    if screen == "LOG_ANALYSIS" and isinstance(options, dict) and set(options) == {"named_log"}:
+        if options["named_log"] is not True:
+            raise ValueError("種別指定ログの照会にはtrueを指定してください。")
+        return
     if screen == "PRIMARYWIRELESS" and isinstance(options, dict) and set(options) == {"wps_readiness"}:
         if options["wps_readiness"] is not True:
             raise ValueError("WPSの事前確認にはtrueを指定してください。")

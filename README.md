@@ -407,6 +407,10 @@ python3 jcom_router.py preview-setting set_alg --router 192.168.1.1 --service si
 
 ### 日時とログの抽出
 
+種別指定ログと通常ログを比較するには、管理画面で確認したログ名をローカルの `JCOM_UI_LOG_NAME` に設定し、HTTPSでCLIの `screen LOG_ANALYSIS --named-log` に接続先を指定するか、MCPの `read_router_screen` に `{"screen":"LOG_ANALYSIS","named_log":true}` を渡します。指定時だけ追加GETを1回行います。実機未検証です。
+
+`panels.log_get_type.log_count` は指定ログの件数です。`filters_match` は有効状態・分類・期間の一致を示し、比較できない場合は `null` です。ログ本文の一致や機器が指定名を受理したことは判定しません。取得失敗は `unavailable` に記載し、0件とは区別します。ファイル保存・消去は行いません。
+
 `read_router_screen` の `DATE_TIME` と `LOG_ANALYSIS` で現在の設定を確認できます。時刻同期先の名前やアドレス、ログ本文は表示しません。時刻設定の変更はログや時間帯制限、再起動予定に影響する可能性があります。実機書き込みは未検証です。
 
 | `preview_router_setting` の kind | 引数と条件 |

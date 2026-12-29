@@ -16,6 +16,7 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - `read_router_configuration` の追加照会は個別指定時に限る。`wan_connection_type_detect` は回線側の通信が発生し得る。`xpon_get`、`gpon_get`、`gpon_gem_get` は光回線向け共通処理で実機対応は未確認。`privacy_policy_get` の `active` から同意の有無は判断しない。取得不能を無効・0件と扱わない。
 - 設定復元 `restore_router_backup` は実機書込未検証。設定・認証情報の上書き、再起動や通信断の危険を説明し、同一機器の信頼できるバックアップと現地復旧手段を確認する。ファイルは所有者が起動時の `--restore-file` で選ぶ。パスや内容をチャットで求めない。HTTPSで通常の変更許可、`--enable-device-action restore_router_backup`、30秒以内のプレビューと個別承認が必要。応答があっても復元成功と断定せず、再送・追加再起動はしない。
 - OpenVPN設定の保存 `export_openvpn_profile` は機種対応・実機応答未確認。秘密鍵を含み得るため、ホームの保存先と同期範囲を確認し、本文や取得先を共有しない。HTTPS、通常の変更許可、`--enable-device-action export_openvpn_profile`、30秒以内のプレビューと所有者の個別承認が必要。自動展開・インポート・接続・再送は行わず、保存だけで利用可能と判断しない。
+- 通常ログと種別指定ログの比較はHTTPSの `read_router_screen` に `screen=LOG_ANALYSIS` と `named_log=true` を指定。ログ名はローカル設定のみ。`filters_match` が null なら比較不能。一致してもログの内容や取得範囲が同じとは判断しない。
 - 種別指定のログ保存 `export_named_router_log` には、管理画面で確認した `JCOM_UI_LOG_NAME` と専用の操作許可が必要。通常のログ保存と同じ承認・保管条件を守る。実機での抽出範囲は未検証。取得失敗時に通常保存へ切り替えず、ログも消去しない。
 - 設定バックアップ `export_router_backup` とログ保存 `export_router_log` は実機未検証。認証情報・通信履歴を含み得るファイルを実行ユーザーのホームに保存するため、保存先と同期範囲を事前に説明する。HTTPSで通常の変更許可、起動時の `--enable-device-action` による該当操作の指定、30秒以内のプレビューと所有者の個別承認が必要。ファイル本文や取得先を表示・添付せず、保存結果だけで復元可能と判断しない。失敗時は再送しない。
 - USB取り外し `eject_usb` は機種対応・実機書込未検証。データ損失の危険を説明し、共有やバックアップを終了したうえで `usb_get` の番号と管理画面を照合する。`usb_id` は推測しない。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action eject_usb`、30秒以内のプレビューと所有者の個別承認が必要。一覧から消えても安全に抜けるとは断定せず、再送しない。

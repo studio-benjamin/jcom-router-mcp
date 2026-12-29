@@ -404,6 +404,18 @@ def read_screen(request, screen, *, firmware=None, username=None, cached_about=N
                 panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
             unavailable.append(operation)
+    if screen == "LOG_ANALYSIS" and options.get("named_log"):
+        named = scoped_reads.read(request, "log_get_type", firmware, compare_filters=True)
+        if named.get("unavailable"):
+            unavailable.append("log_get_type")
+        else:
+            details = named["settings"]
+            default = panels.get("log_get", {})
+            filters = details["filters"]
+            match = None
+            if filters is not None and filters.keys() <= default.keys():
+                match = all(default[k] == value for k, value in filters.items())
+            panels["log_get_type"] = dict(details, filters_match=match, device_verified=False)
     if screen == "FIRMWARE_UPDATE":
         try:
             if firmware != "2.1.5":

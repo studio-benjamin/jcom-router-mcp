@@ -221,30 +221,34 @@ class Router:
             scoped_reads.path_for("log_get_type", https=self.base.startswith("https://"))
         if operation in scoped_reads.READS:
             scoped_reads.path_for(operation, https=self.base.startswith("https://"))
-        challenge = self._request("/gateway/users/login/auth").get("web_key")
+        auth_reply = self._request("/gateway/users/login/auth")
+        challenge = auth_reply.get("web_key") if response_ok(auth_reply) else None
         if not isinstance(challenge, str) or not 1 <= len(challenge) <= 1024:
             raise RuntimeError("対応するログイン画面が見つかりません。")
         digest = hashlib.pbkdf2_hmac("sha512", password.encode(), challenge.encode(), 2048, 32).hex()
         reply = self._request("/gateway/users/login",
                   {"userName": username, "password": base64.b64encode(
                       ("HS\x0e" + username + "\x0e" + digest).encode()).decode()})
-        self.token = reply.get("accessToken")
+        self.token = reply.get("accessToken") if response_ok(reply) else None
         if not isinstance(self.token, str) or not self.token:
             raise RuntimeError("ログインできません。管理画面の認証情報を確認してください。")
         try:
+            # Approval may start a fresh session with different permissions.
+            if (apply_change or approved is not None or temporary) and reply.get("readOnly", False) is not False:
+                raise ValueError("読み取り専用または権限が不明なため、変更を送信できません。")
             if temporary or operation is not None or setting is not None or screen is not None or line_report is not None:
                 about = self._request("/gateway/about", auth=True)
                 model = about.get("modelName")
-                if model!="HGJ310V4":
+                if not response_ok(about) or model != "HGJ310V4":
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
                 if line_report is not None:
                     if line_report not in ("docsis", "mta"):
                         raise ValueError("未対応の回線照会です。")
                     return read_docsis(self._request) if line_report == "docsis" else read_mta(self._request)
                 software = about.get("software")
-                version = software.get("version") if isinstance(software, dict) else None
+                version = software.get("version") if response_ok(software) else None
                 if temporary:
-                    if version != "2.1.5" or reply.get("readOnly", False) is not False:
+                    if version != "2.1.5":
                         raise ValueError("期限付き転送には2.1.5の管理者とHTTPSが必要です。")
                     return True
                 if screen is not None:
@@ -283,7 +287,7 @@ class Router:
             res = {}
             for name, path in READ:
                 res[name] = self._request(path, auth=True)
-                if name == "about" and res[name].get("modelName") != "HGJ310V4":
+                if name == "about" and (not response_ok(res[name]) or res[name].get("modelName") != "HGJ310V4"):
                     raise RuntimeError("この版はHUMAX HGJ310V4専用です。")
             if audit is not None or change is not None:
                 datasets={}
@@ -312,7 +316,7 @@ class Router:
                         snapshot["lan"]=self._request("/network/lan",auth=True)
                     if prepare_change or apply_change or rule_preview:
                         software=res["about"].get("software")
-                        firmware=software.get("version") if isinstance(software,dict) else None
+                        firmware=software.get("version") if response_ok(software) else None
                         if rule_preview and changes is not None:
                             return changes.evaluate(self._request, change, firmware, snapshot, approved)
                         if rule_preview:

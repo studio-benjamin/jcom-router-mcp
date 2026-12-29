@@ -199,11 +199,11 @@ class ChangeSession:
             raise ValueError("有効な直近のプレビューIDと明示承認が必要です。")
         return pending[2], pending[3], pending[1]
 
-    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None, about=None, fetch=None, restore_file=None):
+    def evaluate(self, request, change, firmware, snapshot=None, approved=None, *, diagnostic_target=None, username=None, about=None, fetch=None, selected_file=None):
         self.pending = None
         captured = {}
         if snapshot is None:
-            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target, username=username, about=about, restore_file=restore_file)
+            result = preview_setting(request, change, firmware, capture=captured, diagnostic_target=diagnostic_target, username=username, about=about, selected_file=selected_file)
         else:
             result = preview_rule(snapshot, change, firmware, capture=captured)
         result["write_verified_on_device"] = False

@@ -14,7 +14,8 @@ description: J:COMのHUMAX HGJ310V4でWANの状態、IP予約とポート転送�
 - DLNAは共通コードに基づく実験機能で、機種対応・実機書込は未確認。`dlna_get` で状態を照会し、共有先を管理画面で確認する。`enable_dlna` と `scan_dlna` はLAN内への公開、`disable_dlna` は配信停止の影響を説明する。HTTPSで通常の変更許可に加え、起動時の `--enable-device-action` で許可した操作だけを30秒以内のプレビューと所有者の個別承認で送信する。スキャン要求の応答から完了を断定せず、再送しない。
 - 負荷や稼働時間の確認には `read_router_screen` の `HOMEPAGE` を使う。CPUとメモリの `used_percent` は瞬間値、`uptime_seconds` は秒数。実機未検証のため、取得不能な値をゼロと扱わない。
 - ホームの個別照合は `HOMEPAGE` に `lan_ipv4` を指定する。ルーター上の表示名変更は `rename_connected_device` に `lan_ipv4` と `device_name` を渡す。対象や新しい名前を推測しない。名前とアドレスは共有せず、端末の種別・IP予約は変更しない。実機書き込みは未検証。
-- `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。更新開始や再起動は行わない。
+- `FIRMWARE_UPDATE` は自動更新設定と進捗を照会する。進捗100だけで更新成功と判断しない。新版確認の `check_firmware_available` は外部通信の可能性、自動更新設定の `set_firmware_auto_update` は将来の通信断や修正の遅れを説明し、それぞれ明示承認を得る。実機未検証。これらの操作に更新開始や再起動は含めない。
+- 手動更新 `install_firmware_file` は実機書込未検証。起動不能や通信断の危険を説明し、対象機種、電源、有線接続、現地復旧手段を確認する。配布元のファイルと別途公表されたSHA-256を所有者が起動時に `--firmware-file` と `--firmware-sha256` で指定する。照合値を自作しない。HTTPS、通常の変更許可、`--enable-device-action install_firmware_file`、30秒以内のプレビューと所有者の個別承認が必要。応答だけで成功と断定せず、再送・追加再起動をしない。
 - SSID別アクセス制御は `read_router_screen` に `interface_id` と `ssid_index` を併せて指定する。メインは番号0、ゲストは一覧にある正の番号を使う。取得不能を無効や0件と扱わない。端末名やMACアドレスは出力しない。実機未検証。
 - ゲストSSID自体を削除する `delete_guest_wifi` は実機未検証。認証設定も失われるので、管理画面と `GUESTWIRELESS` で `interface_id` と `ssid_index` を照合する。既に無効でアクセス制御も無効、ルール0件の場合だけ対象。自動で無効化・ルール削除しない。HTTPSで通常の変更許可、起動時の `--enable-device-action delete_guest_wifi`、所有者の個別承認と30秒以内のプレビューIDが必要。結果不明時は再送しない。
 - SSID別ルール削除は管理画面で対象を照合し、接続遮断や許可範囲拡大の影響を説明して個別承認を得る。単独削除は `delete_ssid_access_rule` に `rule_id`、全削除は `clear_ssid_access_rules` に `clear_rule_count` を指定し、どちらも `interface_id` と `ssid_index` が必要。有効な許可リストの最後の1件は削除不可。全削除はアクセス制御が既に無効で指定件数が一致する場合に限る。実機書込未検証。

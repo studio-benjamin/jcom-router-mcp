@@ -6,14 +6,14 @@ import guest_delete
 import firewall
 import usb_eject
 import private_export
-import backup_restore
+import device_upload
 import dlna
 import operation_mode
 
 REBOOT = "reboot_router"
 RESET = "factory_reset_router"
 FIXED = {REBOOT: "/gateway/reboot", RESET: "/gateway/factoryReset", **wan_connection.ACTIONS}
-NO_ARGUMENTS = (*FIXED, backup_restore.KIND, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, private_export.LOG, private_export.BACKUP)
+NO_ARGUMENTS = (*FIXED, *device_upload.PATHS, wifi_defaults.ALL, *operation_mode.TARGETS, *dlna.ACTIONS, private_export.LOG, private_export.BACKUP)
 ACTIONS = (*NO_ARGUMENTS, private_export.REPORT, wifi_defaults.ONE, guest_delete.KIND, usb_eject.KIND, firewall.DELETE)
 
 
@@ -25,7 +25,7 @@ def identity(about):
     return snapshot(serial)
 
 
-def preview(request, catalog, change, about, username, capture, restore_file=None):
+def preview(request, catalog, change, about, username, capture, selected_file=None):
     kind = change["kind"]
     fields = {"kind", "interface_id"} if kind == wifi_defaults.ONE else {"kind"}
     if kind == guest_delete.KIND:
@@ -47,8 +47,8 @@ def preview(request, catalog, change, about, username, capture, restore_file=Non
         return usb_eject.preview(request, catalog[usb_eject.READ]["path"], change, capture)
     if kind == firewall.DELETE:
         return firewall.preview_delete(request, catalog["firewall_ipv4_get"]["path"], change, capture)
-    if kind == backup_restore.KIND:
-        return backup_restore.preview(restore_file, device, capture)
+    if kind in device_upload.PATHS:
+        return device_upload.preview(kind, selected_file, device, capture)
     if kind in private_export.PATHS:
         return private_export.preview(request, catalog, change, capture)
     if kind in dlna.ACTIONS:
@@ -72,8 +72,8 @@ def preview(request, catalog, change, about, username, capture, restore_file=Non
 
 
 def execute(request, catalog, plan, result, captured, fetch=None):
-    if result["kind"] == backup_restore.KIND:
-        return backup_restore.execute(request, plan, result, captured["restore_upload"], identity)
+    if result["kind"] in device_upload.PATHS:
+        return device_upload.execute(request, plan, result, captured["device_upload_data"], identity)
     if result["kind"] in private_export.PATHS:
         return private_export.execute(request, plan, result, fetch)
     if result["kind"] == usb_eject.KIND:

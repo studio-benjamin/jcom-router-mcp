@@ -110,6 +110,6 @@ class Tests(MockRouterCase):
         self.assertEqual(ops["upgrade_status"], "experimental_read")
         self.assertEqual(ops["check_new_update"], "experimental_action")
         self.assertEqual(ops["firmware_update"], "experimental_change")
-        self.assertEqual(ops["upgrade"], "unverified")
+        self.assertEqual(ops["upgrade"], "experimental_action")
         for kind in (CHECK, AUTO):
             self.assertIn(kind, SETTING_PREVIEW["inputSchema"]["properties"]["kind"]["enum"])

@@ -124,7 +124,9 @@ class Router:
                         raise ValueError("未対応の回線照会です。")
                     return read_docsis(self._request) if line_report == "docsis" else read_mta(self._request)
                 if screen is not None:
-                    return read_screen(self._request, screen)
+                    software = about.get("software")
+                    version = software.get("version") if isinstance(software, dict) else None
+                    return read_screen(self._request, screen, firmware=version)
                 if setting is not None:
                     software = about.get("software")
                     version = software.get("version") if isinstance(software, dict) else None
@@ -247,12 +249,14 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                      "external_port": PORT, "protocol": {"enum": ["TCP", "UDP"]},
                      "new_internal_port": PORT, "new_lan_ipv4": {"type": "string"}},
                     ["kind", "lan_ipv4"])
-SETTING_PREVIEW = tool("preview_router_setting", "ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
+SETTING_PREVIEW = tool("preview_router_setting", "ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
                         "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
                         "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
                         "effect": {"enum": ["allow", "block"]},
                         "rule_name": {"type": "string", "description": "サイトのURL・キーワード・サービス名・トリガー名。秘密の値は入力禁止"},
+                        "interface_id": {"type": "integer", "enum": [0, 1]},
+                        "ssid_index": {"type": "integer", "minimum": 1},
                         "service": {"enum": list(alg.SERVICES)},
                         "site_type": {"enum": ["site", "keyword"]},
                         "protocol": {"enum": ["TCP", "UDP", "TCP/UDP"]},
@@ -270,6 +274,8 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"enum": SCHEDULES}}, "required": ["rule_id", "days", "start_time", "end_time"],
      "maxProperties": 5},
     {"properties": {"kind": {"enum": DELETIONS}}, "required": ["rule_id"], "maxProperties": 2},
+    {"properties": {"kind": {"const": "set_guest_wifi"}},
+     "required": ["interface_id", "ssid_index", "active"], "maxProperties": 4},
     {"properties": {"kind": {"const": "set_alg"}}, "required": ["service", "active"], "maxProperties": 3},
     {"properties": {"kind": {"const": "upnp"}}, "required": ["active"], "maxProperties": 2},
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
@@ -486,12 +492,14 @@ def main():
         ds = sub.add_parser(command, help=hint)
         ds.add_argument("--router", required=True)
         ds.add_argument("--http", action="store_true")
-    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
+    sp = sub.add_parser("preview-setting", aliases=["apply-setting"], help="ゲストWi-Fi・ファイアウォール・IPフィルター・ALG・ポートトリガー・端末ルール・起動要求・保護者制限・初期周波数・再起動予定・UPnPの差分確認。apply-settingのみ明示承認で変更", allow_abbrev=False)
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
     sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
     sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
+    sp.add_argument("--interface-id", type=int, choices=(0, 1))
+    sp.add_argument("--ssid-index", type=int)
     sp.add_argument("--level", choices=FIREWALL_LEVELS)
     sp.add_argument("--block", choices=firewall.BLOCKS)
     sp.add_argument("--blocked", choices=("on", "off"))
@@ -665,7 +673,7 @@ def main():
                     setting["active"] = args.active == "on"
                 for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
                             "filter_mode", "always", "effect", "service", "level", "block", "rule_name", "site_type", "protocol", "start_port", "end_port",
-                            *port_trigger.FIELDS, *ip_filter.FIELDS):
+                            "interface_id", "ssid_index", *port_trigger.FIELDS, *ip_filter.FIELDS):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

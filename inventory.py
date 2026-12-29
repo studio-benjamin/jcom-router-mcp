@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import wireless
 import alg
 import firewall
 import ip_filter
@@ -40,6 +41,12 @@ def read_panel(request, operation):
     if operation not in CATALOG:
         raise ValueError("許可された読み取り操作名だけ指定できます。")
     data=request(CATALOG[operation]["path"],auth=True,allow_list=True)
+    if operation == "interface_get":
+        try:
+            settings = {"bands": wireless.interfaces(data)}
+        except ValueError:
+            settings = {"format_unavailable": True}
+        return {"operation": operation, "category": "wifi", "settings": settings, "changes_applied": False}
     if operation in firewall.READS.values():
         try:
             settings = firewall.describe(data, operation.split("_")[1])
@@ -122,6 +129,10 @@ def coverage(section=None, screen=None):
                 status = "unverified"
                 if method == "GET" and name in CATALOG:
                     status = "read"
+                elif group == "wifi" and method == "GET" and name in wireless.SCREENS.values():
+                    status = "experimental_read"
+                elif group == "wifi" and name == "ssid_active":
+                    status = "experimental_change"
                 elif group == "gateway" and name in ("get_auth", "login", "logout"):
                     status = "session"
                 elif group == "service" and name in DEVICE_STATUS:
@@ -154,7 +165,7 @@ def coverage(section=None, screen=None):
 READABLE_SCREENS = tuple(name for name, page in SCREENS.items() if page["related_reads"])
 
 
-def read_screen(request, screen):
+def read_screen(request, screen, *, firmware=None):
     """Read only individually allowlisted GETs, never dispatch candidate actions."""
     if screen not in READABLE_SCREENS:
         raise ValueError("読み取りに対応した画面を指定してください。")
@@ -165,6 +176,13 @@ def read_screen(request, screen):
         try:
             panels[operation] = read_panel(request, operation)["settings"]
         except RuntimeError:
+            unavailable.append(operation)
+    if screen in wireless.SCREENS:
+        bands = panels.get("interface_get", {}).get("bands")
+        operation = wireless.SCREENS[screen]
+        if bands and firmware == "2.1.5":
+            panels[operation] = wireless.read_details(request, screen, bands, unavailable)
+        else:
             unavailable.append(operation)
     return {"screen": screen, "title": page["title"], "panels": panels,
             "unavailable": unavailable, "changes_applied": False,

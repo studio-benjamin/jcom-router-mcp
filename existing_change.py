@@ -7,6 +7,7 @@ from typing import Union
 
 from change_contract import _mac, _same
 from inventory import CATALOG
+import wireless
 import firewall
 import ip_filter
 import port_trigger
@@ -66,6 +67,9 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind == "set_guest_wifi":
+        return Plan(data["endpoint"], "POST", data["body"], data["read_path"],
+                    data["original"], data["expected"], data["identity"])
     if kind == "set_alg":
         return Plan(path, "PUT", deepcopy(data["expected"]), path, data["original"], data["expected"], [])
     if (kind in DEVICE_READS or kind in port_trigger.OPERATIONS
@@ -167,9 +171,11 @@ class ChangeSession:
                 result["warnings"].append("送信結果は不明です。再送せず端末の状態を確認してください。")
             return result
         try:
-            is_alg = change["kind"] == "set_alg"
-            actual = request(plan.read_path, auth=True, allow_list=True) if is_alg else request(plan.read_path, auth=True)
-            if is_alg or change["kind"] in firewall.READS:
+            list_response = change["kind"] in ("set_alg", "set_guest_wifi")
+            actual = request(plan.read_path, auth=True, allow_list=True) if list_response else request(plan.read_path, auth=True)
+            if change["kind"] == "set_guest_wifi":
+                verified = _same(plan.expected, wireless.snapshot(actual))
+            elif list_response or change["kind"] in firewall.READS:
                 verified = _same(plan.expected, actual)
             elif change["kind"] in ("add_port_trigger", "add_ip_filter") or (change["kind"] in DEVICE_READS and change["kind"].startswith("add_")):
                 verified = verify_add(plan.original, actual, "rules", plan.body)

@@ -17,7 +17,7 @@ from inventory import (CATALOG, CATEGORIES, FRONTEND, SCREENS, READABLE_SCREENS,
                        coverage, list_reads, read_panel, read_screen)
 from rule_preview import METHODS, preview_rule
 from existing_change import ChangeSession
-from parental import DELETIONS, SCHEDULES, TRUST_ACTIONS
+from parental import ADD_FIELDS, DELETIONS, SCHEDULES, TRUST_ACTIONS
 from docsis import FREQUENCY_MAX, FREQUENCY_MIN, read_docsis, read_mta
 from setting_preview import DAYS, READS, preview_setting
 from change_plan import KINDS, preview
@@ -242,7 +242,13 @@ RULE_PREVIEW = tool("preview_existing_rule", "既存の単一ポート転送の�
                     ["kind", "lan_ipv4"])
 SETTING_PREVIEW = tool("preview_router_setting", "保護者制限・初期周波数・再起動予定・UPnPの変更前後を比較。再起動や設定送信はしません。",
                        {"kind": {"enum": list(READS)}, "active": {"type": "boolean"},
-                        "lan_ipv4": {"type": "string", "description": "除外対象の端末IPv4。active=trueで除外"},
+                        "lan_ipv4": {"type": "string", "description": "対象端末のIPv4。trust操作ではactive=trueで除外"},
+                        "always": {"type": "boolean", "const": True, "description": "制限の新規登録で常時適用"},
+                        "effect": {"enum": ["allow", "block"]},
+                        "rule_name": {"type": "string", "description": "サイトのURL・キーワードまたはサービス名。秘密の値は入力禁止"},
+                        "site_type": {"enum": ["site", "keyword"]},
+                        "protocol": {"enum": ["TCP", "UDP", "TCP/UDP"]},
+                        "start_port": PORT, "end_port": PORT,
                         "rule_id": {"type": "integer", "minimum": 0},
                         "days": {"type": "array", "items": {"enum": list(DAYS)},
                                  "minItems": 1, "maxItems": 7, "uniqueItems": True},
@@ -259,6 +265,16 @@ SETTING_PREVIEW["inputSchema"]["oneOf"] = [
     {"properties": {"kind": {"const": "initial_frequency"}}, "required": ["frequency_mhz"], "maxProperties": 2},
     {"properties": {"kind": {"const": "reboot_schedule"}}, "required": ["active", "day", "start_time"], "maxProperties": 4},
 ]
+for _kind, _fields in ADD_FIELDS.items():
+    SETTING_PREVIEW["inputSchema"]["oneOf"].append({
+        "properties": {"kind": {"const": _kind}},
+        "required": [*_fields, "always"], "maxProperties": len(_fields) + 2,
+    })
+    SETTING_PREVIEW["inputSchema"]["oneOf"].append({
+        "properties": {"kind": {"const": _kind}},
+        "required": [*_fields, "days", "start_time", "end_time"], "maxProperties": len(_fields) + 4,
+    })
+
 LIVE = (
     tool("read_mta_status", "電話回線ごとの受話器状態と起動手順を照会。番号や接続先は返しません。"),
     tool("read_docsis_signal", "DOCSIS上下りチャネル、信号レベル、下りSNR・エラー件数、接続手順、初期周波数を確認。"),
@@ -325,7 +341,7 @@ STATIC_WRITE = {"name":"apply_router_creation",
 
 EXISTING_WRITE = {
     "name": "apply_existing_change",
-    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、既存設定1件を再照合して送信。結果不明時は再送禁止。",
+    "description": "実機書込未検証。所有者が直近の差分を承認した場合のみ、保護者制限の新規登録または既存設定変更1件を再照合して送信。結果不明時は再送禁止。",
     "inputSchema": {"type": "object", "additionalProperties": False,
                     "properties": {"preview_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
                                    "confirm": {"type": "boolean", "const": True}},
@@ -440,7 +456,14 @@ def main():
     sp.add_argument("kind", choices=READS)
     sp.add_argument("--router", required=True)
     sp.add_argument("--http", action="store_true")
-    sp.add_argument("--target", dest="lan_ipv4", help="除外対象の端末IPv4。--active onで除外")
+    sp.add_argument("--target", dest="lan_ipv4", help="対象端末のIPv4。trust操作では--active onで除外")
+    sp.add_argument("--always", action="store_true", default=None, help="制限ルールの新規登録で常時適用")
+    sp.add_argument("--effect", choices=("allow", "block"))
+    sp.add_argument("--rule-name", help="サイト、キーワード、サービス名。秘密情報を含めないでください")
+    sp.add_argument("--site-type", choices=("site", "keyword"))
+    sp.add_argument("--protocol", choices=("TCP", "UDP", "TCP/UDP"))
+    sp.add_argument("--start-port", type=int)
+    sp.add_argument("--end-port", type=int)
     sp.add_argument("--rule-id", type=int)
     sp.add_argument("--days", nargs="+", choices=DAYS)
     sp.add_argument("--end-time")
@@ -491,7 +514,7 @@ def main():
     m.add_argument("--keychain-service", help="利用者が作成したキーチェーン項目のサービス名")
     for parser in (sp, rp, m):
         parser.add_argument("--enable-experimental-changes", action="store_true",
-                            help="既存設定の実験的変更を許可。プレビューコマンドは常に読み取りのみ")
+                            help="保護者制限の新規登録と既存設定の実験的変更を許可。プレビューコマンドは常に読み取りのみ")
     for parser in (sp, rp):
         parser.add_argument("--confirm", action="store_true", help="apply-* のみ。差分表示後に端末で再確認")
     m.add_argument("--enable-experimental-creation", action="store_true",
@@ -591,7 +614,8 @@ def main():
                 setting = {"kind": args.kind}
                 if args.active is not None:
                     setting["active"] = args.active == "on"
-                for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4"):
+                for key in ("day", "start_time", "frequency_mhz", "rule_id", "days", "end_time", "lan_ipv4",
+                            "always", "effect", "rule_name", "site_type", "protocol", "start_port", "end_port"):
                     if getattr(args, key) is not None:
                         setting[key] = getattr(args, key)
             change=None

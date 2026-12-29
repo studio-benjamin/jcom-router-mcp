@@ -6,7 +6,7 @@ import time
 
 from change_contract import _mac, _same
 from inventory import CATALOG
-from parental import ACTIONS, TRUST_ACTIONS, managed_payload
+from parental import ACTIONS, CREATIONS, TABLES, TRUST_ACTIONS, managed_payload, verify_add
 from rule_preview import METHODS, preview_rule
 from setting_preview import READS, preview_setting
 
@@ -61,6 +61,8 @@ def _rule_plan(snapshot, change, row):
 def _setting_plan(change, data):
     kind = change["kind"]
     path = CATALOG[READS[kind]]["path"]
+    if kind in CREATIONS:
+        return Plan(path, "POST", data["body"], path, data["table"], {}, data["identity"])
     if kind in TRUST_ACTIONS:
         # The frontend PUTs the original table, changing just one trust entry.
         expected = deepcopy(data["table"])
@@ -140,7 +142,12 @@ class ChangeSession:
         except RuntimeError:
             result["write_response_received"] = False
         try:
-            verified = _verify(plan.expected, request(plan.read_path, auth=True))
+            actual = request(plan.read_path, auth=True)
+            if change["kind"] in CREATIONS:
+                key = TABLES[CREATIONS[change["kind"]]]
+                verified = verify_add(plan.original, actual, key, plan.body)
+            else:
+                verified = _verify(plan.expected, actual)
         except (RuntimeError, RecursionError):
             verified = False
         if verified:

@@ -84,6 +84,8 @@ def coverage(section=None, screen=None):
                 elif (group, name) in (("gateway", "reboot_schedule_update"), ("service", "upnp_update"),
                                        ("network", "frequency_update")):
                     status = "experimental_change"
+                elif group == "security" and name in ("managed_sites_create", "managed_services_create", "managed_devices_create"):
+                    status = "experimental_create"
                 elif group == "security" and name in ("managed_sites_set", "managed_services_set"):
                     status = "experimental_change"
                 elif group == "security" and name in {

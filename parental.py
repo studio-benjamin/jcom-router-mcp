@@ -3,7 +3,7 @@ from copy import deepcopy
 import re
 
 from audit import ip_address
-from change_contract import _mac
+from change_contract import _mac, _same
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 TABLES = {"managed_sites_get": "rules", "managed_services_get": "rules",
@@ -133,18 +133,9 @@ def preview_trust(request, path, devices_path, change, capture):
     if (set(change) != {"kind", "lan_ipv4", "active"} or type(change["active"]) is not bool
             or not ip_address({"ipAddress": change["lan_ipv4"]})):
         raise ValueError("接続中の端末のLAN内IPv4と除外の有効状態を指定してください。")
-    devices = request(devices_path, auth=True, allow_list=True)
-    if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
-        raise RuntimeError("接続端末一覧の形式が不明です。")
-    matches = [d for d in devices if d.get("connected") is True and d.get("ipAddress") == change["lan_ipv4"]]
-    if len(matches) != 1:
-        raise ValueError("接続中の端末を1台に特定できません。")
-    device_id = matches[0].get("id")
-    mac = _mac(matches[0].get("macAddress"))
-    if (type(device_id) is not int or device_id < 0 or not mac
-            or sum(d.get("id") == device_id for d in devices) != 1
-            or sum(_mac(d.get("macAddress")) == mac for d in devices) != 1):
-        raise ValueError("端末の識別情報を一意に確認できません。")
+    device = _connected_device(request, devices_path, change["lan_ipv4"])
+    device_id = device["id"]
+    mac = _mac(device["macAddress"])
     data = request(path, auth=True)
     summarize_table(TRUST_ACTIONS[change["kind"]], data)
     trust = data.get("trust")
@@ -165,3 +156,124 @@ def preview_trust(request, path, devices_path, change, capture):
             "changes_applied": False, "write_attempted": False, "can_apply": False,
             "write_verified_on_device": False,
             "warnings": ["除外を有効にすると対象端末はこの分類の制限を受けなくなる可能性があります。"]}
+
+
+def _connected_device(request, devices_path, ip):
+    devices = request(devices_path, auth=True, allow_list=True)
+    if not isinstance(devices, list) or any(not isinstance(d, dict) for d in devices):
+        raise RuntimeError("接続端末一覧の形式が不明です。")
+    matches = [d for d in devices if d.get("connected") is True and d.get("ipAddress") == ip]
+    if len(matches) != 1:
+        raise ValueError("接続中の端末を1台に特定できません。")
+    device_id = matches[0].get("id")
+    mac = _mac(matches[0].get("macAddress"))
+    if (type(device_id) is not int or device_id < 0 or not mac
+            or sum(d.get("id") == device_id for d in devices) != 1
+            or sum(_mac(d.get("macAddress")) == mac for d in devices) != 1):
+        raise ValueError("端末の識別情報を一意に確認できません。")
+    return matches[0]
+
+
+CREATIONS = {"add_managed_site": "managed_sites_get",
+             "add_managed_service": "managed_services_get",
+             "add_managed_device": "managed_devices_get"}
+ADD_FIELDS = {"add_managed_site": ("site_type", "rule_name"),
+              "add_managed_service": ("rule_name", "protocol", "start_port", "end_port"),
+              "add_managed_device": ("lan_ipv4", "effect")}
+
+
+def _new_rule(change):
+    kind = change["kind"]
+    always = change.get("always") is True
+    fields = {"kind", *ADD_FIELDS[kind]} | ({"always"} if always else {"days", "start_time", "end_time"})
+    if set(change) != fields:
+        raise ValueError("新規ルールに必要な項目だけ指定してください。")
+    # Preserve the disabled time fields populated by the UI for a new always-on rule.
+    schedule = ({"always": True, "day": ["sun", "tue", "wed", "thu", "fri", "sat", "mon"],
+                 "time": {"start": "00:00", "end": "23:00"}}
+                if always else _schedule(change["days"], change["start_time"], change["end_time"]))
+    body = {"active": True, "schedule": schedule}
+    if kind == "add_managed_device":
+        if change["effect"] not in ("allow", "block") or not ip_address({"ipAddress": change["lan_ipv4"]}):
+            raise ValueError("端末のLAN内IPv4と許可・拒否を明示してください。")
+        return dict(body, type=change["effect"], services=[])
+    name = change["rule_name"]
+    if not isinstance(name, str):
+        raise ValueError("ルール名を指定してください。")
+    if kind == "add_managed_site":
+        if change["site_type"] == "site":
+            if not re.fullmatch(r"https?://(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}/?", name) or len(name) > 253:
+                raise ValueError("サイトはhttpまたはhttpsのホスト名だけを指定してください。")
+        elif change["site_type"] != "keyword" or not re.fullmatch(r"[\w.-]{1,64}", name):
+            raise ValueError("キーワードは文字・数字・下線・ドット・ハイフンの1〜64文字です。")
+        return dict(body, name=name, type=change["site_type"])
+    protocol = change["protocol"]
+    start, end = change["start_port"], change["end_port"]
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name) or protocol not in ("TCP", "UDP", "TCP/UDP")
+            or type(start) is not int or type(end) is not int or not 1 <= start <= end <= 65535):
+        raise ValueError("サービス名・プロトコル・ポート範囲を確認してください。")
+    return dict(body, name=name, protocol=protocol.lower(), startPort=start, endPort=end)
+
+
+def _conflicts(operation, row, body):
+    if operation == "managed_devices_get":
+        return not _mac(row.get("macAddress")) or _mac(row["macAddress"]) == _mac(body["macAddress"])
+    name = row.get("name")
+    if not isinstance(name, str) or not name or name.casefold().rstrip("/") == body["name"].casefold().rstrip("/"):
+        return True
+    if operation == "managed_services_get":
+        protocols = set(row["protocol"].lower().split("/")) & set(body["protocol"].split("/"))
+        return bool(protocols) and row["startPort"] <= body["endPort"] and body["startPort"] <= row["endPort"]
+    return False
+
+
+def preview_add(request, path, devices_path, change, capture):
+    kind = change["kind"]
+    operation = CREATIONS[kind]
+    body = _new_rule(change)
+    table = request(path, auth=True)
+    summary = summarize_table(operation, table)
+    rows = table[TABLES[operation]]
+    limit = table.get("maxRules")
+    if not summary["active"] or type(limit) is not int or len(rows) >= limit:
+        raise ValueError("制限が無効、登録上限が不明、または空きがありません。")
+    identity = []
+    if kind == "add_managed_device":
+        if summary["default_type"] == body["type"]:
+            raise ValueError("指定した許可・拒否は全体モードの例外になりません。モードは変更しません。")
+        device = _connected_device(request, devices_path, change["lan_ipv4"])
+        if not isinstance(device.get("name"), str) or not device["name"]:
+            raise ValueError("接続端末名を確認できません。")
+        body.update(name=device["name"], macAddress=device["macAddress"])
+        identity = [device["id"], device["macAddress"]]
+    if any(_conflicts(operation, row, body) for row in rows):
+        raise ValueError("既存ルールに重複・競合があるか、重複を判定できません。")
+    if capture is not None:
+        capture.update(table=table, body=body, identity=identity)
+    after = {k: v for k, v in change.items() if k in ADD_FIELDS[kind] and k != "rule_name"}
+    after.update(active=True, schedule={"always": True} if body["schedule"]["always"] else deepcopy(body["schedule"]))
+    return {"kind": kind, "before": {"count": len(rows), "default_type": summary.get("default_type")},
+            "after_proposed": after, "status": "preview_only", "changes_applied": False,
+            "write_attempted": False, "can_apply": False, "write_verified_on_device": False,
+            "warnings": ["指定時間帯の通信許可・制限が変わります。入力した対象と適用範囲を確認してください。"]}
+
+
+def verify_add(original, actual, key, body):
+    """Allow a server-assigned ID only. Preserve all prior rows and table metadata."""
+    if not isinstance(actual, dict) or not isinstance(actual.get(key), list):
+        return False
+    previous = {row["id"]: row for row in original[key]}
+    if len(actual[key]) != len(previous) + 1 or not _same(dict(original, **{key: []}), dict(actual, **{key: []})):
+        return False
+    added = []
+    seen = set()
+    for row in actual[key]:
+        if not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] < 0 or row["id"] in seen:
+            return False
+        seen.add(row["id"])
+        if row["id"] in previous:
+            if not _same(previous[row["id"]], row):
+                return False
+        else:
+            added.append({k: v for k, v in row.items() if k != "id"})
+    return len(added) == 1 and _same(added[0], body)

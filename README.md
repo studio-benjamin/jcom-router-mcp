@@ -79,7 +79,7 @@ HGJ310V4（2.1.5）で応答を確認した60の読み取り操作を、シス�
 
 `read_router_screen` に例として `{"screen":"RESERVED_IP"}` を渡すと、予約・接続端末・LANの匿名化要約をまとめて取得します。取得できなかった操作は `unavailable` に出ます。30画面に42種類の確認済みGETを関連付けました。1画面に関連する一部の情報を表示する機能です。診断、セキュリティチェック、保護者向けレポート、画像認証、管理パスワードの5画面には専用の読み取りがありません。
 
-引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加2、実験的な既存設定変更15、未確認198です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
+引数なしの `get_router_coverage` は[画面コード内のAPI関数](frontend_catalog.json)を一覧にします。`section` で対象を絞れます。278件の内訳は読み取り60、認証処理3、実験的な新規追加5、実験的な既存設定変更15、未確認195です。共通コードや別構成用の関数も含み得ます。未確認の関数名を指定して通信する仕組みはありません。
 
 ```sh
 python3 jcom_router.py coverage --screen all
@@ -102,7 +102,7 @@ MCPの `read_docsis_signal` と `read_mta_status` は引数なしで使えます
 
 ## 既存設定の変更を事前に確認する
 
-次の7操作と下記の保護者制限8操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
+次の7操作と下記の保護者制限11操作のプレビューは2.1.5向けです。プレビュー自体では設定を送信しません。アドレス、ポート、曜日、時刻は例です。
 
 | MCPツール | kind | kind以外の必須引数 |
 |---|---|---|
@@ -150,12 +150,32 @@ python3 jcom_router.py preview-setting delete_managed_service --router 192.168.1
 python3 jcom_router.py preview-setting trust_managed_site --router 192.168.1.1 --target 192.168.1.20 --active off
 ```
 
-### 実験的な既存設定の変更（実機書込未検証）
+### 保護者向け制限の新規登録
+
+`preview_router_setting` で1件の追加案を作ります。次の引数に加え、時間帯を `days`、`start_time`、`end_time` で指定します。常時適用する場合は時間帯を省き、明示的に `always: true` を指定してください。
+
+| kind | 対象の指定 |
+|---|---|
+| `add_managed_site` | `site_type` は `site` または `keyword`。`rule_name` は http/https のホストだけのURL、またはキーワード |
+| `add_managed_service` | `rule_name` は半角英数字、下線、ハイフンで1〜32文字。`protocol` は TCP、UDP、TCP/UDP。`start_port` と `end_port` は1〜65535 |
+| `add_managed_device` | 接続中の端末の `lan_ipv4` と `effect`（`allow` は許可、`block` は拒否）。全体が許可なら拒否、全体が拒否なら許可の例外だけを追加 |
+
+ルール名は結果に含めませんが、入力はMCPクライアントやシェル履歴に残る場合があります。秘密の値は指定しないでください。制限全体が無効、空きが不明、同じ対象が登録済み、サービスのプロトコルとポートが重複する場合は停止します。既存の全体モードは変更しません。操作中の端末を拒否すると接続が切れるおそれがあります。
+
+以下は送信しない例です。
+
+```sh
+python3 jcom_router.py preview-setting add_managed_site --router 192.168.1.1 --site-type site --rule-name https://example.invalid --always
+python3 jcom_router.py preview-setting add_managed_service --router 192.168.1.1 --rule-name example --protocol UDP --start-port 55000 --end-port 55001 --days mon fri --start-time 18:00 --end-time 21:00
+python3 jcom_router.py preview-setting add_managed_device --router 192.168.1.1 --target 192.168.1.20 --effect block --days mon --start-time 20:00 --end-time 22:00
+```
+
+### 実験的な既存設定の変更と保護者制限の追加（実機書込未検証）
 
 既定はdry-runです。所有者の検証環境でのみ使用してください。常設転送の変更でサービスの公開範囲が変わり、削除すると通信が途切れる場合があります。予約の変更は次回のIP取得に影響します。UPnPを有効にするとLAN端末が自動でポート転送を要求できます。再起動予定を有効にすると、指定した曜日・時刻に通信が切断される可能性があります。即時再起動は実装していません。
 
 - MCPでは起動時に `--enable-experimental-changes` を指定し、上表のプレビューを呼びます。`preview_only` の場合に限り、同じプロセス内で5分間有効な `preview_id` が発行されます。新しいプレビューで前のIDは無効になります。
-- 変更前後と影響を所有者が確認し、その1件を承認したら `apply_existing_change` に `preview_id` と真偽値の `confirm: true` だけを渡します。IDは1回限りで、設定値や任意のURLを追加指定できません。新規追加・期限付き転送の許可とは独立しています。
+- 変更前後と影響を所有者が確認し、その1件を承認したら `apply_existing_change` に `preview_id` と真偽値の `confirm: true` だけを渡します。IDは1回限りで、設定値や任意のURLを追加指定できません。IP予約・常設転送の新規追加や期限付き転送の許可とは独立しています。
 - CLIでは上の例の `preview-rule` を `apply-rule`、`preview-setting` を `apply-setting` に置き換えます。`--enable-experimental-changes` と `--confirm` を両方付け、表示された差分を確認して端末で `APPLY` と入力した場合だけ送信します。`preview-*` は常に読み取り専用です。
 - 承認後に再ログインして対象を照合します。元の設定や送信内容が変化した場合は停止します。照合と送信は別の通信なので並行編集は避けてください。送信は1回で、応答が途切れても対象の設定を1回読み戻します。自動再送や取り消しは行いません。
 - `applied_readback_verified` は対象設定が期待値と一致した状態です。ほかの画面への影響や通信の成立は確認できません。`write_outcome_uncertain` または通信断の場合は再実行せず管理画面を確認してください。実機の応答形式が想定と違う場合も結果不明になります。
@@ -241,7 +261,7 @@ python3 jcom_router.py status --router 192.168.1.1
 | line（7） | DOCSISの周波数・チャネル・接続手順、MTAと音声回線 | 初期周波数の変更は実験対応。その他の回線設定変更は未実装 |
 | wifi（4） | 無線設定、WPS、バンドステアリング、OpenSync | SSID・パスワード変更、WPS操作など未実装 |
 | rules（14） | 常設転送、IP予約、UPnP、IP・MACフィルター、トリガー、ネットワークオプション、WOL、DDNS、DMZ、MACパススルー、ALG、RIP | CLI・MCPで常設転送とIP予約の追加・限定編集・削除、UPnPの有効・無効を実験対応。MCPで期限付きUPnPの追加・自作分の削除に対応。その他の変更は未実装 |
-| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | サイト・サービス・端末制限の時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。新規登録、モード変更、VPN変更などは未実装 |
+| security（13） | リモートアクセス、ファイアウォール、VPN、保護者制限、サイト・サービス・端末管理 | サイト・サービス・端末制限の新規登録、時間帯変更と1件削除、サイト・サービス制限からの端末除外を実験対応。全体モード変更、VPN変更などは未実装 |
 | media_qos（6） | USB、プリンター、共有フォルダー、QoS、IPTV | 共有・優先制御の変更は未実装 |
 
 常設設定の書き込みはモックで検証しました。実機書込は未検証です。

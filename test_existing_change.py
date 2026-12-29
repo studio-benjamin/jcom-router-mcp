@@ -364,3 +364,61 @@ class Tests(unittest.TestCase):
                                     "--active", "on", ENABLE, "--confirm"])
             self.assertEqual(code, 1)
             self.assertFalse(self.writes)
+
+    def test_new_managed_rules(self):
+        times = dict(days=["mon", "fri"], start_time="16:00", end_time="21:00")
+        schedule = dict(always=False, day=times["days"], time={"start": "16:00", "end": "21:00"})
+        cases = [
+            ("managedSite", dict(kind="add_managed_site", site_type="keyword", rule_name="private-label"),
+             dict(type="keyword", name="private-label")),
+            ("managedServices", dict(kind="add_managed_service", rule_name="private-label",
+                                     protocol="TCP/UDP", start_port=1100, end_port=1200),
+             dict(name="private-label", protocol="tcp/udp", startPort=1100, endPort=1200)),
+            ("managedDevices", dict(kind="add_managed_device", lan_ipv4=IP, effect="block"),
+             dict(name=DEV["name"], macAddress=MAC, services=[], type="block"))]
+        for endpoint, args, expected in cases:
+            with self.subTest(endpoint=endpoint):
+                self.calls.clear()
+                self.writes.clear()
+                path = "/security/" + endpoint
+                key = "devices" if endpoint == "managedDevices" else "rules"
+                table = {"active": True, "maxRules": 5, key: []}
+                if key == "devices":
+                    table["type"] = "allow"
+                self.data[path] = table
+                body = dict(expected, active=True, schedule=schedule)
+                self.after[path] = dict(table, **{key: [dict(body, id=8)]})
+                message = call("preview_router_setting", dict(args, **times))
+                first, last, replay = self.launch(MCP + [ENABLE], message, approval(), approval())
+                self.assertEqual(json.loads(first["content"][0]["text"])["preview_id"], TICKET)
+                self.assertTrue(json.loads(last["content"][0]["text"])["changes_applied"])
+                self.assertTrue(replay["isError"])
+                self.assertEqual(self.writes, [("POST", path, body)])
+                self.assertEqual(self.calls[-2], ("GET", path))
+
+    def test_new_managed_cli_always(self):
+        path = "/security/managedSite"
+        self.data[path] = {"active": True, "maxRules": 4, "rules": []}
+        args = ["apply-setting", "add_managed_site", *ROUTER, "--site-type", "site",
+                "--rule-name", "https://example.invalid", "--always"]
+        result = self.launch(args)[1]
+        self.assertEqual(result["after_proposed"]["schedule"], {"always": True})
+        self.assertNotIn("example.invalid", json.dumps(result))
+        self.assertFalse(self.writes)
+        self.fail_write = True
+        self.after[path] = None
+        code, result = self.launch(args + [ENABLE, "--confirm"])
+        self.assertEqual((code, result["status"]), (1, "write_outcome_uncertain"))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.writes[0][2]["schedule"]["always"], True)
+
+    def test_new_managed_device_changed(self):
+        path = "/security/managedDevices"
+        self.data[path] = {"type": "block", "maxRules": 3, "devices": [], "active": True}
+        self.stale["/gateway/devices"] = [dict(DEV, id=33)]
+        msg = call("preview_router_setting", dict(kind="add_managed_device", effect="allow",
+                                                  lan_ipv4=IP, always=True))
+        first, last = self.launch(MCP + [ENABLE], msg, approval())
+        self.assertIn("preview_id", first["content"][0]["text"])
+        self.assertTrue(last["isError"])
+        self.assertFalse(self.writes)
